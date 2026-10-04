@@ -12,11 +12,13 @@ SurfaceCard {
     required property real availableHeight
     required property string audio
     signal back
-    signal failed(string message)
+    signal readyReported
+    signal failed(string message, bool unsupported)
     signal restartRequested
     signal disconnect
     property var earState: ({})
     property bool ready: false
+    property bool failureReported: false
     property string pendingRowId: ""
     property bool busy: false
     property bool leaving: false
@@ -90,6 +92,12 @@ SurfaceCard {
     Component.onCompleted: {
         forceActiveFocus();
         Qt.callLater(() => root.entered = true);
+    }
+    function reportFailure(message: string, unsupported = false): void {
+        if (failureReported || leaving)
+            return;
+        failureReported = true;
+        failed(message, unsupported);
     }
     function batteryText(): string {
         const b = earState.battery;
@@ -203,7 +211,9 @@ SurfaceCard {
         pendingRowId = entry.key + ":" + String(entry.extra ?? "");
         error = "";
         backend.write(JSON.stringify(value) + "\n");
-        commandDeadline.interval = value.action === "fit" ? 24000 : 6000;
+        // Rust bounds setting/readback/synchronization to 30 seconds.
+        // Fit can also use its 20-second result deadline plus sound queries.
+        commandDeadline.interval = value.action === "fit" ? 70000 : 35000;
         commandDeadline.restart();
     }
     function cycle(values, current, delta): var {
@@ -346,22 +356,23 @@ SurfaceCard {
     }
     Timer {
         id: commandDeadline
-        interval: 6000
+        interval: 35000
         onTriggered: {
             root.busy = false;
             root.error = "Earbuds did not respond. Reopen Controls to reconnect.";
             backend.signal(15);
-            root.failed(root.error);
+            root.reportFailure(root.error);
         }
     }
     Timer {
         id: startupDeadline
         running: !root.ready
-        interval: 35000
+        // Connect (10 s), model read (5 s), optional query budget (30 s).
+        interval: 50000
         onTriggered: {
-            root.error = "Earbud controls timed out.";
+            root.error = "Earbud controls timed out. Select Controls to retry.";
             backend.signal(15);
-            root.failed(root.error);
+            root.reportFailure(root.error);
         }
     }
     Process {
@@ -413,6 +424,7 @@ SurfaceCard {
                     if (message.event === "ready") {
                         root.ready = true;
                         startupDeadline.stop();
+                        root.readyReported();
                     }
                     if (message.event === "complete" || message.event === "error") {
                         root.busy = false;
@@ -420,12 +432,14 @@ SurfaceCard {
                     }
                     if (message.event === "error")
                         root.error = message.message;
+                    if (message.event === "unavailable")
+                        root.error = "Some controls did not respond. Available controls remain usable; reopen Controls to retry missing features.";
                     if (message.event === "restart") {
                         root.leaving = true;
                         root.restartRequested();
                     }
                     if (message.fatal)
-                        root.failed(message.message);
+                        root.reportFailure(message.message, message.unsupported === true);
                 } catch (_) {
                     root.error = "Invalid earbud response.";
                 }
@@ -435,7 +449,7 @@ SurfaceCard {
             if (root.leaving)
                 root.back();
             else
-                root.failed(root.error || "Earbud controls disconnected. Reconnect and try again.");
+                root.reportFailure(root.error || "Earbud controls disconnected. Reconnect and try again.");
         }
     }
     Text {

@@ -11,15 +11,16 @@ references; it is an action, not a confirmed setting.
 
 The card, rows, selection, typography, colors, blur namespace and entrance animation
 reuse the existing shell. Normal Bluetooth connection/disconnection and Blueman
-fallback remain unchanged. Unsupported identities/protocol failures return to the
-list with an explanation and generic Disconnect; closing/reopening permits retry.
+fallback remain unchanged. Transient protocol/transport failures return to the list with an explanation and
+Retry controls. Only a structured unsupported-model result restores the
+generic Disconnect action; a timeout never changes the next click into Disconnect.
 
 ## Backend and source
 
 `native/nothing` builds `foundation-nothing`, a Rust JSON-lines stdio helper. The
 shell calls `scripts/nothing-backend`; nothing is installed as a system daemon or
-HTTP service. A finite `--discover` process reads paired devices' advertised UUIDs
-once when the list opens (no name/hostname/address assumption). Sequential finite
+HTTP service. A finite `--discover` process reads paired, trusted or connected devices' advertised UUIDs
+when the list opens, a device connects or the user requests an uncached control action (no name/hostname/address assumption). Sequential finite
 `--battery` probes identify connected supported devices and populate separate left,
 right and case percentages in the paired list. Missing components stay absent;
 reports expire after two minutes and are discarded on disconnect. Controls reports
@@ -27,7 +28,9 @@ refresh the same cache when returning to the list. No background polling. Contro
 separate helper lazily, registers a BlueZ ProfileManager1 **client** profile for
 `aeac4a03-dff5-498f-843a-34487cf133eb`, asks Device1.ConnectProfile, and accepts its
 RFCOMM descriptor. BlueZ resolves SDP/channel; no hardcoded channel or sdptool.
-The requested device must be paired, connected and advertise the service; other
+The requested device must be connected and advertise the service. The profile
+still requires authentication; BlueZ enforces that instead of a preflight on
+potentially stale Paired/Bonded display flags. Other
 incoming profile connections are rejected. The serial response identifies the model
 through the upstream SKU/prefix table. Unknown models keep generic Bluetooth.
 
@@ -52,7 +55,8 @@ CRC16/Modbus. Parsing handles fragmented/coalesced input and resynchronizes past
 corrupt frames, with a 4096-byte payload bound. Requests have an absolute two-second
 read deadline, so asynchronous notifications cannot keep a request alive forever.
 Connect retries transient BlueZ busy/previous-connection errors with bounded
-exponential backoff, within a ten-second bound; startup also has a 35-second UI bound. Writes and
+exponential backoff, within a ten-second bound; optional feature queries share a 30-second initialization budget, inside a
+50-second UI startup bound. Only successfully read features are shown. Writes and
 UI commands are bounded. Ordinary responses correlate command and operation id;
 unsolicited battery/ANC notifications update state while queries are in progress.
 
@@ -70,8 +74,7 @@ Closing destroys the page/state/helper; reopening performs fresh queries.
 
 BlueZ device events and RFCOMM EOF detect disconnect/restart, return to the generic
 list and discard control values. Reconnection uses the established connect/audio
-flow, then fresh Controls initialization. A transient failure disables Controls
-only for that popup lifetime. No resident Nothing process or once-per-second CLI
+flow, then fresh Controls initialization. A transient failure retains Retry controls on the list. No resident Nothing process or once-per-second CLI
 invocations. SIGTERM/stdio-close completes normal cleanup; explicit process exit
 avoids Tokio's blocking-stdin reader delaying shutdown. The UI enforces a
 1.5-second forced-shutdown fallback and returns to the generic list on command
@@ -219,3 +222,27 @@ finite Bluetooth/audio helper, with a reboot delay and bounded retries. Successf
 reconnect restores playback routing and closes the popup. SBC switches the live
 PipeWire profile without rebooting or disconnecting. This quick patch was not tested
 at the user's request.
+
+## lucky38 pairing-state observation (2026-10-04)
+
+BlueZ 5.87 reported Paired/Bonded false for an actively connected Ear (3), while
+Pair returned Already Paired. An authenticated vendor-profile read nevertheless
+identified B173 and returned independent battery values. The backend therefore
+uses the live connection and advertised service for eligibility and leaves
+authentication to BlueZ; it does not disable authentication, delete the device,
+change link keys or require a Bluetooth daemon restart. This handles the
+observed inconsistent display state; it does not claim to repair BlueZ's
+persistent database.
+
+Settings and their related sound readbacks have a shared 30-second budget, with
+a 35-second UI guard. A timeout closes the session with an explicit error so the
+next Controls attempt reads actual device state; a setting is never replayed.
+Fit retains its 20-second result limit and a UI guard allowing its additional
+sound queries. No automated tests were run for this fix at the user's request.
+
+The rebuilt backend also completed a read-only full initialization on the
+connected Ear (3): ready was reported with ANC, EQ, Bass Enhance, gestures, in-
+ear detection, quality, spatial, personalized and other available states,
+without errors. No settings were changed. The device was marked trusted through
+BlueZ for saved device visibility and reconnect; its previous trust value is in
+the local rollback record. Reboot/reconnect acceptance has not been performed.

@@ -1,4 +1,4 @@
-# Paired Bluetooth popup
+# Bluetooth popup
 
 **Super+B** toggles the lazy Quickshell surface. Up/Down, Tab and the shared mouse
 wheel handler change selection only; click/Enter activates the clearly labeled
@@ -115,3 +115,20 @@ References: [Quickshell BluetoothDevice](https://quickshell.org/docs/v0.3.1/type
 Connected supported devices offer Controls rather than immediate Disconnect. The
 Controls page retains an explicit Disconnect action. The generic list/connection
 helper remains the same. See [native controls, licensing and validation](nothing-controls.md).
+
+## Connected devices and recovery
+
+The list includes paired, bonded, trusted and connected devices. A connected
+audio device can remain authenticated even when BlueZ's public pairing flags lag
+its kernel state. Those display flags are not an authorization policy: BlueZ
+owns Connect, ConnectProfile and Disconnect authorization. Codec operations
+require a live connection; reconnect is allowed after an intentional earbud
+reboot; an already disconnected device satisfies Disconnect without an error.
+
+Nothing capability discovery refreshes on device/connection/pairing changes and
+on a user activation when no vendor service is cached. Trusted devices remain
+available to reconnect when BlueZ reports incorrect pairing flags. Scan failure
+is distinct from an absent service and cannot turn a Controls request into
+Disconnect. A transient Controls failure retains Retry controls for that popup,
+without background polling or a shell restart. The native backend isolates per-
+device read/removal errors so one disappearing device does not hide the others.

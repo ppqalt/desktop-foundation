@@ -175,9 +175,11 @@ def main():
     if not re.fullmatch(r'/org/bluez/[^/]+/dev_(?:[0-9A-Fa-f]{2}_){5}[0-9A-Fa-f]{2}', args.path):
         parser.error('Invalid BlueZ device path')
     try:
-        if not (property_value(args.path, 'Paired') or property_value(args.path, 'Bonded')):
-            raise RuntimeError('Device is not paired')
+        # BlueZ owns authentication. Display flags can lag an authenticated link;
+        # reconnect must also work after the earbuds intentionally reboot.
         if args.action in ('codecs', 'codec'):
+            if not property_value(args.path, 'Connected'):
+                raise RuntimeError('Device disconnected')
             address = property_value(args.path, 'Address').upper()
             if args.action == 'codecs':
                 cards = [c for c in snapshot('cards') if address_of(c) == address]
@@ -229,8 +231,13 @@ def main():
             if not property_value(args.path, 'Connected'):
                 raise RuntimeError('Device disconnected while connecting')
         else:
-            command('busctl', '--system', '--timeout=15s', 'call', 'org.bluez', args.path,
-                    'org.bluez.Device1', 'Disconnect', timeout=20)
+            if property_value(args.path, 'Connected'):
+                try:
+                    command('busctl', '--system', '--timeout=15s', 'call', 'org.bluez', args.path,
+                            'org.bluez.Device1', 'Disconnect', timeout=20)
+                except subprocess.CalledProcessError:
+                    if property_value(args.path, 'Connected'):
+                        raise
             if property_value(args.path, 'Connected'):
                 raise RuntimeError('BlueZ did not confirm disconnection')
             result = {'success': True, 'connected': False}
