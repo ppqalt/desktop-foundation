@@ -1,5 +1,5 @@
 use desktop_foundationctl::{
-    Result, actions, apps, cache, clipboard, invalid, packages, process, shell, volume,
+    Result, actions, apps, bluetooth, cache, clipboard, invalid, packages, process, shell, volume,
 };
 use std::{
     io::{self, Read},
@@ -39,12 +39,13 @@ fn run() -> Result<()> {
     };
     if args.iter().any(|s| s == "--help" || s == "-h") {
         println!(
-            "Foundation commands:\n  clipboard [--state DIRECTORY] init|store text|store image|copy ID|delete ID|clear\n  apps launch [terminal|browser|files|pdf|image|text] [--check]\n  volume up|down\n  power suspend|logout|reboot|poweroff [--check]\n  actions list|plan ID|invoke ID\n  cache plan|prune\n  system packages [--config FILE]\n  shell call METHOD [ARGS...]"
+            "Foundation commands:\n  clipboard [--state DIRECTORY] init|store text|store image|copy ID|delete ID|clear\n  apps launch [terminal|browser|files|pdf|image|text] [--check]\n  volume up|down\n  bluetooth power on|off\n  power suspend|logout|reboot|poweroff [--check]\n  actions list|plan ID|invoke ID\n  cache plan|prune\n  system packages [--config FILE]\n  shell call METHOD [ARGS...]"
         );
         return Ok(());
     }
     match args.first().map(String::as_str) {
         Some("clipboard") => run_clipboard(args[1..].to_vec()),
+        Some("bluetooth") => run_bluetooth(&args[1..]),
         Some("apps") if args.get(1).map(String::as_str) == Some("launch") => {
             let check = args.iter().any(|s| s == "--check");
             // The legacy launch command accepted --personal but used the
@@ -107,8 +108,26 @@ fn run() -> Result<()> {
             actions::invoke(&root, &args[2])
         }
         _ => Err(invalid(
-            "Expected clipboard, apps launch, volume, power, actions list|plan|invoke or cache plan|prune",
+            "Expected clipboard, apps launch, volume, bluetooth power, power, actions list|plan|invoke or cache plan|prune",
         )),
+    }
+}
+
+fn run_bluetooth(args: &[String]) -> Result<()> {
+    let result = match args {
+        [command, value] if command == "power" && matches!(value.as_str(), "on" | "off") => {
+            bluetooth::power(value == "on")
+        }
+        _ => Err(invalid("Expected bluetooth power on or off.")),
+    };
+    match result {
+        Ok(state) => print_json(&state),
+        Err(error) => {
+            // QML consumes JSON on both success and failure; stderr retains
+            // the same diagnostic for terminal callers.
+            print_json(&serde_json::json!({"success":false,"error":error.to_string()}))?;
+            Err(error)
+        }
     }
 }
 

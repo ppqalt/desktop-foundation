@@ -15,6 +15,7 @@ path = "src/bin/measure.rs"
 required-features = ["bench"]
 
 [dependencies]
+dbus = { version = "0.9.12", default-features = false }
 libc = "0.2"
 rusqlite = { version = "0.37", default-features = false }
 serde = { version = "1", features = ["derive"] }
