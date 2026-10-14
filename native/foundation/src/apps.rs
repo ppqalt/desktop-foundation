@@ -17,14 +17,6 @@ pub struct ApplicationRole {
 }
 
 #[derive(Deserialize)]
-struct Roles {
-    #[serde(rename = "personalBrowser")]
-    personal_browser: ApplicationRole,
-    #[serde(flatten)]
-    entries: BTreeMap<String, ApplicationRole>,
-}
-
-#[derive(Deserialize)]
 struct Profile {
     profile: Option<String>,
 }
@@ -63,24 +55,21 @@ pub fn role(root: &Path, name: &str) -> Result<ApplicationRole> {
     ) {
         return Err(invalid(format!("Unknown application role: {name}")));
     }
-    let mut roles: Roles = serde_json::from_str(&read(
-        &root.join("config/application-roles.json"),
-        256 * 1024,
-    )?)?;
+    let mut personal = false;
     let journal = state::xdg("XDG_STATE_HOME", ".local/state")?
         .join("desktop-foundation/application-roles.json");
     if journal.exists() {
         let profile: Profile = serde_json::from_str(&read(&journal, 1024 * 1024)?)?;
-        if profile.profile.as_deref() == Some("personal") {
-            roles
-                .entries
-                .insert("browser".into(), roles.personal_browser);
-        }
+        personal = profile.profile.as_deref() == Some("personal");
     }
-    let role = roles
-        .entries
-        .remove(name)
-        .ok_or_else(|| invalid(format!("Missing configured application role: {name}")))?;
+    // MIME defaults and keyboard shortcuts must share the same adopted role.
+    let roles = crate::application_roles::roles(root, personal)?;
+    let role: ApplicationRole = serde_json::from_value(
+        roles
+            .get(name)
+            .cloned()
+            .ok_or_else(|| invalid(format!("Missing configured application role: {name}")))?,
+    )?;
     if role.executable.is_empty()
         || role.executable.contains('/')
         || role.desktop.contains('/')

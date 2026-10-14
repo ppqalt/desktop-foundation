@@ -48,7 +48,9 @@ def definitions(root, state):
     return units
 
 
-def targets(root, config, state, data, write=True, niri=True):
+def targets(root, config, state, data, write=True, niri=True, keyring='oo7'):
+    if keyring not in {'preserve', 'oo7'}:
+        raise ValueError('Keyring policy must be preserve or oo7')
     generated = state / 'session-units'
     if write:
         generated.mkdir(parents=True, exist_ok=True)
@@ -64,8 +66,17 @@ def targets(root, config, state, data, write=True, niri=True):
         result.append((config / 'systemd/user' / unit, source))
         if unit in {'desktop-foundation-wallpaper.service', 'desktop-foundation-clipboard-persist.service'}:
             result.append((config / 'systemd/user/niri.service.wants' / unit, source))
-    for name in ['gnome-keyring-pkcs11.desktop', 'gnome-keyring-secrets.desktop']:
-        result.append((config / 'autostart' / name, root / 'session/keyring' / name))
+    # This policy is a normal deployment-owned target. Existing manifests and
+    # original keyring backups are never discarded when preserving a provider.
+    policy = state / 'keyring-provider.json'
+    content = json.dumps({'version': 1, 'mode': keyring}, sort_keys=True) + '\n'
+    if write and (not policy.exists() or policy.read_text() != content):
+        from theme_pipeline import atomic
+        atomic(policy, content)
+    result.append((config / 'desktop-foundation/keyring-provider.json', policy))
+    if keyring == 'oo7':
+        for name in ['gnome-keyring-pkcs11.desktop', 'gnome-keyring-secrets.desktop']:
+            result.append((config / 'autostart' / name, root / 'session/keyring' / name))
     # Use oo7's packaged unit, including its PAM credential handling and
     # sandboxing. A pre-existing mask belongs to the user, even on rollback.
     manifest = state / 'manifest.json'
@@ -76,7 +87,7 @@ def targets(root, config, state, data, write=True, niri=True):
         (config / 'systemd/user/gnome-keyring-daemon.service', Path('/dev/null')),
         (config / 'systemd/user/gnome-keyring-daemon.socket', Path('/dev/null')),
     ]
-    for path, source in keyring_links:
+    for path, source in keyring_links if keyring == 'oo7' else []:
         if (str(path) not in recorded and path.is_symlink()
                 and path.readlink() == source):
             continue
@@ -89,6 +100,7 @@ def targets(root, config, state, data, write=True, niri=True):
                        config / 'systemd/user/desktop-foundation-notifications.service'))
     result.append((config / 'autostart/blueman.desktop', root / 'session/bluetooth/blueman.desktop'))
     result.append((config / 'autostart/arch-update-tray.desktop', root / 'session/autostart/arch-update-tray.desktop'))
-    result.append((data / 'dbus-1/services/org.freedesktop.secrets.service',
-                   root / 'session/keyring/org.freedesktop.secrets.service'))
+    if keyring == 'oo7':
+        result.append((data / 'dbus-1/services/org.freedesktop.secrets.service',
+                       root / 'session/keyring/org.freedesktop.secrets.service'))
     return result

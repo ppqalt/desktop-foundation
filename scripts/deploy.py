@@ -108,10 +108,13 @@ def main():
     parser.add_argument('--profile', default='default')
     parser.add_argument('--compositor', choices=['niri', 'hyprland'], default='niri')
     parser.add_argument('--dry-run', action='store_true')
+    parser.add_argument('--keyring', choices=['preserve', 'oo7'], default='oo7',
+                        help='Preserve the existing credential provider or explicitly deploy oo7 integration')
     args = parser.parse_args()
     if args.dry_run:
         from session_units import targets as session_targets
-        paths = session_targets(ROOT, CONFIG, STATE, DATA, write=False, niri=args.compositor == 'niri')
+        paths = session_targets(ROOT, CONFIG, STATE, DATA, write=False,
+                                niri=args.compositor == 'niri', keyring=args.keyring)
         paths.extend([(CONFIG / 'niri/config.kdl', STATE / 'niri.kdl'),
                       (CONFIG / 'quickshell/desktop-foundation', ROOT / 'shell')])
         paths.extend(common_targets())
@@ -161,7 +164,8 @@ def main():
             source = STATE / 'hyprland.lua'
             targets = [(CONFIG / 'hypr/hyprland.lua', source), (CONFIG / 'quickshell/desktop-foundation', ROOT / 'shell')]
         from session_units import targets as session_targets
-        targets.extend(session_targets(ROOT, CONFIG, STATE, DATA, niri=args.compositor == 'niri'))
+        targets.extend(session_targets(ROOT, CONFIG, STATE, DATA,
+                                       niri=args.compositor == 'niri', keyring=args.keyring))
         # Fish owns writable universal variables outside the source checkout.
         fish_runtime = STATE / 'terminal/fish'
         fish_runtime.mkdir(parents=True, exist_ok=True)

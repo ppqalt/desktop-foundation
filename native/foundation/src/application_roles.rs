@@ -151,10 +151,70 @@ pub fn roles(root: &Path, personal: bool) -> Result<Value> {
     if personal {
         entries.insert("browser".into(), browser);
     }
+    if let Some(files) = file_manager_override()? {
+        entries.insert("files".into(), files);
+    }
     for (name, role) in entries {
         configured_role(name, role)?;
     }
     Ok(value)
+}
+
+/// Host application adoption is user configuration, never a source-file edit.
+fn file_manager_override() -> Result<Option<Value>> {
+    let path =
+        state::xdg("XDG_CONFIG_HOME", ".config")?.join("desktop-foundation/application-roles.json");
+    let stream = match OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(&path)
+    {
+        Ok(stream) => stream,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    let metadata = stream.metadata()?;
+    // SAFETY: geteuid takes no arguments and retains no pointers.
+    if !metadata.is_file()
+        || metadata.uid() != unsafe { libc::geteuid() }
+        || metadata.mode() & 0o022 != 0
+        || metadata.len() > 64 * 1024
+    {
+        return Err(invalid(
+            "File-manager override must be a bounded user-owned regular file without group or world write access",
+        ));
+    }
+    let mut bytes = Vec::new();
+    stream.take(64 * 1024 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > 64 * 1024 {
+        return Err(invalid("File-manager override exceeds 64 KiB"));
+    }
+    let value: Value = serde_json::from_slice(&bytes)?;
+    let entries = value
+        .as_object()
+        .ok_or_else(|| invalid("File-manager override must contain only the files role"))?;
+    let files = entries
+        .get("files")
+        .filter(|_| entries.len() == 1)
+        .ok_or_else(|| invalid("File-manager override must contain only the files role"))?;
+    let object = files
+        .as_object()
+        .filter(|entry| {
+            entry.len() == 4
+                && ["package", "executable", "desktop", "mimes"]
+                    .iter()
+                    .all(|key| entry.contains_key(*key))
+        })
+        .ok_or_else(|| {
+            invalid("File-manager override requires the complete standard role object")
+        })?;
+    let role = configured_role("files", &Value::Object(object.clone()))?;
+    if role.mimes != ["inode/directory"] {
+        return Err(invalid(
+            "File-manager override must own only inode/directory",
+        ));
+    }
+    Ok(Some(files.clone()))
 }
 
 fn configured_role(name: &str, value: &Value) -> Result<apps::ApplicationRole> {

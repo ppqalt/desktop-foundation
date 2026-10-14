@@ -80,6 +80,63 @@ print(parser.get('Default Applications', mime, fallback='').split(';')[0])
         for path in self.sentinels:
             self.assertEqual(path.read_text(), 'untouched')
 
+    def override(self, value=None):
+        path = self.file.parent / 'desktop-foundation/application-roles.json'
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(json.dumps(value or {'files': {
+            'package': 'thunar', 'executable': 'thunar',
+            'desktop': 'thunar.desktop', 'mimes': ['inode/directory'],
+        }}))
+        path.chmod(0o600)
+        return path
+
+    def test_adopted_file_manager_matches_defaults_check_and_launcher(self):
+        self.executable('thunar'); self.desktop('thunar.desktop', 'thunar')
+        source = (self.checkout / 'config/application-roles.json').read_bytes()
+        self.override(); roles.apply()
+        self.assertEqual(self.query('inode/directory'), 'thunar.desktop')
+        self.assertFalse(roles.check())
+        result = subprocess.run([str(roles.BACKEND), '--root', str(self.checkout),
+                                 'apps', 'launch', 'files', '--check'],
+                                text=True, capture_output=True, check=True)
+        self.assertEqual(json.loads(result.stdout)[1:], ['thunar', str(self.base)])
+        self.assertFalse(roles.apply()['changed'])
+        self.assertEqual(source, (self.checkout / 'config/application-roles.json').read_bytes())
+        roles.restore()
+        self.assertIn('inode/directory=old-files.desktop;', self.file.read_text())
+
+    def test_incomplete_or_unrelated_role_override_is_refused_without_writes(self):
+        for value in [
+            {'browser': self.configured['browser']},
+            {'files': {'executable': 'thunar'}},
+            {'files': {**self.configured['files'], 'extra': 'ignored'}},
+            {'files': {**self.configured['files'], 'mimes': ['text/plain']}},
+        ]:
+            with self.subTest(value=value):
+                self.override(value)
+                with self.assertRaises(RuntimeError): roles.apply()
+                self.assertEqual(self.file.read_text(), self.original)
+                self.assertFalse(self.journal.exists())
+
+    def test_untrusted_or_oversized_role_override_is_refused(self):
+        override = self.override(); override.chmod(0o666)
+        with self.assertRaises(RuntimeError): roles.apply()
+        override.chmod(0o600); override.write_text(' ' * (64 * 1024 + 1))
+        with self.assertRaises(RuntimeError): roles.apply()
+        override.unlink()
+        target = self.base / 'foreign-role.json'; target.write_text('{}')
+        override.symlink_to(target)
+        with self.assertRaises(RuntimeError): roles.apply()
+        self.assertEqual(target.read_text(), '{}')
+        self.assertEqual(self.file.read_text(), self.original)
+        self.assertFalse(self.journal.exists())
+
+    def test_absent_adopted_file_manager_stops_before_defaults(self):
+        self.override()
+        with self.assertRaisesRegex(RuntimeError, 'Missing files'): roles.apply()
+        self.assertEqual(self.file.read_text(), self.original)
+        self.assertFalse(self.journal.exists())
+
     def test_restore_preserves_later_unrelated_edits(self):
         roles.apply(); self.file.write_text(self.file.read_text().replace('keep.desktop;', 'new-user-choice.desktop;'))
         roles.restore()
