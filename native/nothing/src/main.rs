@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 mod input;
+mod preferences;
 mod protocol;
 mod settings;
+mod transport;
 #[allow(dead_code)]
 mod upstream {
     pub mod models;
 }
-use bluer::{
-    Address,
-    rfcomm::{Profile, Role, Stream},
-};
+use bluer::Address;
 use futures::StreamExt;
 use serde_json::{Value, json};
 use std::{
     error::Error,
+    future::Future,
     io::{self, Write},
 };
 use tokio::{
@@ -21,7 +21,7 @@ use tokio::{
     time::{Duration, Instant, timeout, timeout_at},
 };
 type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
-const UUID: &str = "aeac4a03-dff5-498f-843a-34487cf133eb";
+const UUID: &str = transport::UUID;
 #[derive(Debug)]
 enum UnsupportedControls {
     MissingService,
@@ -68,7 +68,15 @@ impl Ear {
             self.socket
                 .write_all(&protocol::encode(command, self.id, payload)),
         )
-        .await??;
+        .await
+        .map_err(|_| {
+            transport::Failure::new(
+                "write_timeout",
+                "Control socket did not accept a command within three seconds",
+                true,
+            )
+        })?
+        .map_err(|error| transport::Failure::new("channel_io", error.to_string(), true))?;
         Ok(self.id)
     }
     async fn next(&mut self) -> Result<protocol::Packet> {
@@ -77,9 +85,17 @@ impl Ear {
                 return Ok(packet);
             }
             let mut bytes = [0; 4096];
-            let n = self.socket.read(&mut bytes).await?;
+            let n =
+                self.socket.read(&mut bytes).await.map_err(|error| {
+                    transport::Failure::new("channel_io", error.to_string(), true)
+                })?;
             if n == 0 {
-                return Err("Earbuds disconnected".into());
+                return Err(transport::Failure::new(
+                    "channel_eof",
+                    "Earbuds closed the control socket",
+                    true,
+                )
+                .into());
             }
             self.buffer.extend_from_slice(&bytes[..n]);
         }
@@ -88,14 +104,36 @@ impl Ear {
         let id = self.send(command, &[]).await?;
         let end = Instant::now() + Duration::from_secs(2);
         loop {
-            let packet = timeout_at(end, self.next())
-                .await
-                .map_err(|_| "Earbuds did not respond within two seconds")??;
-            // Some devices deliver battery/ANC as unsolicited E... notifications.
-            self.update(&packet);
-            if responses.contains(&packet.command)
-                && (packet.id == id || packet.command & 0xf000 == 0xe000)
+            let packet = timeout_at(end, self.next()).await.map_err(|_| {
+                transport::Failure::new(
+                    "command_timeout",
+                    "Earbuds did not respond within two seconds",
+                    false,
+                )
+            })??;
+            let unsolicited = packet.command & 0xf000 == 0xe000;
+            // A delayed response from an expired request must not overwrite
+            // current settings or confirm a subsequent command.
+            if !unsolicited && (packet.id != id || !responses.contains(&packet.command)) {
+                continue;
+            }
+            let matching = responses.contains(&packet.command);
+            if matching
+                && packet.command != 0x4006
+                && settings::decode(packet.command, &packet.payload).is_none()
             {
+                return Err(transport::Failure::new(
+                    "invalid_response",
+                    format!(
+                        "Device returned an invalid payload for command {:04x}",
+                        packet.command
+                    ),
+                    false,
+                )
+                .into());
+            }
+            self.update(&packet);
+            if matching {
                 return Ok(packet.payload);
             }
         }
@@ -129,7 +167,7 @@ impl Ear {
         }
         Ok(())
     }
-    async fn synchronize_sound(&mut self) {
+    async fn synchronize_sound(&mut self) -> Result<()> {
         for (get, response, key) in [
             (0xc01e, 0x401e, "anc"),
             (0xc01f, 0x401f, "eq"),
@@ -146,12 +184,19 @@ impl Ear {
                 } else {
                     vec![response]
                 };
-                if self.query(get, &replies).await.is_err() {
+                if let Err(error) = self.query(get, &replies).await {
+                    if error
+                        .downcast_ref::<transport::Failure>()
+                        .is_some_and(|f| f.retryable)
+                    {
+                        return Err(error);
+                    }
                     self.state[key] = Value::Null;
                     emit(json!({"event":"state","state":self.state}));
                 }
             }
         }
+        Ok(())
     }
     async fn action(&mut self, v: Value) -> Result<()> {
         let key = v["setting"].as_str().ok_or("Missing setting")?;
@@ -325,11 +370,40 @@ impl Ear {
         }
     }
 }
+/// Commands remain serialized by the single Ear borrow, but disconnection and
+/// shutdown still preempt a long probe/fit test. No detached worker can write a
+/// stale command after the profile has been replaced.
+async fn interruptible<F, T, E>(
+    operation: F,
+    terminate: &mut tokio::signal::unix::Signal,
+    events: &mut E,
+    closed: &mut transport::Closed,
+) -> Result<T>
+where
+    F: Future<Output = Result<T>>,
+    E: futures::Stream<Item = bluer::DeviceEvent> + Unpin,
+{
+    tokio::pin!(operation);
+    loop {
+        tokio::select! {
+            biased;
+            _ = terminate.recv() => return Err(transport::Failure::new("cancelled", "Control operation cancelled", false).into()),
+            _ = &mut *closed => return Err(transport::Failure::new("profile_disconnected", "BlueZ released the control profile", true).into()),
+            event = events.next() => match event {
+                Some(bluer::DeviceEvent::PropertyChanged(bluer::DeviceProperty::Connected(false))) => return Err(transport::Failure::new("device_disconnected", "Bluetooth device disconnected; saved PC settings will be restored on reconnection", false).into()),
+                None => return Err(transport::Failure::new("bluez_events_closed", "BlueZ device event stream closed", true).into()),
+                _ => (),
+            },
+            result = &mut operation => return result,
+        }
+    }
+}
 async fn run() -> Result<()> {
     let battery_only = std::env::args().nth(1).as_deref() == Some("--battery");
+    let restore_only = std::env::args().nth(1).as_deref() == Some("--restore");
     let path = std::env::args()
-        .nth(if battery_only { 2 } else { 1 })
-        .ok_or("Usage: foundation-nothing /org/bluez/hciN/dev_XX...")?;
+        .nth(if battery_only || restore_only { 2 } else { 1 })
+        .ok_or("Usage: foundation-nothing [--battery|--restore] /org/bluez/hciN/dev_XX...")?;
     if path == "--discover" {
         let session = bluer::Session::new().await?;
         let uuid = uuid::Uuid::parse_str(UUID)?;
@@ -370,65 +444,130 @@ async fn run() -> Result<()> {
         return Err("Invalid BlueZ device path".into());
     }
     let address: Address = parts[4][4..].replace('_', ":").parse()?;
-    let session = bluer::Session::new().await?;
-    let adapter = session.adapter(parts[3])?;
+    let mut saved = match preferences::SavedPreferences::load(&address.to_string()) {
+        Ok(saved) => Some(saved),
+        Err(error) => {
+            if restore_only {
+                return Err(error.into());
+            }
+            emit(
+                json!({"event":"warning","code":"preferences_unavailable","message":error.to_string()}),
+            );
+            None
+        }
+    };
+    if restore_only && saved.as_ref().is_none_or(|saved| saved.is_empty()) {
+        emit(
+            json!({"event":"restored","success":true,"changed":0,"message":"No PC earbud preferences have been saved"}),
+        );
+        return Ok(());
+    }
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let _ownership = tokio::select! {
+        _ = terminate.recv() => return Ok(()),
+        result = transport::Ownership::acquire_bounded(&address) => result?,
+    };
+    // A popup may have saved a newer choice while this reconnect helper waited
+    // for ownership. Re-read only after exclusion, before deciding what to apply.
+    if saved.is_some() {
+        saved = match preferences::SavedPreferences::load(&address.to_string()) {
+            Ok(saved) => Some(saved),
+            Err(error) => {
+                if restore_only {
+                    return Err(error.into());
+                }
+                emit(
+                    json!({"event":"warning","code":"preferences_unavailable","message":error.to_string()}),
+                );
+                None
+            }
+        };
+    }
+    // One session lifetime owns the channel; at most two fresh registrations
+    // follow transient transport failures. User commands are never replayed.
+    for recovery in 0..=2 {
+        let result = run_connected(
+            parts[3],
+            address,
+            battery_only,
+            restore_only,
+            &mut saved,
+            &mut terminate,
+        )
+        .await;
+        match result {
+            Ok(()) => return Ok(()),
+            Err(error) => {
+                let failure = error.downcast_ref::<transport::Failure>();
+                if failure.is_some_and(|f| f.code == "cancelled") {
+                    return Ok(());
+                }
+                if recovery == 2 || !failure.is_some_and(|f| f.retryable) {
+                    return Err(error);
+                }
+                emit(
+                    json!({"event":"recovering","attempt":recovery+1,"maximum":2,"code":failure.map(|f|f.code),"message":error.to_string(),"state":{}}),
+                );
+                tokio::select! {
+                    _ = terminate.recv() => return Ok(()),
+                    _ = tokio::time::sleep(Duration::from_millis(250 * (recovery+1))) => (),
+                }
+            }
+        }
+    }
+    Err("Control channel recovery exhausted".into())
+}
+
+async fn run_connected(
+    adapter_name: &str,
+    address: Address,
+    battery_only: bool,
+    restore_only: bool,
+    saved: &mut Option<preferences::SavedPreferences>,
+    terminate: &mut tokio::signal::unix::Signal,
+) -> Result<()> {
+    let session = bluer::Session::new()
+        .await
+        .map_err(transport::Failure::from_bluez)?;
+    let adapter = session.adapter(adapter_name)?;
     let device = adapter.device(address)?;
-    if !device.is_connected().await? {
-        return Err("Connect the earbuds first".into());
+    if !device
+        .is_connected()
+        .await
+        .map_err(transport::Failure::from_bluez)?
+    {
+        return Err(transport::Failure::new(
+            "device_disconnected",
+            "Connect the earbuds first; saved PC settings are retained for reconnection",
+            false,
+        )
+        .into());
     }
     let uuid = uuid::Uuid::parse_str(UUID)?;
-    if !device.uuids().await?.unwrap_or_default().contains(&uuid) {
+    if !device
+        .uuids()
+        .await
+        .map_err(transport::Failure::from_bluez)?
+        .unwrap_or_default()
+        .contains(&uuid)
+    {
         return Err(UnsupportedControls::MissingService.into());
     }
-    let mut profile = session
-        .register_profile(Profile {
-            uuid,
-            name: Some("Desktop Foundation earbud controls".into()),
-            role: Some(Role::Client),
-            require_authentication: Some(true),
-            auto_connect: Some(false),
-            ..Default::default()
-        })
-        .await?;
-    let connect = async {
-        let mut attempt = 0;
-        loop {
-            match device.connect_profile(&uuid).await {
-                Ok(()) => return Ok(()),
-                Err(error)
-                    if matches!(
-                        error.kind,
-                        bluer::ErrorKind::InProgress | bluer::ErrorKind::AlreadyConnected
-                    ) && attempt < 5 =>
-                {
-                    // Finite backoff after a user-requested connection, never idle polling.
-                    tokio::time::sleep(Duration::from_millis(100_u64 << attempt)).await;
-                    attempt += 1;
-                }
-                Err(error) => return Err(error),
-            }
-        }
+    let mut events = device
+        .events()
+        .await
+        .map_err(transport::Failure::from_bluez)?;
+    let channel = tokio::select! {
+        _ = terminate.recv() => return Err(transport::Failure::new("cancelled", "Control operation cancelled", false).into()),
+        result = transport::connect(&session, &device, address) => result?,
     };
-    let accept = async {
-        while let Some(request) = profile.next().await {
-            if request.device() == address {
-                return Ok(request.accept()?);
-            }
-            request.reject(bluer::rfcomm::ReqError::Rejected);
-        }
-        Err::<Stream, Box<dyn Error + Send + Sync>>("BlueZ profile closed".into())
-    };
-    let (_, socket) = timeout(Duration::from_secs(10), async {
-        tokio::try_join!(
-            async {
-                connect
-                    .await
-                    .map_err(|e| Box::new(e) as Box<dyn Error + Send + Sync>)
-            },
-            accept
-        )
-    })
-    .await??;
+    let transport::Channel {
+        stream: socket,
+        mut closed,
+        attempts,
+        _profile: profile,
+    } = channel;
+    emit(json!({"event":"channel","connected":true,"attempts":attempts}));
     let mut ear = Ear {
         socket: Box::new(socket),
         buffer: vec![],
@@ -436,13 +575,39 @@ async fn run() -> Result<()> {
         state: json!({}),
         battery_at: None,
     };
-    let serial = ear.query(0xc006, &[0x4006]).await?;
+    let serial = interruptible(
+        ear.query(0xc006, &[0x4006]),
+        terminate,
+        &mut events,
+        &mut closed,
+    )
+    .await
+    .map_err(|error| {
+        if error
+            .downcast_ref::<transport::Failure>()
+            .is_some_and(|f| f.code == "command_timeout")
+        {
+            Box::new(transport::Failure::new(
+                "identification_timeout",
+                "Control channel connected but earbuds did not identify themselves",
+                true,
+            )) as Box<dyn Error + Send + Sync>
+        } else {
+            error
+        }
+    })?;
     let model = settings::identify(&serial).ok_or(UnsupportedControls::UnknownModel)?;
     ear.state["model"] = json!(model.name);
     ear.state["modelCode"] = json!(model.base.as_str());
     emit(json!({"event":"identified","state":ear.state}));
     if battery_only {
-        ear.query(0xc007, &[0x4007, 0xe001]).await?;
+        interruptible(
+            ear.query(0xc007, &[0x4007, 0xe001]),
+            terminate,
+            &mut events,
+            &mut closed,
+        )
+        .await?;
         emit(json!({"event":"battery","state":ear.state}));
         return Ok(());
     }
@@ -483,9 +648,41 @@ async fn run() -> Result<()> {
     }
     // The references only expose advanced-EQ enabled state, not a reliable band codec.
     requests.push((0xc04c, 0x404c));
+    if restore_only {
+        let required = saved
+            .as_ref()
+            .map(|saved| saved.required_settings())
+            .unwrap_or_default();
+        let sound = required.iter().any(|key| {
+            ["eq", "listening", "bass", "customEq", "spatial", "personal"].contains(key)
+        });
+        // Reconnection maintenance reads owned settings and sound dependencies,
+        // avoiding firmware/battery/gesture probes for a latency-only preference.
+        requests.retain(|(_, response)| {
+            let key = match response {
+                0x4041 => "latency",
+                0x4018 => "gestures",
+                0x401e => "anc",
+                0x4050 => "listening",
+                0x401f => "eq",
+                0x400e => "inEar",
+                0x404e => "bass",
+                0x4044 => "customEq",
+                0x4027 => "dual",
+                0x405a => "personal",
+                0x405e => "superMic",
+                0x405f => "autoTransparency",
+                0x404f => "spatial",
+                _ => "",
+            };
+            required.contains(&key)
+                || sound
+                    && ["eq", "listening", "bass", "customEq", "spatial", "personal"].contains(&key)
+        });
+    }
     // Optional feature probes share a total budget. Missing responses must not
     // outlive the UI startup deadline or discard controls already read correctly.
-    if timeout(Duration::from_secs(30), async {
+    interruptible(async { match timeout(Duration::from_secs(30), async {
         for (get, response) in requests {
             let responses = match get {
                 0xc007 => vec![0x4007, 0xe001],
@@ -493,24 +690,89 @@ async fn run() -> Result<()> {
                 _ => vec![response],
             };
             if let Err(e) = ear.query(get, &responses).await {
+                if e.downcast_ref::<transport::Failure>().is_some_and(|f| f.retryable) { return Err(e); }
                 emit(json!({"event":"unavailable","command":get,"reason":e.to_string()}));
             }
         }
+        Ok(())
     })
     .await
-    .is_err()
     {
-        emit(
+        Ok(result) => result,
+        Err(_) => { emit(
             json!({"event":"unavailable","reason":"Some controls did not respond before the initialization deadline. Reopen Controls to retry."}),
-        );
+        ); Ok(()) }
+    } }, terminate, &mut events, &mut closed).await?;
+    let mut restored = 0;
+    let mut restore_errors = 0;
+    if let Some(saved) = saved.as_ref() {
+        for key in saved.required_settings() {
+            if ear.state[key].is_null() {
+                restore_errors += 1;
+                emit(
+                    json!({"event":"warning","code":"restore_readback_unavailable","setting":key,"message":"Saved PC setting was retained because the device did not provide a usable readback"}),
+                );
+            }
+        }
+        match saved.restore_commands(model.base.as_str(), &ear.state) {
+            Ok(commands) => {
+                let result = interruptible(async {
+                    timeout(Duration::from_secs(25), async {
+                        let mut sound_changed = false;
+                        for command in commands {
+                            let sound = ["eq","listening","bass","customEq","spatial","personal"].contains(&command["setting"].as_str().unwrap_or(""));
+                            // Sound candidates are an ordered group: an earlier
+                            // EQ command can change an initially matching bass
+                            // setting. Read the group back once after replay.
+                            if !sound && settings::command_matches(&command, &ear.state) { continue; }
+                            match ear.action(command).await {
+                                Ok(()) => { restored += 1; sound_changed |= sound; },
+                                Err(error) => {
+                                    if error.downcast_ref::<transport::Failure>().is_some_and(|f| f.retryable) { return Err(error); }
+                                    restore_errors += 1;
+                                    emit(json!({"event":"warning","code":"restore_setting_failed","message":error.to_string()}));
+                                }
+                            }
+                        }
+                        if sound_changed { ear.synchronize_sound().await?; }
+                        Ok(())
+                    }).await.map_err(|_| transport::Failure::new("restore_timeout", "Saved setting restoration reached its 25 second deadline; remaining preferences are retained for the next connection", false))?
+                }, terminate, &mut events, &mut closed).await;
+                if let Err(error) = result {
+                    if error.downcast_ref::<transport::Failure>().is_some_and(|f| {
+                        f.retryable || f.code == "cancelled" || f.code == "device_disconnected"
+                    }) {
+                        return Err(error);
+                    }
+                    restore_errors += 1;
+                    emit(
+                        json!({"event":"warning","code":"restore_incomplete","message":error.to_string()}),
+                    );
+                }
+            }
+            Err(error) => {
+                restore_errors += 1;
+                emit(
+                    json!({"event":"warning","code":"restore_preferences_rejected","message":error.to_string()}),
+                );
+            }
+        }
+    }
+    emit(
+        json!({"event":"restored","success":restore_errors == 0,"changed":restored,"errors":restore_errors}),
+    );
+    if restore_only {
+        return if restore_errors == 0 {
+            Ok(())
+        } else {
+            Err("Some saved earbud settings could not be restored; preferences remain saved".into())
+        };
     }
     ear.state["findAvailable"] = json!(!model.base.is_over_ear());
     emit(json!({"event":"ready","state":ear.state}));
     emit(json!({"event":"state","state":ear.state}));
     let mut ringing: Option<(u8, Instant)> = None;
-    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let mut lines = input::Lines::new(BufReader::new(tokio::io::stdin()));
-    let mut events = device.events().await?;
     let outcome: Result<()> = async {
     loop {
         let stale = ear
@@ -522,10 +784,11 @@ async fn run() -> Result<()> {
             .unwrap_or_else(|| Instant::now() + Duration::from_secs(86400));
         tokio::select! {
             _=terminate.recv()=>break,
+            _=&mut closed=>return Err(transport::Failure::new("profile_disconnected","BlueZ released the control profile",true).into()),
             _=tokio::time::sleep_until(ring_end), if ringing.is_some()=>{
                 let Some((side,_))=ringing.take() else {continue;};
                 let payload=if model.base.as_str()=="B181" {vec![0]} else {vec![side,0]};
-                ear.send(0xf002,&payload).await?;
+                interruptible(async { ear.send(0xf002,&payload).await.map(|_| ()) },terminate,&mut events,&mut closed).await?;
                 emit(json!({"event":"complete","success":true}));
             },
             line=lines.next_line()=>{
@@ -537,18 +800,28 @@ async fn run() -> Result<()> {
                 };
                 let value:Value=match serde_json::from_str(&line) {Ok(v)=>v,Err(_)=>{emit(json!({"event":"error","message":"Invalid command"}));continue;}};
                 if value["action"]=="close" {break;}
+                if ringing.is_some() {
+                    // Do not let a second command delay the three-second ring
+                    // stop. UI input is already disabled while ringing, but the
+                    // JSON protocol must enforce that safety boundary too.
+                    emit(json!({"event":"error","message":"Wait for the earbud ring to finish before another command"}));
+                    continue;
+                }
                 if value["action"]=="ring" {
-                    let side=value["side"].as_u64().filter(|s|[2,3].contains(s)).ok_or("Invalid earbud")? as u8;
+                    let Some(side)=value["side"].as_u64().filter(|s|[2,3].contains(s)) else {
+                        emit(json!({"event":"error","message":"Invalid earbud"})); continue;
+                    };
+                    let side=side as u8;
                     if !model.base.is_over_ear() && ringing.is_none() {
                         let payload=if model.base.as_str()=="B181" {vec![1]} else {vec![side,1]};
-                        ear.send(0xf002,&payload).await?;
+                        interruptible(async { ear.send(0xf002,&payload).await.map(|_| ()) },terminate,&mut events,&mut closed).await?;
                         ringing=Some((side,Instant::now()+Duration::from_secs(3)));
                         emit(json!({"event":"ringing","side":side}));
                     }
                 } else if value["action"]=="fit" {
                     ear.state["fit"]=Value::Null;
                     emit(json!({"event":"state","state":ear.state}));
-                    let result: Result<()> = async {
+                    let result: Result<()> = interruptible(async {
                         if model.base.as_str()!="B173" { return Err("Fit test unavailable for this model".into()); }
                         ear.send(0xf014,&[1]).await?;
                         let end=Instant::now()+Duration::from_secs(20);
@@ -560,15 +833,18 @@ async fn run() -> Result<()> {
                                 return Ok(());
                             }
                         }
-                    }.await;
-                    if result.is_ok() { ear.synchronize_sound().await; }
+                    },terminate,&mut events,&mut closed).await;
+                    if let Err(error)=&result
+                        && error.downcast_ref::<transport::Failure>().is_some_and(|f| f.retryable || f.code=="cancelled" || f.code=="device_disconnected") { return result; }
+                    if result.is_ok() { interruptible(ear.synchronize_sound(),terminate,&mut events,&mut closed).await?; }
                     emit(match result {Ok(())=>json!({"event":"complete","success":true}),Err(e)=>json!({"event":"error","message":e.to_string()})});
                 } else if value["action"]=="refresh" {
                     // User-requested refresh, not a polling timer.
-                    let result=ear.query(0xc007,&[0x4007,0xe001]).await;
+                    let result=interruptible(ear.query(0xc007,&[0x4007,0xe001]),terminate,&mut events,&mut closed).await;
                     match result {
                         Ok(_)=>emit(json!({"event":"complete","success":true})),
                         Err(e)=>{
+                            if e.downcast_ref::<transport::Failure>().is_some_and(|f| f.retryable || f.code=="cancelled" || f.code=="device_disconnected") { return Err(e); }
                             ear.state["battery"]=Value::Null;ear.battery_at=None;
                             emit(json!({"event":"state","state":ear.state}));
                             emit(json!({"event":"error","message":e.to_string()}));
@@ -576,21 +852,37 @@ async fn run() -> Result<()> {
                     }
                 } else {
                     let setting=value["setting"].as_str().unwrap_or("").to_owned();
-                    let result=timeout(Duration::from_secs(30), async {
+                    let command=value.clone();
+                    let result=interruptible(async {timeout(Duration::from_secs(30), async {
                         let result=ear.action(value).await;
                         if result.is_ok() && ["eq","listening","bass","customEq","spatial","personal"].contains(&setting.as_str()) {
                             // EQ/bass modes can affect each other; resynchronize only on this user event.
-                            ear.synchronize_sound().await;
+                            ear.synchronize_sound().await?;
                         }
                         result
-                    }).await.map_err(|_| "Control operation timed out; reopen Controls to read actual device settings")?;
+                    }).await.map_err(|_| Box::new(transport::Failure::new("operation_timeout","Control operation reached its thirty second deadline; actual state must be read before retrying",true)) as Box<dyn Error+Send+Sync>)?},terminate,&mut events,&mut closed).await;
+                    if let Err(error)=&result
+                        && error.downcast_ref::<transport::Failure>().is_some_and(|f| f.retryable || f.code=="cancelled" || f.code=="device_disconnected") { return result; }
                     if result.is_ok() && setting=="quality" && ear.state["quality"].is_null() { break; }
+                    if result.is_ok() && setting!="quality"
+                        && let Some(saved)=saved.as_mut()
+                        && let Err(error)=saved.remember_confirmed(model.base.as_str(),&command,&ear.state) {
+                        emit(json!({"event":"warning","code":"preference_save_failed","message":error.to_string()}));
+                    }
                     emit(match result {Ok(())=>json!({"event":"complete","success":true}),Err(e)=>json!({"event":"error","message":e.to_string()})});
                 }
             },
-            packet=ear.next()=>ear.update(&packet?),
+            packet=ear.next()=>{
+                let packet=packet?;
+                // Solicited replies only belong to their live query. Late
+                // replies from expired operations cannot mutate idle state.
+                if packet.command & 0xf000 == 0xe000 { ear.update(&packet); }
+            },
             event=events.next()=>{
-                match event {Some(bluer::DeviceEvent::PropertyChanged(bluer::DeviceProperty::Connected(false)))|None=>return Err("Bluetooth connection closed; reopen Controls after reconnecting".into()),_=>{}}
+                match event {
+                    Some(bluer::DeviceEvent::PropertyChanged(bluer::DeviceProperty::Connected(false)))=>return Err(transport::Failure::new("device_disconnected","Bluetooth device disconnected; saved PC settings will be restored on reconnection",false).into()),
+                    None=>return Err(transport::Failure::new("bluez_events_closed","BlueZ device event stream closed",true).into()),_=>{}
+                }
             },
             _=tokio::time::sleep_until(stale), if ear.battery_at.is_some()=>{
                 ear.state["battery"]=Value::Null; ear.battery_at=None;
@@ -613,9 +905,16 @@ async fn run() -> Result<()> {
 }
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
-    if let Err(error) = run().await {
+    let result = if std::env::args().nth(1).as_deref() == Some("--restore") {
+        timeout(Duration::from_secs(75), run()).await
+            .unwrap_or_else(|_| Err(transport::Failure::new("restore_deadline", "Saved settings restoration reached its seventy-five second deadline; preferences remain saved", false).into()))
+    } else {
+        run().await
+    };
+    if let Err(error) = result {
+        let failure = error.downcast_ref::<transport::Failure>();
         emit(
-            json!({"event":"error","fatal":true,"unsupported":matches!(error.downcast_ref::<UnsupportedControls>(), Some(UnsupportedControls::UnknownModel)),"message":error.to_string()}),
+            json!({"event":"error","fatal":true,"unsupported":matches!(error.downcast_ref::<UnsupportedControls>(), Some(UnsupportedControls::UnknownModel)),"code":failure.map(|f|f.code).unwrap_or("control_error"),"retryable":failure.is_some_and(|f|f.retryable),"attempts":failure.map(|f|f.attempts).unwrap_or(0),"message":error.to_string()}),
         );
         std::process::exit(1);
     }
@@ -679,6 +978,126 @@ mod tests {
         assert_eq!(ear.query(0xc01f, &[0x401f]).await.unwrap(), vec![0]);
         assert_eq!(ear.state["battery"]["left"]["percent"], 85);
         assert!(ear.state["battery"]["right"].is_null());
+    }
+    #[tokio::test]
+    async fn stale_reply_cannot_mutate_current_state() {
+        let (mut ear, mut server) = fixture();
+        ear.state["anc"] = json!(3);
+        tokio::spawn(async move {
+            let mut request = [0; 10];
+            server.read_exact(&mut request).await.unwrap();
+            server
+                .write_all(&protocol::encode(0x401e, 99, &[1, 5]))
+                .await
+                .unwrap();
+            server
+                .write_all(&protocol::encode(0x401f, request[7], &[0]))
+                .await
+                .unwrap();
+        });
+        ear.query(0xc01f, &[0x401f]).await.unwrap();
+        assert_eq!(ear.state["anc"], 3);
+    }
+    #[tokio::test]
+    async fn malformed_matching_reply_is_not_success() {
+        let (mut ear, mut server) = fixture();
+        tokio::spawn(async move {
+            let mut request = [0; 10];
+            server.read_exact(&mut request).await.unwrap();
+            server
+                .write_all(&protocol::encode(0x4041, request[7], &[255]))
+                .await
+                .unwrap();
+        });
+        let error = ear.query(0xc041, &[0x4041]).await.unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<transport::Failure>().unwrap().code,
+            "invalid_response"
+        );
+        assert!(ear.state["latency"].is_null());
+    }
+    #[tokio::test]
+    async fn eof_is_immediate_retryable_and_does_not_replay_a_write() {
+        let (mut ear, mut server) = fixture();
+        let task = tokio::spawn(async move {
+            let mut request = [0; 10];
+            server.read_exact(&mut request).await.unwrap();
+            assert_eq!(request[7], 1);
+        });
+        let start = Instant::now();
+        let error = ear.query(0xc041, &[0x4041]).await.unwrap_err();
+        assert!(start.elapsed() < Duration::from_millis(100));
+        assert!(
+            error
+                .downcast_ref::<transport::Failure>()
+                .unwrap()
+                .retryable
+        );
+        assert_eq!(ear.id, 1);
+        task.await.unwrap();
+    }
+    #[tokio::test]
+    async fn profile_release_and_device_disconnect_cancel_pending_operations() {
+        let mut terminate =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).unwrap();
+        let mut events = futures::stream::pending();
+        let mut closed: transport::Closed = Box::pin(async {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        });
+        let start = Instant::now();
+        let error = interruptible::<_, (), _>(
+            std::future::pending(),
+            &mut terminate,
+            &mut events,
+            &mut closed,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<transport::Failure>().unwrap().code,
+            "profile_disconnected"
+        );
+        assert!(start.elapsed() < Duration::from_millis(100));
+        let mut events = futures::stream::iter([bluer::DeviceEvent::PropertyChanged(
+            bluer::DeviceProperty::Connected(false),
+        )]);
+        let mut closed: transport::Closed = Box::pin(std::future::pending());
+        let error = interruptible::<_, (), _>(
+            std::future::pending(),
+            &mut terminate,
+            &mut events,
+            &mut closed,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<transport::Failure>().unwrap().code,
+            "device_disconnected"
+        );
+    }
+    #[tokio::test]
+    async fn repeated_sessions_release_their_socket_and_serialize_requests() {
+        for _ in 0..100 {
+            let (mut ear, mut server) = fixture();
+            let task = tokio::spawn(async move {
+                for id in 1..=3 {
+                    let mut request = [0; 10];
+                    server.read_exact(&mut request).await.unwrap();
+                    assert_eq!(request[7], id);
+                    server
+                        .write_all(&protocol::encode(0x4041, id, &[1, 0]))
+                        .await
+                        .unwrap();
+                }
+                let mut byte = [0; 1];
+                assert_eq!(server.read(&mut byte).await.unwrap(), 0);
+            });
+            for _ in 0..3 {
+                ear.query(0xc041, &[0x4041]).await.unwrap();
+            }
+            drop(ear);
+            task.await.unwrap();
+        }
     }
     #[tokio::test]
     async fn events_cannot_extend_deadline() {
