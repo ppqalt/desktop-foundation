@@ -257,9 +257,13 @@ def main():
     parser.add_argument('--json', action='store_true', help='Read-only native build/deployment metadata')
     layer = parser.add_mutually_exclusive_group()
     layer.add_argument('--personal', action='store_true')
+    layer.add_argument('--standard', action='store_true', help='Verify mandatory applications without legacy optional integrations')
     layer.add_argument('--core', action='store_true')
     parser.add_argument('--no-greeter', action='store_true')
     args, _ = parser.parse_known_args()
+    display_manager = Path('/etc/systemd/system/display-manager.service')
+    if args.standard and (not display_manager.exists() or display_manager.resolve().name != 'greetd.service'):
+        args.no_greeter = True
     if args.json:
         import sys
         if sys.argv[1:] != ['--json']:
@@ -302,13 +306,13 @@ def main():
                     package = file_package
                 report(run('pacman', '-T', package)[0] == 0, 'Package ' + package)
     for unit in ['bluetooth', 'apparmor', *([] if args.no_greeter else ['greetd'])]:
-        report(run('systemctl', 'is-enabled', unit + '.service')[0] == 0, unit + ' enabled')
+        report(run('systemctl', 'is-enabled', unit + '.service')[0] == 0, unit + ' enabled', warning=args.standard and unit == 'apparmor')
     enabled = Path('/sys/module/apparmor/parameters/enabled')
-    report(enabled.exists(), 'Kernel has AppArmor support')
+    report(enabled.exists(), 'Kernel has AppArmor support', warning=args.standard)
     report(enabled.exists() and enabled.read_text().strip() == 'Y',
-           'AppArmor kernel enforcement enabled; see docs/APPARMOR.md', warning=args.installation)
+           'AppArmor kernel enforcement enabled; see docs/APPARMOR.md', warning=args.installation or args.standard)
     if not args.installation:
-        report(run('systemctl', 'is-active', 'apparmor.service')[0] == 0, 'AppArmor profile service active')
+        report(run('systemctl', 'is-active', 'apparmor.service')[0] == 0, 'AppArmor profile service active', warning=args.standard)
     code, failed = run('systemctl', '--failed', '--no-legend', '--plain')
     report(code == 0 and not failed, 'No failed system services')
     config = Path(os.environ.get('XDG_CONFIG_HOME', Path.home() / '.config'))
@@ -333,8 +337,6 @@ def main():
                    'Brave root-owned managed theme policy adapter; see docs/browser-policy.md')
         except (ValueError, TypeError):
             report(False, 'Brave theme policy state unavailable')
-        for binary in ['brave-origin-nightly']:
-            report(bool(shutil.which(binary)), 'Personal executable ' + binary)
         from install_engine import app_modifications
         if 'spicetify' in app_modifications():
             for name in ['spotify', 'spicetify']:
@@ -343,20 +345,27 @@ def main():
             report((config / 'spotify/prefs').exists(), 'Spotify initialized; first login then normal quit/reopen completes setup', warning=True)
             result, details = run(str(root / 'scripts/spotify-setup'), 'check')
             report(result == 0, 'Spotify/Spicetify paths and color adapter: ' + details)
+    if args.personal or args.standard:
+        report(bool(shutil.which('brave-origin-nightly')), 'Brave Origin Nightly executable')
         from application_roles import validate_role
         personal = json.loads((root / 'apps/personal.json').read_text())
         chatgpt = personal['chatgpt']
         try:
-            validate_role('ChatGPT', chatgpt)
-            report(run('pacman', '-Q', chatgpt['package'])[0] == 0, 'Verified ChatGPT package and desktop entry')
+            desktop = validate_role('ChatGPT', chatgpt)
+            code, owners = run('pacman', '-Qqo', shutil.which(chatgpt['executable']), str(desktop))
+            owned = owners.splitlines()
+            report(code == 0 and len(owned) == 2 and owned[0] == owned[1], 'Verified ChatGPT package owns executable and desktop entry')
         except (RuntimeError, OSError) as error:
             report(False, str(error))
         vesktop = personal['vesktop']
         try:
-            validate_role('Vesktop', vesktop)
-            report(run('pacman', '-Q', vesktop['package'])[0] == 0, 'Verified Vesktop package and desktop entry')
+            desktop = validate_role('Vesktop', vesktop)
+            code, owners = run('pacman', '-Qqo', shutil.which(vesktop['executable']), str(desktop))
+            owned = owners.splitlines()
+            report(code == 0 and len(owned) == 2 and owned[0] == owned[1], 'Verified Vesktop package owns executable and desktop entry')
         except (RuntimeError, OSError) as error:
             report(False, str(error))
+    if args.personal:
         steam = personal['steam']
         try:
             validate_role('Steam', steam)
@@ -366,7 +375,7 @@ def main():
     from application_roles import check as check_roles, paths as role_paths
     try:
         _, roles_journal = role_paths()
-        selected_personal = args.personal or (roles_journal.exists() and json.loads(roles_journal.read_text()).get('profile') == 'personal')
+        selected_personal = args.personal or args.standard or (roles_journal.exists() and json.loads(roles_journal.read_text()).get('profile') == 'personal')
         for error in check_roles(selected_personal):
             report(False, 'Application defaults: ' + error)
     except (RuntimeError, OSError, ValueError) as error:

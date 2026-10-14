@@ -111,7 +111,7 @@ def validate_backups(entries):
                 raise RuntimeError('Original login backup changed: ' + str(backup))
 
 
-def perform(action):
+def perform(action, keyring='oo7'):
     journal = STATE / 'manifest.json'
     secure_parents(journal)
     if journal.is_symlink():
@@ -119,9 +119,13 @@ def perform(action):
     entries = json.loads(journal.read_text()) if journal.exists() else {}
     validate_backups(entries)
     if action == 'install':
-        sources = {name: source_bytes(name, source) for name, source in FILES.items()}
-        subprocess.run(['pacman', '-Q', 'greetd', 'greetd-tuigreet', 'oo7', 'niri'], check=True)
-        if not Path('/usr/lib/security/pam_oo7.so').is_file():
+        # Preserving a credential provider also preserves the package/user's PAM
+        # file. Merely choosing a new greeter must not switch authentication hooks.
+        selected = {name: source for name, source in FILES.items()
+                    if keyring == 'oo7' or name == '/etc/greetd/config.toml'}
+        sources = {name: source_bytes(name, source) for name, source in selected.items()}
+        subprocess.run(['pacman', '-T', 'greetd', 'greetd-tuigreet', 'niri', *(['oo7'] if keyring == 'oo7' else [])], check=True)
+        if keyring == 'oo7' and not Path('/usr/lib/security/pam_oo7.so').is_file():
             raise RuntimeError('oo7 PAM module missing; system files unchanged')
         if not Path('/usr/share/wayland-sessions/niri.desktop').is_file():
             raise RuntimeError('Niri session entry missing')
@@ -192,11 +196,12 @@ def perform(action):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['install', 'restore'])
+    parser.add_argument('--keyring', choices=['preserve', 'oo7'], default='oo7')
     args = parser.parse_args()
     if os.geteuid() != 0:
         parser.error('Run with sudo; user deployment does not edit system authentication files')
     with transaction():
-        perform(args.action)
+        perform(args.action, args.keyring)
 
 
 if __name__ == '__main__':

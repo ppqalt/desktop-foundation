@@ -9,6 +9,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+import subprocess
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -70,6 +71,70 @@ class InstallerAdapters(unittest.TestCase):
         self.assertNotIn('gnome-keyring', output.getvalue())
         self.assertNotIn('org.freedesktop.secrets', output.getvalue())
         self.assertEqual(list(self.base.iterdir()), [])
+
+    def test_structured_deploy_plan_is_read_only(self):
+        with patch.multiple(deploy, CONFIG=self.config, STATE=self.state, DATA=self.data), \
+                patch.object(sys, 'argv', ['deploy', 'install', '--dry-run', '--json', '--keyring', 'preserve']), \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            deploy.main()
+        paths = json.loads(output.getvalue())
+        self.assertTrue(paths)
+        self.assertTrue(all(set(item) == {'path', 'source'} for item in paths))
+        self.assertTrue(all(Path(item['path']).is_absolute() for item in paths))
+        self.assertEqual(list(self.base.iterdir()), [])
+
+    def test_new_transaction_backup_names_do_not_reuse_retained_recovery_backups(self):
+        self.state.mkdir(); self.config.mkdir()
+        original = self.config / 'existing-config'; original.write_text('current user config')
+        retained = self.state / 'backup-0'; retained.write_text('retained previous recovery')
+        with patch.multiple(deploy, CONFIG=self.config, STATE=self.state, DATA=self.data), \
+                patch.object(sys, 'argv', ['deploy', 'install', '--backup-prefix', 'transaction-new', '--keyring', 'preserve']), \
+                patch.object(deploy, 'require_native_backends'), patch('theme_runtime.ensure'), \
+                patch('local_ai_launcher.targets', return_value=[]), patch('session_units.targets', return_value=[]), \
+                patch.object(deploy, 'common_targets', return_value=[(original, ROOT / 'shell')]), \
+                patch.object(deploy.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            deploy.main()
+        entries = json.loads((self.state / 'manifest.json').read_text())['entries']
+        entry = next(e for e in entries if e['path'] == str(original))
+        self.assertIn('backup-transaction-new-', entry['backup'])
+        self.assertEqual(Path(entry['backup']).read_text(), 'current user config')
+        self.assertEqual(retained.read_text(), 'retained previous recovery')
+
+    def test_engine_failure_retains_partial_manifest_and_original_backups(self):
+        self.state.mkdir(); self.config.mkdir()
+        backup = self.state / 'old-backup'; backup.write_text('original before Foundation')
+        old = self.config / 'old-managed'; old.symlink_to('/existing/managed/source')
+        journal = {'root': str(ROOT), 'entries': [{
+            'path': str(old), 'source': '/existing/managed/source',
+            'backup': str(backup), 'original': deploy.fingerprint(backup),
+        }]}
+        (self.state / 'manifest.json').write_text(json.dumps(journal))
+        original_symlink = Path.symlink_to
+
+        def failing_symlink(path, *args, **kwargs):
+            if path.name == 'new-failure':
+                raise OSError('isolated publication failure')
+            return original_symlink(path, *args, **kwargs)
+
+        with patch.multiple(deploy, CONFIG=self.config, STATE=self.state, DATA=self.data), \
+                patch.object(sys, 'argv', ['deploy', 'install', '--no-auto-restore', '--keyring', 'preserve']), \
+                patch.object(deploy, 'require_native_backends'), \
+                patch('theme_runtime.ensure'), patch('local_ai_launcher.targets', return_value=[]), \
+                patch('session_units.targets', return_value=[]), \
+                patch.object(deploy, 'common_targets', return_value=[(self.config / 'new-failure', ROOT / 'shell')]), \
+                patch.object(deploy.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0)), \
+                patch.object(Path, 'symlink_to', failing_symlink), \
+                patch.object(deploy, 'restore', side_effect=AssertionError('must not restore pre-Foundation baseline')), \
+                contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaisesRegex(OSError, 'isolated publication failure'):
+                deploy.main()
+        saved = json.loads((self.state / 'manifest.json').read_text())
+        self.assertEqual(saved['entries'][0], journal['entries'][0])
+        self.assertGreater(len(saved['entries']), 1)
+        self.assertEqual(backup.read_text(), 'original before Foundation')
+        self.assertEqual(old.readlink(), Path('/existing/managed/source'))
+        self.assertTrue((self.config / 'niri/config.kdl').is_symlink())
 
     def test_legacy_oo7_targets_retained_and_policy_generation_is_idempotent(self):
         targets = dict(self.targets())

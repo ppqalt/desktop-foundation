@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -110,7 +111,16 @@ def main():
     parser.add_argument('--dry-run', action='store_true')
     parser.add_argument('--keyring', choices=['preserve', 'oo7'], default='oo7',
                         help='Preserve the existing credential provider or explicitly deploy oo7 integration')
+    parser.add_argument('--no-auto-restore', action='store_true',
+                        help='Keep partial publication for the installer invocation checkpoint to recover')
+    parser.add_argument('--json', action='store_true', help='Structured path plan; requires --dry-run')
+    parser.add_argument('--backup-prefix', default=None,
+                        help='Unique installer namespace; retained recovery backups never collide on retry')
     args = parser.parse_args()
+    if args.backup_prefix is not None and not re.fullmatch(r'[A-Za-z0-9_-]{1,100}', args.backup_prefix):
+        parser.error('Invalid backup namespace')
+    if args.json and not args.dry_run:
+        parser.error('--json requires --dry-run')
     if args.dry_run:
         from session_units import targets as session_targets
         paths = session_targets(ROOT, CONFIG, STATE, DATA, write=False,
@@ -120,8 +130,11 @@ def main():
         paths.extend(common_targets())
         from local_ai_launcher import targets as local_ai_targets
         paths.extend(local_ai_targets(ROOT, CONFIG, STATE, DATA, write=False))
-        for path, source in paths:
-            print(f'Deploy with backup: {path} <- {source}')
+        if args.json:
+            print(json.dumps([{'path': str(path), 'source': str(source)} for path, source in paths]))
+        else:
+            for path, source in paths:
+                print(f'Deploy with backup: {path} <- {source}')
         return
     if args.action == 'install':
         require_native_backends()
@@ -209,7 +222,9 @@ def main():
                 backup = None
                 original = fingerprint(path)
                 if original is not None:
-                    backup = STATE / f'backup-{len(manifest["entries"])}'
+                    name = (f'backup-{args.backup_prefix}-{len(manifest["entries"])}'
+                            if args.backup_prefix else f'backup-{len(manifest["entries"])}')
+                    backup = STATE / name
                     if fingerprint(backup) is not None:
                         raise RuntimeError(f'Unexpected backup exists: {backup}')
                 entry = {'path': str(path), 'source': str(src),
@@ -221,7 +236,10 @@ def main():
                 path.symlink_to(src)
 
         except Exception:
-            restore(manifest)
+            if not args.no_auto_restore:
+                restore(manifest)
+            else:
+                print('Deployment stopped; journal and original backups retained for installer checkpoint recovery.', file=sys.stderr)
             raise
         subprocess.run(['systemctl', '--user', 'daemon-reload'], check=True)
         # An active session may still have the old per-format workers. Replace

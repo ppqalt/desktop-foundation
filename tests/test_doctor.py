@@ -4,6 +4,8 @@ from pathlib import Path
 import runpy
 import sys
 import unittest
+import os
+import tempfile
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -12,6 +14,42 @@ MODULE = runpy.run_path(str(ROOT / 'scripts/doctor'))
 
 
 class PortalDiagnosis(unittest.TestCase):
+    def test_standard_checks_mandatory_apps_without_legacy_optional_integrations(self):
+        import application_roles
+        import install_engine
+        import theme_runtime
+
+        def run(*arguments):
+            self.assertNotIn('browser-theme', arguments)
+            self.assertFalse(any('spotify-setup' in argument for argument in arguments))
+            if 'NameHasOwner' in arguments: return 0, 'b true'
+            if arguments[-1] == 'Collections': return 0, 'ao 0'
+            if arguments[0] == 'fc-match': return 0, arguments[-1]
+            if arguments[:2] == ('systemctl', 'is-enabled') and arguments[-1] == 'apparmor.service':
+                return 1, 'disabled'
+            if '--property=LoadState' in arguments: return 0, 'loaded'
+            return 0, ''
+
+        with tempfile.TemporaryDirectory() as temp:
+            env = {'HOME': temp, 'XDG_CONFIG_HOME': temp + '/config', 'XDG_STATE_HOME': temp + '/state',
+                   'XDG_DATA_HOME': temp + '/data'}
+            output = io.StringIO()
+            with patch.dict(os.environ, env), patch.object(sys, 'argv', ['doctor', '--standard', '--installation']), \
+                    patch.dict(MODULE['main'].__globals__, {'run': run, 'keyring_mode': lambda: 'preserve'}), \
+                    patch.object(application_roles, 'native', return_value={'files': {'package': 'thunar'}}), \
+                    patch.object(application_roles, 'validate_role') as validate, \
+                    patch.object(application_roles, 'check', return_value=[]) as check, \
+                    patch.object(install_engine, 'app_modifications', side_effect=AssertionError('optional integrations are not mandatory')), \
+                    patch.object(install_engine, 'deployment_conflicts', return_value=[]), \
+                    patch.object(theme_runtime, 'current', return_value=None), \
+                    patch('shutil.which', return_value='/fixture/tool'), redirect_stdout(output):
+                MODULE['main']()
+            self.assertEqual([call.args[0] for call in validate.call_args_list], ['ChatGPT', 'Vesktop'])
+            check.assert_called_once_with(True)
+            self.assertIn('WARN: apparmor enabled', output.getvalue())
+            self.assertNotIn('Package nautilus', output.getvalue())
+            self.assertIn('Package thunar', output.getvalue())
+
     def test_empty_instance_list_is_distinct_from_invalid_data(self):
         count = MODULE['shell_instance_count']
         self.assertEqual(count(''), 0)
