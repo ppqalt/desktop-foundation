@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+if ! command -v cargo >/dev/null; then
+	printf '%s\n' 'A Rust compiler is required to build the installer. Use scripts/install-desktop to provision build prerequisites, or install rustup and toolchain 1.98.1 first.' >&2
+	exit 1
+fi
+exec cargo +1.98.1 build --locked --release --manifest-path "$root/native/installer/Cargo.toml" --bin foundation-installer "$@"

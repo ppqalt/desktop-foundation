@@ -1,4 +1,5 @@
-#!/usr/bin/env python3
-"""Compatibility entry point: full personal install unless --core is selected."""
-from install_engine import cli
-raise SystemExit(cli())
+#!/usr/bin/env bash
+# Compatibility entry point: Standard desktop; optional modules are explicit.
+set -euo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+exec "$root/scripts/universal-install" "$@"

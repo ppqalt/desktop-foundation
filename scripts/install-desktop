@@ -1,0 +1,203 @@
+#!/usr/bin/env bash
+# Standalone transport/bootstrap. Desktop decisions belong to the Rust engine.
+set -euo pipefail
+umask 077
+source_url=https://github.com/ppqalt/desktop-foundation.git
+checkout=${HOME:?HOME is required}/Projects/desktop-foundation
+revision=main
+use_existing=false
+dry_run=false
+engine_args=()
+stage=
+cleanup() {
+	if [[ -n $stage && -d $stage ]]; then rm -rf -- "$stage"; fi
+}
+trap cleanup EXIT
+fail() {
+	printf 'Desktop Foundation bootstrap: %s\n' "$*" >&2
+	exit 1
+}
+usage() {
+	printf '%s\n' 'Usage: install-desktop [--checkout PATH] [--revision REF] [--use-existing] [--dry-run] [-- ENGINE_OPTIONS]'
+	printf '%s\n' 'Existing checkouts are preserved. --use-existing explicitly selects their current source, including local modifications.'
+}
+# The fixture channel only permits local transport and stricter simulated refusal;
+# it cannot permit native builds as root.
+if ((EUID == 0)); then fail 'Run this command as your normal desktop user, never root.'; fi
+if [[ ${DF_INSTALLER_BOOTSTRAP_TEST:-} == 1 ]]; then
+	if [[ ${DF_BOOTSTRAP_TEST_UID:-} == 0 ]]; then fail 'Run this command as your normal desktop user, never root.'; fi
+	source_url=${DF_BOOTSTRAP_TEST_SOURCE:?Fixture source is required}
+fi
+while (($#)); do
+	case $1 in
+	--checkout | --revision)
+		(($# >= 2)) || fail "$1 requires a value"
+		if [[ $1 == --checkout ]]; then checkout=$2; else revision=$2; fi
+		shift 2
+		;;
+	--use-existing)
+		use_existing=true
+		shift
+		;;
+	--dry-run | --plan)
+		dry_run=true
+		engine_args+=(--dry-run)
+		shift
+		;;
+	--help | -h)
+		usage
+		exit 0
+		;;
+	--)
+		shift
+		engine_args+=("$@")
+		break
+		;;
+	*)
+		engine_args+=("$1")
+		shift
+		;;
+	esac
+done
+for argument in "${engine_args[@]}"; do
+	if [[ $argument == --dry-run || $argument == --plan ]]; then dry_run=true; fi
+	case $argument in
+	--root | --root=* | --source-root | --source-root=* | --update-ref | --update-ref=*) fail 'Checkout/source ownership options are managed by the bootstrap; use --checkout instead.' ;;
+	esac
+done
+[[ $checkout == /* ]] || fail '--checkout must be an absolute path'
+[[ $revision != -* && $revision != *:* && $revision != *' '* && -n $revision ]] || fail 'Invalid revision'
+git_options=(-c protocol.allow=never -c protocol.https.allow=always -c http.sslVerify=true -c http.followRedirects=false -c http.lowSpeedLimit=1 -c http.lowSpeedTime=30 -c fetch.fsckObjects=true -c transfer.fsckObjects=true)
+if [[ ${DF_INSTALLER_BOOTSTRAP_TEST:-} == 1 ]]; then
+	[[ $source_url == /* && -d $source_url ]] || fail 'Fixture source must be an existing absolute local repository'
+	git_options+=(-c protocol.file.allow=always)
+fi
+
+# Read a deployment owner before obtaining or selecting any checkout.
+manifest=${XDG_STATE_HOME:-$HOME/.local/state}/desktop-foundation/manifest.json
+if [[ -e $manifest || -L $manifest ]]; then
+	command -v python3 >/dev/null || fail 'Python is needed to read the existing deployment journal; no checkout or packages changed.'
+	owner=$(
+		python3 - "$manifest" <<'PYTHON'
+import json, os, pathlib, sys
+p = pathlib.Path(sys.argv[1])
+if not p.is_file() or p.stat().st_size > 1024 * 1024 or p.stat().st_uid != os.geteuid():
+    raise SystemExit('Deployment journal must be a user-owned regular file below 1 MiB')
+root = json.loads(p.read_text()).get('root')
+if not isinstance(root, str) or not root.startswith('/') or '\0' in root or '\n' in root:
+    raise SystemExit('Invalid deployment owner in journal')
+print(root)
+PYTHON
+	) || fail 'Cannot safely read the existing deployment owner'
+	checkout=$owner
+	printf 'Using deployment-owned checkout: %s\n' "$checkout"
+fi
+existing=false
+if [[ -e $checkout || -L $checkout ]]; then
+	existing=true
+	[[ -d $checkout && ! -L $checkout ]] || fail 'Checkout path is occupied by a file or symlink; nothing overwritten.'
+	[[ $(stat -c %u -- "$checkout") == "$EUID" ]] || fail 'Existing checkout is not owned by your login user'
+fi
+if [[ ${DF_INSTALLER_BOOTSTRAP_TEST:-} != 1 ]]; then
+	[[ -r /etc/os-release ]] || fail 'Cannot identify the operating system'
+	# This is the root-owned operating-system identity file, never remote content.
+	# shellcheck disable=SC1091
+	source /etc/os-release
+	[[ ${ID:-} == cachyos ]] || fail 'The universal installer supports CachyOS; no packages changed.'
+fi
+
+# Only signed build prerequisites are installed here. Full -Syu avoids partial
+# upgrades; the Rust engine resolves the desktop package/deployment plan.
+missing=()
+for command_name in git gcc cargo python3 curl; do
+	if ! command -v "$command_name" >/dev/null; then
+		case $command_name in
+		cargo) missing+=(rustup) ;;
+		python3) missing+=(python) ;;
+		*) missing+=("$command_name") ;;
+		esac
+	fi
+done
+if ((${#missing[@]})); then
+	if $dry_run; then fail "Build prerequisites missing: ${missing[*]}; dry-run will not install them."; fi
+	command -v pacman >/dev/null || fail 'CachyOS with pacman is required'
+	command -v sudo >/dev/null || fail 'sudo is required to install signed build prerequisites'
+	sudo pacman -Syu --needed "${missing[@]}"
+fi
+if [[ ${DF_INSTALLER_BOOTSTRAP_TEST:-} != 1 ]] && command -v rustup >/dev/null; then
+	if ! rustup run 1.98.1 rustc --version >/dev/null 2>&1; then
+		if $dry_run; then fail 'Rust toolchain 1.98.1 is missing; dry-run will not install it.'; fi
+		rustup toolchain install 1.98.1 --profile minimal
+	fi
+fi
+
+if [[ $revision =~ ^[0-9a-f]{40}$ ]]; then
+	pinned=$revision
+else
+	[[ $revision != refs/* ]] || fail 'Use a branch/tag name or full commit hash'
+	remote_refs=$(git "${git_options[@]}" ls-remote --exit-code "$source_url" "refs/heads/$revision" "refs/tags/$revision" "refs/tags/$revision^{}") || fail 'Could not resolve the revision over the approved transport; nothing deployed.'
+	pinned=
+	for wanted in "refs/tags/$revision^{}" "refs/heads/$revision" "refs/tags/$revision"; do
+		while IFS=$'\t' read -r digest reference; do
+			if [[ $reference == "$wanted" ]]; then
+				pinned=$digest
+				break
+			fi
+		done <<<"$remote_refs"
+		if [[ -n $pinned ]]; then break; fi
+	done
+	[[ $pinned =~ ^[0-9a-f]{40}$ ]] || fail 'Remote returned an invalid commit identifier'
+fi
+printf 'Selected source commit: %s\n' "$pinned"
+
+if $existing; then
+	git -C "$checkout" rev-parse --is-inside-work-tree >/dev/null 2>&1 || fail 'Existing checkout path is not a Git working tree; nothing overwritten.'
+	actual_origin=$(git -C "$checkout" remote get-url origin) || fail 'Existing checkout has no origin'
+	if [[ ${DF_INSTALLER_BOOTSTRAP_TEST:-} == 1 ]]; then
+		[[ $actual_origin == "$source_url" ]] || fail 'Existing checkout has an unexpected origin'
+	else
+		case $actual_origin in
+		https://github.com/ppqalt/desktop-foundation | https://github.com/ppqalt/desktop-foundation.git | git@github.com:ppqalt/desktop-foundation.git | ssh://git@github.com/ppqalt/desktop-foundation.git) ;;
+		*) fail 'Existing checkout has an unexpected origin; no files or remotes changed.' ;;
+		esac
+	fi
+	current=$(git -C "$checkout" rev-parse HEAD)
+	printf 'Preserving existing source at %s; guarded updates belong to the installation journal.\n' "$current"
+	if $use_existing && [[ -x $checkout/scripts/universal-install ]]; then
+		exec "$checkout/scripts/universal-install" "${engine_args[@]}"
+	fi
+fi
+parent=${checkout%/*}
+[[ -d $parent ]] || mkdir -p -- "$parent"
+[[ $(stat -c %u -- "$parent") == "$EUID" ]] || fail 'Checkout parent is not owned by your login user'
+stage=$(mktemp -d "$parent/.desktop-foundation-bootstrap.XXXXXXXX")
+git init --quiet "$stage"
+git -C "$stage" remote add origin "$source_url"
+fetch_args=(--no-tags)
+# Update guards need the ancestry graph, including releases older than this
+# machine's object database. Fresh source has no local commits to reconcile.
+if ! $existing; then fetch_args+=(--depth 1); fi
+git "${git_options[@]}" -C "$stage" fetch "${fetch_args[@]}" origin "$pinned" || fail 'Source download failed; partial checkout removed, nothing deployed.'
+actual=$(git -C "$stage" rev-parse --verify 'FETCH_HEAD^{commit}')
+[[ $actual == "$pinned" && $(git -C "$stage" cat-file -t "$pinned") == commit ]] || fail 'Downloaded Git commit does not match the pinned revision'
+git -C "$stage" fsck --connectivity-only --no-reflogs >/dev/null || fail 'Downloaded Git objects failed connectivity verification'
+# Checkout only a new private staging repository, never an existing checkout.
+git -C "$stage" checkout --quiet --detach "$pinned"
+[[ $(git -C "$stage" rev-parse HEAD) == "$pinned" ]] || fail 'Checkout does not match the selected source'
+[[ -x $stage/scripts/universal-install && -x $stage/scripts/build-installer ]] || fail 'Selected revision does not contain the universal installer; choose a published revision containing it.'
+if ! $existing; then
+	[[ ! -e $checkout && ! -L $checkout ]] || fail 'Destination appeared during download; refusing to overwrite it'
+	mv -T --no-clobber -- "$stage" "$checkout"
+	[[ ! -d $stage ]] || fail 'Destination appeared during publication; nothing overwritten.'
+	stage=
+	exec "$checkout/scripts/universal-install" "${engine_args[@]}"
+fi
+"$stage/scripts/build-installer"
+if ((${#engine_args[@]} == 0)) || [[ ${engine_args[0]} == -* ]]; then
+	engine_args=(install "${engine_args[@]}")
+fi
+source_args=(--source-root "$stage" --update-ref "$pinned")
+if $use_existing; then source_args=(--source-root "$checkout"); fi
+# Keep the verified source available until journaled execution finishes. EXIT
+# removes only the bootstrap's private download, including on failed planning.
+"$stage/native/installer/target/release/foundation-installer" --root "$checkout" "${source_args[@]}" "${engine_args[@]}"

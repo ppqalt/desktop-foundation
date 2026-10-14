@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+binary="$root/native/installer/target/release/foundation-installer"
+if [[ ! -x $binary ]]; then
+	"$root/scripts/build-installer"
+fi
+if [[ $# == 0 || $1 == -* ]]; then
+	set -- install "$@"
+fi
+exec "$binary" --root "$root" "$@"

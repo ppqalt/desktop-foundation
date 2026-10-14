@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+if [[ $# == 0 ]]; then
+	printf 'Usage: %s spotify|spicetify|geode|odysseus [OPTIONS]\n' "$0" >&2
+	exit 2
+fi
+exec "$root/scripts/universal-install" module "$@"
