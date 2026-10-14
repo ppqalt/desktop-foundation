@@ -688,12 +688,17 @@ pub fn build_plan(source: &Path, facts: &HostFacts, request: &Request) -> Result
             None,
         );
         if name != "odysseus" {
+            let args = if module.is_none() {
+                vec!["check", name, "--skip-unavailable"]
+            } else {
+                vec!["check", name]
+            };
             add_step(
                 &mut plan,
                 &format!("check-{name}"),
                 &format!("Report {name} integration acceptance and pending work"),
                 name,
-                vec![script(source, "install-app-mods", &["check", name])],
+                vec![script(source, "install-app-mods", &args)],
                 None,
             );
         }
@@ -940,6 +945,60 @@ mod tests {
             assert!(p.skipped_modules.contains_key(name));
             assert!(!p.steps.iter().any(|s| s.id == name));
         }
+    }
+    #[test]
+    fn all_configures_existing_prerequisites_but_pending_addons_do_not_fail_standard() {
+        let f = Fixture::new();
+        let mut facts = f.facts();
+        facts.optional_prerequisites = [("spicetify".into(), true), ("geode".into(), true)]
+            .into_iter()
+            .collect();
+        facts
+            .executables
+            .insert("docker".into(), "/fixture/docker".into());
+        let project = f.0.join("existing-project");
+        fs::create_dir(&project).unwrap();
+        fs::write(project.join("compose.yaml"), "services: {}\n").unwrap();
+        fs::write(
+            f.0.join("config/local-ai.toml"),
+            format!("compose_directory = {:?}\n", project.to_str().unwrap()),
+        )
+        .unwrap();
+        let plan = build_plan(
+            &f.0,
+            &facts,
+            &Request {
+                mode: Mode::All,
+                ..Request::default()
+            },
+        )
+        .unwrap();
+        assert!(plan.valid, "{:?}", plan.conflicts);
+        assert!(
+            !plan
+                .packages
+                .iter()
+                .any(|p| ["steam", "ollama", "docker", "docker-compose"].contains(&p.as_str()))
+        );
+        assert!(plan.skipped_modules.is_empty());
+        for module in ["spicetify", "geode", "odysseus"] {
+            assert!(plan.steps.iter().any(|s| s.id == module));
+        }
+        for id in ["check-spicetify", "check-geode"] {
+            assert!(
+                plan.steps.iter().find(|s| s.id == id).unwrap().commands[0]
+                    .args
+                    .contains(&"--skip-unavailable".into())
+            );
+        }
+        assert!(
+            plan.steps
+                .iter()
+                .find(|s| s.id == "odysseus")
+                .unwrap()
+                .commands
+                .is_empty()
+        );
     }
     #[test]
     fn module_paru_and_packages_only_have_no_desktop_side_effects() {

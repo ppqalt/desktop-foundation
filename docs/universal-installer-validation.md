@@ -14,7 +14,8 @@ rendering, preference/MIME and root/application recovery adapters are retained.
 
 Standard selects the required desktop plus Brave Origin Nightly, paru, ChatGPT
 and Vesktop. It excludes Steam, Spotify/Spicetify, Geode and Ollama. All adds only
-optional integrations with existing prerequisites. Independent Spotify/Spicetify,
+optional integrations with existing prerequisites. Pending add-on activation does
+not undo the completed Standard desktop. Independent Spotify/Spicetify,
 Geode and existing Odysseus launcher modules share the planner. Steam remains a
 CachyOS responsibility; Odysseus never starts/provisions container/model workloads.
 
@@ -55,7 +56,7 @@ All recovery generations are retained; there is no automatic deletion policy.
 
 - `scripts/check`: PASS, including ShellCheck/shfmt, QML lint/format, Fish/Lua/Python
   syntax, generated Niri validation, Cargo format/Clippy and all native tests.
-- Rust: **140 passed** (82 backend tests plus 58 installer tests).
+- Rust: **141 passed** (82 backend tests plus 59 installer tests).
 - Python: **320 passed, 2 skipped**, 322 run. The skips are the existing opt-in Qt
   clipboard/Niri IPC runtime cases; no fresh physical-session acceptance is claimed.
 - Bootstrap: 19 isolated tests passed, included in the Python total. They cover the
@@ -102,6 +103,8 @@ acceptance was performed during this installer-only task.
 - `51b8f40` Add typed Rust installation planning and guarded recovery engine.
 - `c55f6b8` Harden installer diagnostics and recovery preservation contracts.
 - `0b0d950` Route legacy workflows through the native installer and document safe operation.
+- `9067bf1` Record initial validation and live desktop preservation.
+- Final follow-up: preserve Standard installation when an optional add-on reports pending prerequisites; add positive All-mode coverage.
 
 See [installation](installation.md), [bootstrap](bootstrap.md),
 [recovery](recovery.md) and the [engine contract](../native/installer/README.md).

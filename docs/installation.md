@@ -28,7 +28,9 @@ Standard does not provision Spotify, Spicetify, Geode, Steam or Ollama.
 `scripts/install-core` remains a compatibility name for Standard.
 `scripts/install-all` explicitly selects Standard plus supported optional
 integrations; missing application prerequisites are reported instead of
-installing unrelated applications.
+installing unrelated applications. Optional add-on activation can remain pending
+(for example an unsupported game build or first application login); it does not
+undo Standard installation. Explicit independent module checks remain strict.
 
 ```sh
 scripts/install-all --dry-run
