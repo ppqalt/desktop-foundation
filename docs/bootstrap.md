@@ -15,7 +15,7 @@ the local regression suite.
 After publication, run this single command as your normal CachyOS login user:
 
 ```sh
-bash -c 'set -euo pipefail; f=$(mktemp); trap '\''rm -f -- "$f"'\'' EXIT; curl --fail --show-error --location --proto =https --proto-redir =https --tlsv1.2 --output "$f" https://raw.githubusercontent.com/ppqalt/desktop-foundation/main/scripts/install-desktop; printf "ab11fd5dc14661391240a490fbbd55e2ddeed589f3ce93a5fff17717a675a312  %s\n" "$f" | sha256sum --check --status; bash "$f"'
+bash -c 'set -euo pipefail; f=$(mktemp); trap '\''rm -f -- "$f"'\'' EXIT; curl --fail --show-error --location --proto =https --proto-redir =https --tlsv1.2 --output "$f" https://raw.githubusercontent.com/ppqalt/desktop-foundation/main/scripts/install-desktop; printf "096f0f667caf38b0208b06d22387ac778a4c3ea9fade025de0a75fef73be670d  %s\n" "$f" | sha256sum --check --status; bash "$f"'
 ```
 
 The command finishes the download, checks the documented SHA-256, and only then
@@ -110,6 +110,10 @@ directories are removed on failure. Publication uses a non-clobbering rename;
 an occupied destination is preserved. For updates, the staged source stays
 available until engine execution ends, then only that private staging directory
 is removed.
+
+A private `bootstrap-*.log` receipt records prerequisite/toolchain intent before
+those operations. Their package additions remain installed if a later download
+or build fails.
 
 Package transactions, source updates, desktop deployment and optional adapters
 have different recovery guarantees. Consult the installation journal and

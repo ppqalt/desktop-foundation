@@ -18,6 +18,12 @@ jobs:
           cargo clippy --locked --manifest-path native/foundation/Cargo.toml --all-targets --all-features -- -D warnings
           cargo test --locked --manifest-path native/foundation/Cargo.toml
           cargo build --locked --release --manifest-path native/foundation/Cargo.toml
+      - name: Universal installation engine
+        run: |
+          cargo fmt --manifest-path native/installer/Cargo.toml --check
+          cargo clippy --locked --manifest-path native/installer/Cargo.toml --all-targets -- -D warnings
+          cargo test --locked --manifest-path native/installer/Cargo.toml
+          cargo build --locked --release --manifest-path native/installer/Cargo.toml
       - name: Shell syntax and style
         run: |
           mapfile -t files < <(rg -l '^#!/usr/bin/env bash' scripts terminal/fastfetch)

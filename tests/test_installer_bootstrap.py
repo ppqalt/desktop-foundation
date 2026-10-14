@@ -268,8 +268,10 @@ class EntryPointTests(unittest.TestCase):
             root = Path(directory)
             scripts = root / 'scripts'
             scripts.mkdir()
-            for name in ['install', 'install-core', 'install-all', 'install-module', 'universal-install']:
+            for name in ['install', 'install-core', 'install-all', 'install-module', 'universal-install', 'bootstrap', 'paru-bootstrap']:
                 shutil.copy2(ROOT / 'scripts' / name, scripts / name)
+            (scripts / 'build-installer').write_text('#!/bin/bash\ntouch "$(dirname -- "$0")/built-marker"\n')
+            (scripts / 'build-installer').chmod(0o755)
             binary = root / 'native/installer/target/release/foundation-installer'
             binary.parent.mkdir(parents=True)
             binary.write_text('#!/usr/bin/env python3\nimport json, sys\nprint(json.dumps(sys.argv[1:]))\n')
@@ -280,11 +282,14 @@ class EntryPointTests(unittest.TestCase):
                 ('install-all', ['--json'], ['install', '--mode', 'all', '--json']),
                 ('install-module', ['geode', '--dry-run'], ['module', 'geode', '--dry-run']),
                 ('universal-install', ['inspect', '--json'], ['inspect', '--json']),
+                ('bootstrap', ['--dry-run'], ['install', '--packages-only', '--dry-run']),
+                ('paru-bootstrap', ['--dry-run'], ['module', 'paru', '--dry-run']),
             ]:
                 with self.subTest(name=name):
                     result = subprocess.run([str(scripts / name), *options], capture_output=True,
                                             text=True, check=True, timeout=10)
                     self.assertEqual(json.loads(result.stdout), ['--root', str(root), *expected])
+                    self.assertTrue((scripts / 'built-marker').exists(), 'cached engines must still reconcile current source')
 
     def test_transport_is_https_only_outside_explicit_fixture_channel(self):
         source = BOOTSTRAP.read_text()

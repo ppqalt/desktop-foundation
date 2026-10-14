@@ -4,6 +4,40 @@ Run recovery commands from the checkout that owns the installation. Open a
 terminal with the compositor's terminal binding, or sign in on another virtual
 terminal with Ctrl+Alt+F2.
 
+## Universal installer transactions
+
+Inspect the last transaction before applying recovery:
+
+```sh
+scripts/universal-install status --json
+scripts/universal-install resume --dry-run
+scripts/universal-install rollback --dry-run
+```
+
+Dry-run recovery reads the journal and never executes phases. `resume` retries an
+incomplete transaction only while its configuration receipts, user/XDG locations
+and source state remain valid. A completed transaction is a no-op. `rollback`
+restores that invocation's immediately previous user configuration/native binaries.
+
+Journals live under `$XDG_STATE_HOME/desktop-foundation/installer/transactions/`
+(`~/.local/state` when XDG_STATE_HOME is unset). `current.json` selects the latest
+transaction; `bootstrap-*.log` records bootstrap prerequisite intent/failures.
+Keep the complete transaction and original deployment backups. Retired files
+beside targets are part of guarded, resumable recovery, not expendable temporary
+files. Nothing is automatically pruned.
+
+A later user edit, modified checkpoint, changed HOME/XDG directory or ambiguous
+interrupted publisher stops recovery with a diagnostic. Do not delete its lock,
+manifest or backup to force it through. Review the named paths and saved journal.
+Package transactions, approved system-service/login changes and optional-app
+adapters retain their own state; configuration rollback does not reverse them.
+Never delete pacman's database lock while a package manager is active.
+
+[The native engine contract](../native/installer/README.md) documents checkpoint
+limits and source-branch recovery. Legacy `scripts/restore` / `uninstall` below
+restore the original pre-Foundation configuration, which is a different operation
+from undoing only the latest installer upgrade.
+
 ## Shell and session services
 
 ```sh

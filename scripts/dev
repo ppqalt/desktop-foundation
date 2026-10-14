@@ -17,6 +17,7 @@ reload)
 	;;
 bench) exec python3 scripts/bench.py "$@" ;;
 test)
+	cargo test --locked --manifest-path native/installer/Cargo.toml
 	cargo build --locked --manifest-path native/foundation/Cargo.toml
 	exec python3 -m unittest discover -s tests -v "$@"
 	;;

@@ -9,11 +9,13 @@ use_existing=false
 dry_run=false
 engine_args=()
 stage=
+receipt=
 cleanup() {
 	if [[ -n $stage && -d $stage ]]; then rm -rf -- "$stage"; fi
 }
 trap cleanup EXIT
 fail() {
+	if [[ -n $receipt ]]; then printf 'FAILED: %s\n' "$*" >>"$receipt"; fi
 	printf 'Desktop Foundation bootstrap: %s\n' "$*" >&2
 	exit 1
 }
@@ -81,7 +83,7 @@ if [[ -e $manifest || -L $manifest ]]; then
 		python3 - "$manifest" <<'PYTHON'
 import json, os, pathlib, sys
 p = pathlib.Path(sys.argv[1])
-if not p.is_file() or p.stat().st_size > 1024 * 1024 or p.stat().st_uid != os.geteuid():
+if p.is_symlink() or not p.is_file() or p.stat().st_size > 1024 * 1024 or p.stat().st_uid != os.geteuid() or p.stat().st_mode & 0o022:
     raise SystemExit('Deployment journal must be a user-owned regular file below 1 MiB')
 root = json.loads(p.read_text()).get('root')
 if not isinstance(root, str) or not root.startswith('/') or '\0' in root or '\n' in root:
@@ -106,13 +108,44 @@ if [[ ${DF_INSTALLER_BOOTSTRAP_TEST:-} != 1 ]]; then
 	[[ ${ID:-} == cachyos ]] || fail 'The universal installer supports CachyOS; no packages changed.'
 fi
 
+if $existing; then
+	git -C "$checkout" rev-parse --is-inside-work-tree >/dev/null 2>&1 || fail 'Existing checkout path is not a Git working tree; nothing overwritten.'
+	actual_origin=$(git -C "$checkout" remote get-url origin) || fail 'Existing checkout has no origin'
+	if [[ ${DF_INSTALLER_BOOTSTRAP_TEST:-} == 1 ]]; then
+		[[ $actual_origin == "$source_url" ]] || fail 'Existing checkout has an unexpected origin'
+	else
+		case $actual_origin in
+		https://github.com/ppqalt/desktop-foundation | https://github.com/ppqalt/desktop-foundation.git | git@github.com:ppqalt/desktop-foundation.git | ssh://git@github.com/ppqalt/desktop-foundation.git) ;;
+		*) fail 'Existing checkout has an unexpected origin; no files or remotes changed.' ;;
+		esac
+	fi
+	current=$(git -C "$checkout" rev-parse HEAD)
+	printf 'Preserving existing source at %s; guarded updates belong to the installation journal.\n' "$current"
+	if $use_existing && [[ -x $checkout/scripts/universal-install ]]; then
+		exec "$checkout/scripts/universal-install" "${engine_args[@]}"
+	fi
+fi
+
+# An audit receipt precedes any bootstrap dependency/toolchain mutation. It is
+# deliberately not a promise of package rollback.
+if ! $dry_run; then
+	receipt_dir=${XDG_STATE_HOME:-$HOME/.local/state}/desktop-foundation/installer
+	[[ $(realpath -m -- "$receipt_dir") == "$receipt_dir" ]] || fail 'Bootstrap state path contains a symlink or non-normalized component'
+	if [[ -e $receipt_dir ]]; then
+		[[ -d $receipt_dir && ! -L $receipt_dir && $(stat -c %u -- "$receipt_dir") == "$EUID" && $(stat -c %a -- "$receipt_dir") == 700 ]] || fail 'Bootstrap journal directory must be private and user-owned'
+	else
+		mkdir -p -- "$receipt_dir"
+	fi
+	receipt=$(mktemp "$receipt_dir/bootstrap-XXXXXXXX.log")
+	printf 'Bootstrap started. Package/toolchain additions are retained after failures.\nCheckout: %q\nRevision: %q\n' "$checkout" "$revision" >>"$receipt"
+fi
+
 # Only signed build prerequisites are installed here. Full -Syu avoids partial
 # upgrades; the Rust engine resolves the desktop package/deployment plan.
 missing=()
-for command_name in git gcc cargo python3 curl; do
+for command_name in git gcc rustup python3 curl; do
 	if ! command -v "$command_name" >/dev/null; then
 		case $command_name in
-		cargo) missing+=(rustup) ;;
 		python3) missing+=(python) ;;
 		*) missing+=("$command_name") ;;
 		esac
@@ -122,12 +155,19 @@ if ((${#missing[@]})); then
 	if $dry_run; then fail "Build prerequisites missing: ${missing[*]}; dry-run will not install them."; fi
 	command -v pacman >/dev/null || fail 'CachyOS with pacman is required'
 	command -v sudo >/dev/null || fail 'sudo is required to install signed build prerequisites'
-	sudo pacman -Syu --needed "${missing[@]}"
+	{
+		printf 'Command: sudo pacman -Syu --needed'
+		printf ' %q' "${missing[@]}"
+		printf '\n'
+	} >>"$receipt"
+	sudo pacman -Syu --needed "${missing[@]}" || fail 'Build prerequisite transaction failed; package-manager state is retained; never remove db.lck automatically.'
+	printf 'Prerequisite transaction completed.\n' >>"$receipt"
 fi
 if [[ ${DF_INSTALLER_BOOTSTRAP_TEST:-} != 1 ]] && command -v rustup >/dev/null; then
 	if ! rustup run 1.98.1 rustc --version >/dev/null 2>&1; then
 		if $dry_run; then fail 'Rust toolchain 1.98.1 is missing; dry-run will not install it.'; fi
-		rustup toolchain install 1.98.1 --profile minimal
+		printf 'Command: rustup toolchain install 1.98.1 --profile minimal\n' >>"$receipt"
+		rustup toolchain install 1.98.1 --profile minimal || fail 'Toolchain installation failed; receipt and existing source retained.'
 	fi
 fi
 
@@ -149,24 +189,8 @@ else
 	[[ $pinned =~ ^[0-9a-f]{40}$ ]] || fail 'Remote returned an invalid commit identifier'
 fi
 printf 'Selected source commit: %s\n' "$pinned"
+if [[ -n $receipt ]]; then printf 'Pinned commit: %s\n' "$pinned" >>"$receipt"; fi
 
-if $existing; then
-	git -C "$checkout" rev-parse --is-inside-work-tree >/dev/null 2>&1 || fail 'Existing checkout path is not a Git working tree; nothing overwritten.'
-	actual_origin=$(git -C "$checkout" remote get-url origin) || fail 'Existing checkout has no origin'
-	if [[ ${DF_INSTALLER_BOOTSTRAP_TEST:-} == 1 ]]; then
-		[[ $actual_origin == "$source_url" ]] || fail 'Existing checkout has an unexpected origin'
-	else
-		case $actual_origin in
-		https://github.com/ppqalt/desktop-foundation | https://github.com/ppqalt/desktop-foundation.git | git@github.com:ppqalt/desktop-foundation.git | ssh://git@github.com/ppqalt/desktop-foundation.git) ;;
-		*) fail 'Existing checkout has an unexpected origin; no files or remotes changed.' ;;
-		esac
-	fi
-	current=$(git -C "$checkout" rev-parse HEAD)
-	printf 'Preserving existing source at %s; guarded updates belong to the installation journal.\n' "$current"
-	if $use_existing && [[ -x $checkout/scripts/universal-install ]]; then
-		exec "$checkout/scripts/universal-install" "${engine_args[@]}"
-	fi
-fi
 parent=${checkout%/*}
 [[ -d $parent ]] || mkdir -p -- "$parent"
 [[ $(stat -c %u -- "$parent") == "$EUID" ]] || fail 'Checkout parent is not owned by your login user'

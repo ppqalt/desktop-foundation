@@ -5,4 +5,8 @@ if ! command -v cargo >/dev/null; then
 	printf '%s\n' 'A Rust compiler is required to build the installer. Use scripts/install-desktop to provision build prerequisites, or install rustup and toolchain 1.98.1 first.' >&2
 	exit 1
 fi
-exec cargo +1.98.1 build --locked --release --manifest-path "$root/native/installer/Cargo.toml" --bin foundation-installer "$@"
+if ! command -v rustup >/dev/null || ! rustup run 1.98.1 rustc --version >/dev/null 2>&1; then
+	printf '%s\n' 'Rustup toolchain 1.98.1 is required. Use scripts/install-desktop to provision it; planning never installs a toolchain implicitly.' >&2
+	exit 1
+fi
+exec rustup run 1.98.1 cargo build --locked --release --manifest-path "$root/native/installer/Cargo.toml" --bin foundation-installer "$@"

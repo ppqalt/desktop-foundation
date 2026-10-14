@@ -7,23 +7,30 @@ Rust backends and a shared terminal setup.
 
 ## Install
 
-Use a normal login user with sudo, Git and Python. Keep the checkout in a
-permanent location.
+The CachyOS universal installer provides a [verified one-command bootstrap](docs/bootstrap.md)
+and one shared Rust installation engine. Run it as your normal login user.
+This development installer remains local until publication is authorized; the
+bootstrap documentation distinguishes the future public command from local use.
+
+From an existing development checkout:
 
 ```sh
-git clone https://github.com/ppqalt/desktop-foundation.git
-cd desktop-foundation
-./scripts/install-core --dry-run
-./scripts/install-core
+./scripts/universal-install inspect --json
+./scripts/install --dry-run
+./scripts/install
 ```
 
-Core includes the desktop, terminal, fonts, audio, Bluetooth, application defaults
-and login setup. For Spotify, Spicetify, Marketplace, ChatGPT, Steam and Vesktop, use
-`./scripts/install-all`.
+Standard includes the desktop, terminal, fonts, audio, Bluetooth, clipboard,
+screenshots, Brave Origin Nightly, ChatGPT, Vesktop and btop sidebar. Existing
+compatible dependencies, defaults and file managers are adopted where possible.
+`./scripts/install-core` is a compatibility name for Standard. Optional integrations
+use `./scripts/install-all` or `./scripts/install-module spotify|geode|odysseus`.
+Standard does not install Steam, Spotify, Geode or Ollama.
 
-Log into Niri after installation. Use `--no-greeter` to keep an existing login
-manager, or `--no-packages` when dependencies are already installed.
-[Installation options](docs/installation.md) cover profiles, upgrades and boot setup.
+Existing display managers, credential providers and bootloaders are preserved by
+default. Security-sensitive replacements require named approval. Use `--no-packages`
+when dependencies are already installed. [Installation options](docs/installation.md)
+cover profiles, updates, repairs and recovery.
 
 ## Desktop
 
@@ -81,7 +88,7 @@ include Brave and Spotify setup and reload commands.
 
 ```sh
 ./scripts/doctor
-./scripts/install-core --check
+./scripts/universal-install check
 ./scripts/shell-reload
 ./scripts/uninstall
 ```

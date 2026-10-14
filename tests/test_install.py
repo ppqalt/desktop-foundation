@@ -58,26 +58,19 @@ class FreshDeployment(unittest.TestCase):
 
 
 class ParuBootstrap(unittest.TestCase):
-    def test_missing_helper_build_is_unprivileged(self):
+    def test_helper_bootstrap_delegates_to_shared_engine(self):
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
-            tools = base / 'bin'
-            tools.mkdir()
-            log = base / 'commands'
-            for command in ['mktemp', 'cat', 'rm']:
-                (tools / command).symlink_to('/usr/bin/' + command)
-            (tools / 'sudo').write_text('#!/bin/bash\nprintf "sudo %s\\n" "$*" >> "$DF_TEST_LOG"\n')
-            (tools / 'git').write_text('#!/bin/bash\nprintf "git %s\\n" "$*" >> "$DF_TEST_LOG"\n/bin/mkdir -p "${@: -1}"\necho "# reviewed fake recipe" > "${@: -1}/PKGBUILD"\n')
-            (tools / 'makepkg').write_text('#!/bin/bash\n[[ $EUID != 0 ]] || exit 99\nprintf "makepkg %s\\n" "$*" >> "$DF_TEST_LOG"\n')
-            for command in ['sudo', 'git', 'makepkg']:
-                (tools / command).chmod(0o755)
-            result = subprocess.run(['/bin/bash', str(ROOT / 'scripts/paru-bootstrap')], input='y\n', text=True,
-                                    env={**os.environ, 'PATH': str(tools), 'DF_TEST_LOG': str(log)}, capture_output=True)
+            scripts = base / 'scripts'
+            scripts.mkdir()
+            import shutil
+            shutil.copy2(ROOT / 'scripts/paru-bootstrap', scripts / 'paru-bootstrap')
+            (scripts / 'universal-install').write_text('#!/bin/bash\nprintf "%s\\n" "$@"\n')
+            (scripts / 'universal-install').chmod(0o755)
+            result = subprocess.run(['/bin/bash', str(scripts / 'paru-bootstrap'), '--dry-run'],
+                                    text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
-            commands = log.read_text()
-            self.assertIn('sudo pacman -Syu --needed base-devel git', commands)
-            self.assertIn('makepkg -si', commands)
-            self.assertNotIn('sudo makepkg', commands)
+            self.assertEqual(result.stdout.splitlines(), ['module', 'paru', '--dry-run'])
 
     def test_grub_arguments_are_idempotent(self):
         dropin = ROOT / 'session/apparmor/60-desktop-foundation.cfg'
