@@ -469,20 +469,24 @@ pub fn build_plan(source: &Path, facts: &HostFacts, request: &Request) -> Result
         );
     }
     if !pinned_toolchain && (desktop || all || bootstrap_paru) {
-        add_step(
-            &mut plan,
-            "toolchain",
-            "Install the pinned minimal native build toolchain in user storage",
-            "core",
-            vec![
-                CommandSpec::new(
-                    "rustup",
-                    ["toolchain", "install", "1.98.1", "--profile", "minimal"],
-                )
-                .interactive(),
-            ],
-            None,
-        );
+        if request.no_packages {
+            plan.conflicts.push("Missing Rust toolchain 1.98.1 with --no-packages; dependency provisioning is disabled".into());
+        } else {
+            add_step(
+                &mut plan,
+                "toolchain",
+                "Install the pinned minimal native build toolchain in user storage",
+                "core",
+                vec![
+                    CommandSpec::new(
+                        "rustup",
+                        ["toolchain", "install", "1.98.1", "--profile", "minimal"],
+                    )
+                    .interactive(),
+                ],
+                None,
+            );
+        }
     }
     let needs_paru = plan.aur_packages.iter().any(|p| p == "paru")
         || (!plan.aur_packages.is_empty()

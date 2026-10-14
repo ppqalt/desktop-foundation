@@ -41,7 +41,8 @@ impl Runner for SystemRunner {
             return Err("NUL in command arguments".into());
         }
         let mut cmd = Command::new(&spec.program);
-        cmd.args(&spec.args).env("LC_ALL", "C");
+        // Stable English metadata without Qt's ASCII-locale warning in JSON stdout.
+        cmd.args(&spec.args).env("LC_ALL", "C.UTF-8");
         if let Some(path) = &spec.cwd {
             cmd.current_dir(path);
         }
@@ -119,6 +120,14 @@ mod tests {
             .run(&CommandSpec::new("printf", ["%s", "space $() ; literal"]))
             .unwrap();
         assert_eq!(out.stdout, "space $() ; literal");
+    }
+    #[test]
+    fn probes_use_utf8_locale() {
+        let result = SystemRunner::default()
+            .run(&CommandSpec::new("locale", ["charmap"]))
+            .unwrap();
+        assert!(result.success);
+        assert_eq!(result.stdout.trim(), "UTF-8");
     }
     #[test]
     fn bounded_output_and_timeout() {

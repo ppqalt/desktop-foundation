@@ -53,13 +53,57 @@ pub fn checked(runner: &mut dyn Runner, command: &CommandSpec) -> Result<Output,
     if out.success {
         Ok(out)
     } else {
+        let diagnostic = if out.stderr.trim().is_empty() {
+            out.stdout.trim()
+        } else {
+            out.stderr.trim()
+        };
+        let diagnostic = diagnostic
+            .chars()
+            .rev()
+            .take(8192)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect::<String>();
         Err(format!(
             "{} {:?} failed (exit {:?}): {}",
             command.program,
             command.args,
             out.code,
-            out.stderr.trim()
+            if diagnostic.is_empty() {
+                "no captured diagnostic"
+            } else {
+                &diagnostic
+            }
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn failed_health_check_preserves_stdout_diagnostics() {
+        struct Failed;
+        impl Runner for Failed {
+            fn run(&mut self, _: &CommandSpec) -> Result<Output, String> {
+                Ok(Output {
+                    success: false,
+                    code: Some(1),
+                    stdout: "FAIL: native capability missing".into(),
+                    ..Default::default()
+                })
+            }
+        }
+        assert!(
+            checked(
+                &mut Failed,
+                &CommandSpec::new("doctor", Vec::<String>::new())
+            )
+            .unwrap_err()
+            .contains("native capability missing")
+        );
     }
 }
 

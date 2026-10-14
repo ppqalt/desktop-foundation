@@ -67,8 +67,16 @@ fn attributes(path: &Path) -> Result<BTreeMap<Vec<u8>, Vec<u8>>, String> {
     }
     Ok(result)
 }
-fn copy_attributes(source: &Path, target: &Path, metadata: &fs::Metadata) -> Result<(), String> {
+fn copy_attributes(
+    source: &Path,
+    target: &Path,
+    metadata: &fs::Metadata,
+    budget: &mut Budget,
+) -> Result<(), String> {
     let desired = attributes(source)?;
+    for (name, value) in &desired {
+        budget.bytes((name.len() + value.len()) as u64)?;
+    }
     let existing = attributes(target)?;
     let target =
         std::ffi::CString::new(target.as_os_str().as_bytes()).map_err(|e| e.to_string())?;
@@ -221,6 +229,7 @@ fn digest(path: &Path, hash: &mut Sha256, budget: &mut Budget) -> Result<(), Str
     };
     hash.update(m.mode().to_le_bytes());
     for (name, value) in attributes(path)? {
+        budget.bytes((name.len() + value.len()) as u64)?;
         hash.update(name.len().to_le_bytes());
         hash.update(&name);
         hash.update(value.len().to_le_bytes());
@@ -319,7 +328,7 @@ fn copy_inner(path: &Path, target: &Path, budget: &mut Budget) -> Result<(), Str
     } else {
         return Err("Cannot copy special file".into());
     }
-    copy_attributes(path, target, &m)?;
+    copy_attributes(path, target, &m, budget)?;
     if m.is_dir() {
         sync_directory(target)?;
     } else if m.is_file() {
