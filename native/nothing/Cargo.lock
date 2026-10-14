@@ -190,6 +190,7 @@ version = "0.1.0"
 dependencies = [
  "bluer",
  "futures",
+ "libc",
  "once_cell",
  "serde",
  "serde_json",

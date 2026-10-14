@@ -2,6 +2,36 @@
 // Model identification and setting codecs adapted from earctl; see ../NOTICE.md.
 use crate::upstream::models::{ModelInfo, model_from_serial_prefix, model_from_sku};
 use serde_json::{Value, json};
+
+/// Compare a validated action with the latest readback, including the wire's
+/// f32 EQ representation. Restore calls this immediately before each action;
+/// earlier sound actions may have changed another saved mode in the meantime.
+pub fn command_matches(command: &Value, state: &Value) -> bool {
+    let Some(key) = command["setting"].as_str() else {
+        return false;
+    };
+    if key == "gestures" {
+        let Some(slot) = command["slot"]
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok())
+        else {
+            return false;
+        };
+        return state["gestures"][slot]["action"].is_number()
+            && state["gestures"][slot]["action"] == command["value"];
+    }
+    if key == "customEq" {
+        return match (
+            serde_json::from_value::<[f32; 3]>(state[key].clone()),
+            serde_json::from_value::<[f32; 3]>(command["value"].clone()),
+        ) {
+            (Ok(actual), Ok(wanted)) => actual == wanted,
+            _ => false,
+        };
+    }
+    !state[key].is_null() && state[key] == command["value"]
+}
+
 pub fn identify(payload: &[u8]) -> Option<&'static ModelInfo> {
     let text = std::str::from_utf8(payload.get(7..)?).ok()?;
     let serial = text.lines().find_map(|line| {
@@ -175,6 +205,30 @@ pub fn custom_eq(bands: &[f32]) -> Vec<u8> {
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn command_matching_uses_latest_readback_and_wire_eq_precision() {
+        use serde_json::json;
+        assert!(super::command_matches(
+            &json!({"setting":"latency","value":false}),
+            &json!({"latency":false})
+        ));
+        assert!(!super::command_matches(
+            &json!({"setting":"latency","value":false}),
+            &json!({"latency":null})
+        ));
+        assert!(super::command_matches(
+            &json!({"setting":"customEq","value":[0.1,0.2,-0.3]}),
+            &json!({"customEq":[0.1_f32,0.2_f32,-0.3_f32]})
+        ));
+        assert!(super::command_matches(
+            &json!({"setting":"gestures","slot":0,"value":8}),
+            &json!({"gestures":[{"action":8}]})
+        ));
+        assert!(!super::command_matches(
+            &json!({"setting":"gestures","slot":2,"value":8}),
+            &json!({"gestures":[{"action":8}]})
+        ));
+    }
     #[test]
     fn extended_settings_validate_actual_wire_values() {
         for command in [0x4027, 0x405a, 0x405e, 0x405f] {
