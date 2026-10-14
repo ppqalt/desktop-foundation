@@ -10,6 +10,7 @@ __pycache__/
 
 /native/nothing/target/
 /native/foundation/target/
+/native/installer/target/
 
 # Never vendor a real browser user-data tree or raw preference exports.
 BraveSoftware/
