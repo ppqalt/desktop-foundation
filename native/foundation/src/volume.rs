@@ -1,5 +1,6 @@
-//! Existing 3% steps and native OSD, with bounded native commands.
+//! Existing 3% steps and native OSD, pinned to the actual playback output.
 use crate::{Result, invalid, process, state};
+use serde::{Deserialize, Serialize};
 use std::{
     env,
     fs::{File, OpenOptions},
@@ -8,6 +9,36 @@ use std::{
     path::Path,
     time::Duration,
 };
+
+mod route;
+
+#[derive(Deserialize, Serialize)]
+struct Feedback {
+    revision: u64,
+    percent: u32,
+    muted: bool,
+}
+
+/// Read-only, finite diagnostics. A successful service readback is not a claim
+/// that the physical Bluetooth device changed its audible loudness.
+pub fn diagnose() -> Result<serde_json::Value> {
+    Ok(route::Graph::read()?.diagnose())
+}
+
+fn feedback(path: &Path, wanted_revision: u64) -> Result<(u32, bool)> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    if !file.metadata()?.is_file() || file.metadata()?.len() > 1024 {
+        return Err(invalid("Output volume feedback is invalid"));
+    }
+    let value: Feedback = serde_json::from_reader(file.take(1024))?;
+    if value.revision != wanted_revision || value.percent > 1000 {
+        return Err(invalid("Output volume feedback revision is invalid"));
+    }
+    Ok((value.percent, value.muted))
+}
 
 // The audio lock serializes both revision changes and feedback ownership changes.
 // A separate atomically replaced runtime file cannot leave a truncated revision.
@@ -68,9 +99,9 @@ pub fn parse(text: &str) -> Result<(u32, bool)> {
 }
 
 pub fn adjust(root: &Path, direction: &str) -> Result<()> {
-    let step = match direction {
-        "up" => "3%+",
-        "down" => "3%-",
+    let up = match direction {
+        "up" => true,
+        "down" => false,
         _ => return Err(invalid("Expected volume up or down")),
     };
     let runtime =
@@ -83,31 +114,40 @@ pub fn adjust(root: &Path, direction: &str) -> Result<()> {
     }
     let audio_path = runtime.join("desktop-foundation-volume.lock");
     let revision_path = runtime.join("desktop-foundation-volume-revision");
-    let feedback = feedback_lock(runtime)?;
+    let feedback_path = runtime.join("desktop-foundation-volume-feedback.json");
+    let feedback_owner = feedback_lock(runtime)?;
     let mut audio = state::lock(&audio_path, Duration::from_secs(5))?;
     // Validate the state before changing the sink, then publish only after the
     // adjustment succeeds. Atomic replacement retains valid state on failure.
     let next_revision = revision(&revision_path)?
         .checked_add(1)
         .ok_or_else(|| invalid("Output volume revision is exhausted"))?;
-    process::checked(
-        &[
-            "wpctl",
-            "set-volume",
-            "-l",
-            "1",
-            "@DEFAULT_AUDIO_SINK@",
-            step,
-        ]
-        .map(String::from),
-        None,
-        Duration::from_secs(3),
-        true,
+    let output = route::Graph::read()?.selected()?;
+    let mut command = vec![
+        "pactl".into(),
+        "set-sink-volume".into(),
+        output.name.clone(),
+    ];
+    command.extend(output.levels(up)?);
+    // An absolute per-channel write preserves balance and caps the same 3%
+    // step at 100%. A stable name cannot accidentally address a reused node ID.
+    // Never retry a possibly applied write: a new key press resolves fresh state.
+    process::checked(&command, None, Duration::from_secs(3), true)?;
+    let after = route::Graph::read()?.named(&output.name)?;
+    let (percent, muted) = output.verify(&after, up)?;
+    state::atomic(
+        &feedback_path,
+        &serde_json::to_vec(&Feedback {
+            revision: next_revision,
+            percent,
+            muted,
+        })?,
+        0o600,
     )?;
     state::atomic(&revision_path, next_revision.to_string().as_bytes(), 0o600)?;
     // Every repeat still applies its own atomic 3% step. A slow OSD cannot hold
     // the audio lock: repeat callers let the current owner display their update.
-    let owns_feedback = match feedback.try_lock() {
+    let owns_feedback = match feedback_owner.try_lock() {
         Ok(()) => true,
         Err(std::fs::TryLockError::WouldBlock) => false,
         Err(std::fs::TryLockError::Error(error)) => return Err(error.into()),
@@ -118,7 +158,9 @@ pub fn adjust(root: &Path, direction: &str) -> Result<()> {
 
     loop {
         let displayed_revision = revision(&revision_path)?;
-        let current = read_volume();
+        // Read the last validated target's value rather than resolving the
+        // default again: reconnects/default changes must not relabel this write.
+        let current = feedback(&feedback_path, displayed_revision);
         drop(audio);
         let delivery = current.and_then(|(percent, muted)| show_volume(root, percent, muted));
 
@@ -126,22 +168,12 @@ pub fn adjust(root: &Path, direction: &str) -> Result<()> {
         if revision(&revision_path)? == displayed_revision {
             // Release ownership while writes are excluded. Otherwise a repeat
             // could arrive after the check, see this owner, and lose its update.
-            drop(feedback);
+            drop(feedback_owner);
             return delivery;
         }
         // Only another successful adjustment causes a further read/delivery.
         // The one-shot owner exits as soon as the last revision is displayed.
     }
-}
-
-fn read_volume() -> Result<(u32, bool)> {
-    let status = process::checked(
-        &["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"].map(String::from),
-        None,
-        Duration::from_secs(3),
-        true,
-    )?;
-    parse(std::str::from_utf8(&status.stdout).map_err(|_| invalid("Output volume is not UTF-8"))?)
 }
 
 fn show_volume(root: &Path, percent: u32, muted: bool) -> Result<()> {

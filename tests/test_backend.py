@@ -54,6 +54,32 @@ class Backend(unittest.TestCase):
         file = self.base / 'commands.jsonl'
         return [json.loads(line) for line in file.read_text().splitlines()] if file.exists() else []
 
+    def volume_fakes(self, default='earbuds', sinks=None, extra_write=''):
+        sinks = sinks or [('earbuds', False, 'running', [.8, .8])]
+        graph = [{'id': 1, 'type': 'PipeWire:Interface:Metadata', 'metadata': [
+            {'key': 'default.audio.sink', 'value': {'name': default}}]}]
+        for index, (name, virtual, status, levels) in enumerate(sinks, 20):
+            graph.append({'id': index, 'type': 'PipeWire:Interface:Node', 'info': {
+                'state': status, 'props': {'node.name': name, 'object.serial': index + 1000,
+                    'media.class': 'Audio/Sink', 'node.virtual': virtual},
+                'params': {'Props': [{'channelVolumes': [level ** 3 for level in levels], 'mute': True}]}}})
+        graph.append({'id': 0, 'type': 'PipeWire:Interface:Core', 'info': {'cookie': 1234}})
+        path = self.base / 'audio-graph.json'
+        path.write_text(json.dumps(graph))
+        self.env['DF_FAKE_GRAPH'] = str(path)
+        self.fake('pw-dump', 'print(open(os.environ["DF_FAKE_GRAPH"]).read())')
+        self.fake('pactl', '''
+path=os.environ['DF_FAKE_GRAPH']
+with open(path) as source: graph=json.load(source)
+sink=next(node for node in graph if node.get('info',{}).get('props',{}).get('node.name')==sys.argv[2])
+sink['info']['params']['Props'][0]['channelVolumes']=[(float(arg.removesuffix('%'))/100)**3 for arg in sys.argv[3:]]
+''' + extra_write + '''
+with open(path,'w') as output: json.dump(graph,output)
+''')
+        self.fake('quickshell')
+        self.fake('notify-send')
+        return path
+
     def test_role_launch_matches_existing_validation_and_profile_selection(self):
         for personal in [False, True]:
             journal = self.state / 'desktop-foundation/application-roles.json'
@@ -90,25 +116,80 @@ class Backend(unittest.TestCase):
         self.assertNotEqual(self.invoke('actions', 'invoke', 'power.reboot;touch', check=False).returncode, 0)
         self.assertEqual(self.calls(), [])
 
-    def test_volume_native_osd_and_fallback_keep_existing_arguments(self):
-        self.fake('wpctl', 'if sys.argv[1] == "get-volume": print("Volume: 0.325 [MUTED]")')
-        self.fake('quickshell')
-        self.fake('notify-send')
+    def test_volume_native_osd_and_fallback_keep_steps_and_pinned_output(self):
+        self.volume_fakes()
         self.invoke('volume', 'up')
         calls = self.calls()
-        self.assertEqual(calls[0][1:], ['set-volume', '-l', '1', '@DEFAULT_AUDIO_SINK@', '3%+'])
-        self.assertEqual(calls[1][1:], ['get-volume', '@DEFAULT_AUDIO_SINK@'])
-        self.assertEqual(calls[2][1:], ['ipc', '--path', str(self.root / 'shell'), 'call', 'foundation', 'showVolume', '32', 'true'])
+        self.assertEqual([Path(call[0]).name for call in calls], ['pw-dump', 'pactl', 'pw-dump', 'quickshell'])
+        self.assertEqual(calls[1][1:], ['set-sink-volume', 'earbuds', '83.000000%', '83.000000%'])
+        self.assertEqual(calls[3][1:], ['ipc', '--path', str(self.root / 'shell'), 'call', 'foundation', 'showVolume', '83', 'true'])
         self.fake('quickshell', 'sys.exit(1)')
         self.invoke('volume', 'down')
         calls = self.calls()
-        self.assertEqual(calls[-4][1:], ['set-volume', '-l', '1', '@DEFAULT_AUDIO_SINK@', '3%-'])
+        self.assertEqual(calls[-4][1:], ['set-sink-volume', 'earbuds', '80.000000%', '80.000000%'])
         self.assertEqual(calls[-1][1:], ['--app-name', 'desktop-foundation-volume', '--hint',
                                      'string:x-canonical-private-synchronous:desktop-foundation-volume',
-                                     '--expire-time', '1500', 'Muted · 32%'])
+                                     '--expire-time', '1500', 'Muted · 80%'])
+
+    def test_volume_uses_playback_path_and_leaves_effects_default_untouched(self):
+        path = self.volume_fakes('jamesdsp_sink', [
+            ('jamesdsp_sink', True, 'running', [1, 1]),
+            ('earbuds', False, 'running', [.98, .49])])
+        self.invoke('volume', 'up')
+        command = self.calls()[1]
+        self.assertEqual(command[1:], ['set-sink-volume', 'earbuds', '100.000000%', '50.000000%'])
+        graph = json.loads(path.read_text())
+        self.assertEqual(graph[0]['metadata'][0]['value']['name'], 'jamesdsp_sink')
+        self.assertEqual(graph[1]['info']['params']['Props'][0]['channelVolumes'], [1, 1])
+
+    def test_volume_replaced_sink_never_shows_stale_osd_or_repeats_write(self):
+        self.volume_fakes(extra_write="sink['info']['props']['object.serial']+=1")
+        result = self.invoke('volume', 'up', check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('changed during volume adjustment', result.stderr)
+        self.assertEqual([Path(call[0]).name for call in self.calls()], ['pw-dump', 'pactl', 'pw-dump'])
+        self.assertFalse((self.runtime / 'desktop-foundation-volume-revision').exists())
+
+    def test_volume_service_restart_with_reused_serial_is_detected(self):
+        self.volume_fakes(extra_write="graph[-1]['info']['cookie']+=1")
+        result = self.invoke('volume', 'up', check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('changed during volume adjustment', result.stderr)
+        self.assertEqual(len(self.calls()), 3)
+
+    def test_volume_concurrent_repeats_apply_every_step_and_show_final_value(self):
+        from concurrent.futures import ThreadPoolExecutor
+        path = self.volume_fakes(sinks=[('earbuds', False, 'running', [.4, .4])])
+        self.fake('quickshell', 'import time; time.sleep(.08)')
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(lambda _: self.invoke('volume', 'up'), range(8)))
+        self.assertTrue(all(result.returncode == 0 for result in results))
+        graph = json.loads(path.read_text())
+        self.assertAlmostEqual(graph[1]['info']['params']['Props'][0]['channelVolumes'][0] ** (1 / 3), .64)
+        feedback = json.loads((self.runtime / 'desktop-foundation-volume-feedback.json').read_text())
+        self.assertEqual(feedback, {'revision': 8, 'percent': 64, 'muted': True})
+        osd = [call for call in self.calls() if Path(call[0]).name == 'quickshell']
+        self.assertEqual(osd[-1][-2:], ['64', 'true'])
+
+    def test_volume_unchanged_readback_is_not_success(self):
+        self.volume_fakes(extra_write="sink['info']['params']['Props'][0]['channelVolumes']=[.8**3,.8**3]")
+        result = self.invoke('volume', 'up', check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('not reflected by the audio service', result.stderr)
+        self.assertEqual(len(self.calls()), 3)
+
+    def test_volume_ambiguous_effects_route_never_writes_a_random_sink(self):
+        self.volume_fakes('jamesdsp_sink', [
+            ('jamesdsp_sink', True, 'running', [1, 1]),
+            ('earbuds', False, 'running', [.4, .4]),
+            ('speakers', False, 'running', [.7, .7])])
+        result = self.invoke('volume', 'down', check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('ambiguous', result.stderr)
+        self.assertEqual(len(self.calls()), 1)
 
     def test_volume_failure_does_not_show_stale_osd(self):
-        self.fake('wpctl', 'print("sink unavailable", file=sys.stderr); sys.exit(1)')
+        self.fake('pw-dump', 'print("sink unavailable", file=sys.stderr); sys.exit(1)')
         self.fake('quickshell'); self.fake('notify-send')
         result = self.invoke('volume', 'up', check=False)
         self.assertNotEqual(result.returncode, 0)
