@@ -243,12 +243,43 @@ pub trait Runtime {
     fn resolved_plugin_configured(&self) -> Result<bool> {
         Ok(false)
     }
+    fn boot_enabled_units(&mut self, _user: bool, _units: &[&str]) -> Result<Vec<String>> {
+        Ok(Vec::new())
+    }
     fn display_manager(&self) -> Result<Option<String>> {
         Ok(None)
     }
 }
 pub struct Native;
 impl Runtime for Native {
+    fn boot_enabled_units(&mut self, user: bool, units: &[&str]) -> Result<Vec<String>> {
+        let mut args = words(&["systemctl"]);
+        if user {
+            args.push("--user".into());
+        }
+        args.extend(words(&[
+            "list-unit-files",
+            "--state=enabled",
+            "--no-legend",
+            "--no-pager",
+            "--",
+        ]));
+        args.extend(words(units));
+        let output = process::run(&args, None, Duration::from_secs(10), true)?;
+        // systemctl reports an entirely empty match with exit status 1.
+        if output.status.code() == Some(1) && output.stdout.is_empty() && output.stderr.is_empty() {
+            return Ok(Vec::new());
+        }
+        if !output.status.success() {
+            return Err(invalid(format!(
+                "Cannot inspect systemd startup links: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            )));
+        }
+        let listing = std::str::from_utf8(&output.stdout)
+            .map_err(|_| invalid("Systemd returned invalid unit file data"))?;
+        Ok(crate::install_host::enabled_units(listing, units))
+    }
     fn resolved_plugin_configured(&self) -> Result<bool> {
         crate::dns_transaction::resolved_plugin_configured()
     }
@@ -328,6 +359,31 @@ impl Runtime for Native {
     }
     fn clean_boot_supported(&self) -> bool {
         !apps::executable("dracut") || Path::new("/etc/mkinitcpio.conf").is_file()
+    }
+}
+
+/// Inspect or apply only the background workload startup policy.
+pub fn workload_startup(action: &str) -> Result<()> {
+    let mut runtime = Native;
+    if runtime.uid() == 0 {
+        return Err(invalid("Run workload-startup as your desktop user"));
+    }
+    if !runtime.cachyos() {
+        return Err(invalid(
+            "Workload startup defaults are available on CachyOS",
+        ));
+    }
+    match action {
+        "plan" => {
+            let (system, user) = crate::install_host::workload_startup_links(&mut runtime)?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({"system":system,"user":user}))?
+            );
+            Ok(())
+        }
+        "apply" => crate::install_host::on_demand_workloads(&mut runtime),
+        _ => Err(invalid("Expected workload-startup plan or apply")),
     }
 }
 pub(crate) fn words(args: &[&str]) -> Vec<String> {

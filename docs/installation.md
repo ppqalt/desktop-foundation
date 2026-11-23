@@ -19,19 +19,27 @@ choice for a LUKS2 root. DF works with encrypted and unencrypted installations
 and preserves existing disk layouts. Use a boot layout supported by your
 selected [boot profile](secure-boot.md).
 
-All layers apply CachyOS settings, the six CachyOS Hello tweaks, the CachyOS
-gaming bundles and mirror ranking by default. A timer refreshes the mirror
-lists after the initial ranking. VRAM tools use the kernel's `dmem` controller
-and protect the focused Niri application starting at the next login. PSD starts
-at the next user session and retains its existing browser settings.
+All layers apply CachyOS settings, Ananicy Cpp, systemd-oomd, Bpftune, Bluetooth,
+Cachy Update's timer and the CachyOS gaming bundles by default. A timer refreshes
+the mirror lists after the initial ranking. VRAM tools use the kernel's `dmem`
+controller and protect the focused Niri application starting at the next login.
+CachyOS provides `game-performance %command%` as a Steam launch option that
+temporarily selects the performance power profile for a game. Existing game
+launch options are preserved.
+
+Profile-sync-daemon remains available. New installations leave its startup
+disabled because it mounts and copies browser profiles at login. To opt in, run
+`systemctl --user enable psd.service` and sign out before starting it in a new
+session. Existing PSD enablement, settings and browser profiles are preserved.
 
 The host profile applies [AdGuard over strict DNS-over-TLS](dns.md) to the
 discovered NetworkManager default connection when systemd-resolved is in use.
 It enables UFW with the package defaults on an unconfigured host (deny incoming
 and forwarded traffic, allow outgoing), preserving existing UFW rules and other
-configured firewalls. Remote installs defer these network changes. Docker and
-Ollama boot activation is disabled while running jobs continue. Foundation's
-[local AI launcher](local-ai.md) starts them on demand.
+configured firewalls. Remote installs defer these network changes. The installer
+removes persistent Docker, containerd and Ollama startup links while running
+jobs continue. Foundation's [local AI launcher](local-ai.md) starts what it needs
+on demand.
 
 `--no-host-defaults` saves the choice to skip this host profile on future installs.
 `--host-defaults` reselects it. These choices do not undo settings already applied.

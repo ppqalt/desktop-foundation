@@ -177,6 +177,7 @@ struct Fake {
     remote: bool,
     active_units: Vec<&'static str>,
     enabled_units: Vec<&'static str>,
+    user_enabled_units: Vec<&'static str>,
 }
 impl Fake {
     fn named(&self, name: &str) -> bool {
@@ -275,6 +276,18 @@ impl Runtime for Fake {
     fn resolved_plugin_configured(&self) -> Result<bool> {
         Ok(self.cachyos)
     }
+    fn boot_enabled_units(&mut self, user: bool, units: &[&str]) -> Result<Vec<String>> {
+        let configured = if user {
+            &self.user_enabled_units
+        } else {
+            &self.enabled_units
+        };
+        Ok(units
+            .iter()
+            .filter(|unit| configured.contains(unit))
+            .map(|unit| (*unit).into())
+            .collect())
+    }
 }
 
 #[test]
@@ -301,8 +314,15 @@ fn cachyos_host_defaults_are_applied_without_restarting_docker_or_replacing_fire
         enabled_units: vec![
             "docker.service",
             "docker.socket",
+            "containerd.service",
             "ollama.service",
             "firewalld.service",
+        ],
+        user_enabled_units: vec![
+            "docker.service",
+            "docker-desktop.service",
+            "ollama.socket",
+            "psd.service",
         ],
         ..Fake::default()
     };
@@ -314,7 +334,6 @@ fn cachyos_host_defaults_are_applied_without_restarting_docker_or_replacing_fire
         "ananicy-cpp.service",
         "systemd-oomd.service",
         "bpftune.service",
-        "psd.service",
         "arch-update.timer",
         "cachyos-rate-mirrors.timer",
         "cachyos-rate-mirrors.service",
@@ -326,13 +345,31 @@ fn cachyos_host_defaults_are_applied_without_restarting_docker_or_replacing_fire
     ] {
         assert!(r.named(provisioned), "missing {provisioned}");
     }
-    for unit in ["docker.service", "docker.socket", "ollama.service"] {
-        assert!(
-            r.commands
-                .iter()
-                .any(|args| args == &["sudo", "systemctl", "disable", unit])
-        );
-    }
+    assert!(r.commands.iter().any(|args| args
+        == &[
+            "sudo",
+            "systemctl",
+            "disable",
+            "docker.service",
+            "docker.socket",
+            "containerd.service",
+            "ollama.service"
+        ]));
+    assert!(r.commands.iter().any(|args| args
+        == &[
+            "systemctl",
+            "--user",
+            "disable",
+            "docker.service",
+            "docker-desktop.service",
+            "ollama.socket"
+        ]));
+    assert!(!r.named("psd.service"));
+    assert!(
+        !r.commands
+            .iter()
+            .any(|args| args.iter().any(|arg| arg == "stop" || arg == "mask"))
+    );
     assert!(!r.named("ufw"));
     assert!(f.paths.state.join("cachyos-host-vram").is_file());
 
@@ -363,7 +400,7 @@ fn cachyos_host_profile_can_be_omitted_and_remote_install_defers_network_policy(
     let opts = f.options(&[args.as_slice(), &["--no-host-defaults"]].concat());
     install::execute(&f.root, &f.paths, &opts, &mut r).unwrap();
     assert!(!r.named("--cachyos-host"));
-    assert!(!r.named("psd.service"));
+    assert!(!r.named("bpftune.service"));
 }
 
 #[test]

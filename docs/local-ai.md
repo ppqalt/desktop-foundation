@@ -14,10 +14,20 @@ scripts/local-ai status
 
 ## Configuration
 
-For on-demand use, disable boot startup with `sudo systemctl disable ollama.service`
-and set each Odysseus Compose service to `restart: "no"`. The launcher starts
-Ollama when needed and applies `restart=no` to this project's existing containers
-before starting them. Docker can remain enabled for other applications.
+DF's CachyOS host defaults make Docker, containerd and Ollama on-demand. To
+inspect or apply just that policy on an existing setup:
+
+```bash
+scripts/foundation workload-startup plan
+scripts/foundation workload-startup apply
+```
+
+`apply` disables persistent system and per-user startup links, including Docker
+Desktop and Docker sockets. System changes use ordinary sudo authentication.
+Active services and containers keep running. Other services can still request
+their dependencies. To restore startup for a specific unit, enable it in the
+same system or user manager shown by `plan`. The launcher applies `restart=no`
+to this project's existing containers before starting them.
 
 Defaults live in `config/local-ai.toml`. Override individual values in `~/.config/desktop-foundation/local-ai.toml`:
 

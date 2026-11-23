@@ -8,6 +8,58 @@ use std::path::Path;
 
 pub(crate) const GROUP: &str = "cachyos-host";
 pub(crate) const VRAM_MARKER: &str = "cachyos-host-vram";
+const SYSTEM_WORKLOADS: &[&str] = &[
+    "docker.service",
+    "docker.socket",
+    "containerd.service",
+    "ollama.service",
+    "ollama.socket",
+];
+const USER_WORKLOADS: &[&str] = &[
+    "docker.service",
+    "docker.socket",
+    "docker-desktop.service",
+    "ollama.service",
+    "ollama.socket",
+];
+
+pub(crate) fn enabled_units(listing: &str, candidates: &[&str]) -> Vec<String> {
+    listing
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            let name = fields.next()?;
+            (fields.next() == Some("enabled") && candidates.contains(&name))
+                .then(|| name.to_owned())
+        })
+        .collect()
+}
+
+pub(crate) fn workload_startup_links(
+    runtime: &mut impl Runtime,
+) -> Result<(Vec<String>, Vec<String>)> {
+    Ok((
+        runtime.boot_enabled_units(false, SYSTEM_WORKLOADS)?,
+        runtime.boot_enabled_units(true, USER_WORKLOADS)?,
+    ))
+}
+
+pub(crate) fn on_demand_workloads(runtime: &mut impl Runtime) -> Result<()> {
+    // Removing persistent startup links lets other units and explicit requests
+    // still start these services. Existing jobs and sockets stay up.
+    let (system, user) = workload_startup_links(runtime)?;
+    for (enabled, command) in [
+        (system, &["sudo", "systemctl", "disable"][..]),
+        (user, &["systemctl", "--user", "disable"][..]),
+    ] {
+        if !enabled.is_empty() {
+            let mut args = words(command);
+            args.extend(enabled);
+            runtime.command(&args)?;
+        }
+    }
+    Ok(())
+}
 
 pub(crate) fn is_cachyos(os_release: &str) -> bool {
     os_release.lines().any(|line| {
@@ -79,7 +131,6 @@ pub(crate) fn apply(
             "cachyos-rate-mirrors.timer",
         ],
     )?;
-    run(runtime, &["systemctl", "--user", "enable", "psd.service"])?;
     run(
         runtime,
         &[
@@ -115,12 +166,7 @@ pub(crate) fn apply(
         eprintln!("VRAM tools installed. The running kernel does not expose the dmem controller.");
     }
 
-    // Disable startup links without interrupting running containers or jobs.
-    for unit in ["docker.service", "docker.socket", "ollama.service"] {
-        if runtime.query(&words(&["systemctl", "is-enabled", "--quiet", unit]))? {
-            run(runtime, &["sudo", "systemctl", "disable", unit])?;
-        }
-    }
+    on_demand_workloads(runtime)?;
 
     firewall(runtime)?;
     if managed_network && !runtime.remote_install() {
@@ -167,4 +213,18 @@ pub(crate) fn apply(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filters_persistent_startup_links_by_exact_name_and_state() {
+        let listing = "docker.service enabled disabled\ncontainerd.service static -\nollama.service enabled-runtime enabled\nollama.socket disabled disabled\nother.service enabled enabled\ndocker.socket enabled enabled\n";
+        assert_eq!(
+            enabled_units(listing, SYSTEM_WORKLOADS),
+            ["docker.service", "docker.socket"]
+        );
+    }
 }
