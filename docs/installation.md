@@ -301,10 +301,9 @@ finalized without requiring optional LTS/snapshot boot acceptance. Unperformed
 recovery acceptance is explicitly recorded as unverified.
 
 A fresh desktop starts without a wallpaper renderer, using Niri's gray background;
-existing wallpaper selections remain active on reinstall. Replay starts by the
-existing recording preference only when the saved installation selects recording
-(Standard/Personal or the recording extra), not merely because the recorder happens
-to be installed. Explicit user replay autostart preferences remain authoritative.
+existing wallpaper selections remain active on reinstall. Replay starts at login
+only when explicitly enabled in recording settings and GPU Screen Recorder is
+installed. See [optional login behavior](startup.md#optional-login-behavior).
 NetworkManager/Bluetooth are enabled and started after validation;
 active networkd/ConnMan configurations are preserved instead of replaced.
 

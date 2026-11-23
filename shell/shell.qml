@@ -34,6 +34,7 @@ ShellRoot {
     readonly property bool popupBackdropRequested: (root.launcherEnabled && !root.launcher?.superseded && !root.launcher?.closing) || (root.clipboardEnabled && !root.clipboard?.superseded && !root.clipboard?.closing) || (root.bluetoothEnabled && !bluetoothLoader.item?.superseded && !bluetoothLoader.item?.closing) || (root.powerEnabled && !powerLoader.item?.superseded && !powerLoader.item?.closing) || ["launcher", "clipboard", "bluetooth", "power"].includes(surfaceRouter.pending)
     ClockVisibility {
         id: clockVisibility
+        enabled: Quickshell.env("DF_CLOCK_AT_LOGIN") === "1"
         recordingPhase: recordingState.phase
     }
     property alias clockEnabled: clockVisibility.enabled

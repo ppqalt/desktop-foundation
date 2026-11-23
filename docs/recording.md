@@ -37,12 +37,11 @@ scripts/record stop-recording         # preserves an idle replay buffer
 scripts/record plan --no-audio        # inspect without capturing
 ```
 
-Replay defaults to a continuous **five-minute (300-second) RAM buffer** with
-separate desktop and microphone tracks. With the recording extra installed,
-`desktop-foundation-replay-start.service` requests replay from the same socket
-owner at session startup. Set `replay_auto_start = false` in the user recording
-TOML to disable automatic startup; the existing toggle still stops or starts it
-for the current session. Existing explicit duration overrides remain effective.
+When enabled, replay keeps a **five-minute (300-second) RAM buffer** by default,
+with separate desktop and microphone tracks. Replay is off at login. Use
+**Ctrl+Shift+Alt+F11** to start or stop it for the current session. To opt in to
+automatic replay, set `replay_auto_start = true` in the user recording TOML.
+Existing explicit duration overrides remain effective.
 The portal may require screen-sharing approval before capture can start.
 
 A 16 Mbps video limit plus two 512 kbps audio tracks is approximately 638 MB of

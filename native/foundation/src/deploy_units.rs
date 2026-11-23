@@ -33,7 +33,7 @@ pub fn definitions(root: &Path, state: &Path) -> Vec<(String, String)> {
  ("desktop-foundation-transparency.socket".into(),"[Unit]\nDescription=Desktop Foundation Transparency requests\nPartOf=niri.service graphical-session.target\n[Socket]\nListenDatagram=%t/desktop-foundation-transparency.sock\nSocketMode=0600\nRemoveOnStop=yes\n".into()),
  ("desktop-foundation-transparency.service".into(),format!("[Unit]\nDescription=Desktop Foundation Transparency audio owner\nPartOf=niri.service graphical-session.target\nRequires=desktop-foundation-transparency.socket\nAfter=desktop-foundation-transparency.socket\nStartLimitIntervalSec=60\nStartLimitBurst=3\n[Service]\nType=exec\nExecStart={} serve\nExecStopPost={} recover\nRestart=on-failure\nRestartSec=2\nTimeoutStopSec=8\nUMask=0077\n",quote(&root.join("scripts/transparency")),quote(&root.join("scripts/transparency")))),
  ("desktop-foundation-transparency-resume.service".into(),format!("[Unit]\nDescription=Desktop Foundation pending audio restoration\nPartOf=niri.service graphical-session.target\nAfter=pipewire-pulse.service\n[Service]\nType=oneshot\nExecStart={} resume\nUMask=0077\n",quote(&root.join("scripts/transparency")))),
- ("desktop-foundation-replay-start.service".into(),format!("[Unit]\nDescription=Desktop Foundation configured replay startup\nConditionEnvironment=NIRI_SOCKET\nConditionEnvironment=WAYLAND_DISPLAY\nPartOf=niri.service graphical-session.target\nAfter=desktop-foundation-recording.socket\nRequires=desktop-foundation-recording.socket\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart={} autostart\nUMask=0077\n",quote(&root.join("scripts/record")))),
+ ("desktop-foundation-replay-start.service".into(),format!("[Unit]\nDescription=Desktop Foundation configured replay startup\nConditionEnvironment=NIRI_SOCKET\nConditionEnvironment=WAYLAND_DISPLAY\nPartOf=niri.service graphical-session.target\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart={} autostart\nUMask=0077\n",quote(&root.join("scripts/record")))),
  ("desktop-foundation-monitor.service".into(),format!("[Unit]\nDescription=Desktop Foundation btop sidebar\nPartOf=niri.service graphical-session.target\nAfter=niri.service\nConditionEnvironment=NIRI_SOCKET\nStartLimitIntervalSec=0\n[Service]\nType=exec\nExecStart={} serve\nRestart=no\nKillMode=mixed\nSendSIGHUP=no\nTimeoutStopSec=3\nUMask=0077\n",quote(&root.join("scripts/monitor")))),
  ("desktop-foundation-session.target".into(),"[Unit]\nDescription=Desktop foundation interactive session\nPartOf=graphical-session.target\nWants=desktop-foundation-transparency-resume.service desktop-foundation-replay-start.service desktop-foundation-shell.service desktop-foundation-notifications.service desktop-foundation-clipboard-init.service desktop-foundation-clipboard.service hyprpolkitagent.service\n".into()),
  ("desktop-foundation-shell.service".into(),format!("{common}[Service]\nType=exec\nExecStart={}\nRestart=on-failure\nRestartSec=1\n",quote(&root.join("scripts/run-shell")))),
@@ -191,14 +191,14 @@ mod tests {
         assert!(target.contains("clipboard.service"));
     }
     #[test]
-    fn configured_replay_startup_uses_the_same_socket_owner() {
+    fn replay_startup_leaves_the_socket_dormant_until_capture_is_requested() {
         let units = definitions(Path::new("/source"), Path::new("/state"));
         let unit = &units
             .iter()
             .find(|(n, _)| n == "desktop-foundation-replay-start.service")
             .unwrap()
             .1;
-        assert!(unit.contains("Requires=desktop-foundation-recording.socket"));
+        assert!(!unit.contains("desktop-foundation-recording.socket"));
         assert!(unit.contains("autostart"));
         assert!(!unit.contains("gpu-screen-recorder"));
         let target = &units
