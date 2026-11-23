@@ -40,6 +40,7 @@ fn stages(firmware: u64) -> String {
 #[derive(Default)]
 struct Fake {
     boots: BTreeMap<String, Reply>,
+    unit_resources: Option<String>,
     calls: RefCell<Vec<Vec<String>>>,
 }
 impl Runtime for Fake {
@@ -53,6 +54,15 @@ impl Runtime for Fake {
                 code: 1,
                 text: "fixture journal missing".into(),
             });
+        }
+        if args.first().is_some_and(|s| s == "systemctl")
+            && args.iter().any(|arg| arg.contains("MemoryCurrent"))
+            && let Some(resources) = &self.unit_resources
+        {
+            return Reply {
+                code: 0,
+                text: resources.clone(),
+            };
         }
         Reply {
             code: 1,
@@ -91,6 +101,53 @@ impl Runtime for Fake {
     }
     fn spotify(&self, _: &Path) -> Result<()> {
         panic!("not a boot-report operation")
+    }
+}
+
+#[test]
+fn unit_resources_keep_activation_and_counters_separate_and_handle_absence() {
+    let r = Fake {
+        boots: BTreeMap::from([("-0".into(), Reply { code: 0, text: stages(1) })]),
+        unit_resources: Some(concat!(
+            "Id=docker.service\nLoadState=loaded\nUnitFileState=enabled\nMemoryCurrent=22400\nCPUUsageNSec=700\n",
+            "InactiveExitTimestampMonotonic=7500\nActiveEnterTimestampMonotonic=8000\n\n",
+            "Id=psd.service\nLoadState=not-found\nUnitFileState=\nMemoryCurrent=[not set]\nCPUUsageNSec=18446744073709551615\n",
+            "InactiveExitTimestampMonotonic=0\nActiveEnterTimestampMonotonic=0\n\n",
+            "Id=unexpected.service\nMemoryCurrent=99\n",
+        ).into()),
+        ..Fake::default()
+    };
+    let report = boot_report::collect(
+        &Options {
+            boots: 1,
+            save: None,
+        },
+        &r,
+    )
+    .unwrap();
+    let resources = &report["current_unit_resources"];
+    assert_eq!(
+        resources["system"]["docker.service"]["last_activation_us"],
+        500
+    );
+    assert_eq!(
+        resources["system"]["docker.service"]["cgroup_memory_bytes"],
+        22400
+    );
+    assert_eq!(
+        resources["system"]["docker.service"]["cumulative_cpu_ns"],
+        700
+    );
+    assert!(resources["system"].get("unexpected.service").is_none());
+    let psd = &resources["user"]["psd.service"];
+    assert_eq!(psd["load_state"], "not-found");
+    for key in [
+        "unit_file_state",
+        "cgroup_memory_bytes",
+        "cumulative_cpu_ns",
+        "last_activation_us",
+    ] {
+        assert!(psd[key].is_null());
     }
 }
 #[test]

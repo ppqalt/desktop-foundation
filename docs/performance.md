@@ -51,7 +51,17 @@ separate groups. Close foundation popups before the explicit popup benchmark.
 
 Boot reports separate firmware, loader, kernel, initrd and userspace stages.
 Menu interaction affects loader time. Keep kernel source and journal receipt
-timestamps separate when calculating intervals.
+timestamps separate when calculating intervals. `current_unit_resources` records
+the activation time, enablement state, cgroup memory and cumulative CPU of key
+system and session units. Compare cgroup samples under the same workload and
+at the same point after login. Compare visual readiness separately from the
+time taken to reach `graphical.target`.
+
+If Docker appears behind the network-online wait in `systemd-analyze
+critical-chain graphical.target`, inspect the [workload startup policy](local-ai.md#configuration).
+Keep the NetworkManager wait service available for consumers such as remote
+mounts. Recheck the critical chain on a subsequent cold boot after moving Docker
+off the automatic startup path.
 
 ## Profiling
 
