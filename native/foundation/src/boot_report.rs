@@ -88,6 +88,7 @@ pub fn collect_boot(rows: &str) -> Result<Value> {
     let mut totals = BTreeMap::new();
     let mut durations = BTreeMap::new();
     let mut boot_id = None;
+    let mut udev_stop = (None, None);
     for line in rows.lines().filter(|s| !s.trim().is_empty()) {
         let row: Value = serde_json::from_str(line)
             .map_err(|e| invalid(format!("Invalid boot journal record: {e}")))?;
@@ -98,6 +99,20 @@ pub fn collect_boot(rows: &str) -> Result<Value> {
             continue;
         };
         let message = startup_report::decode_message(&row["MESSAGE"]);
+        if row["_PID"] == "1"
+            && events.contains_key("initrd_default")
+            && !events.contains_key("switch_root")
+        {
+            match message.as_str() {
+                "Stopping Rule-based Manager for Device Events and Files..." => {
+                    udev_stop.0.get_or_insert(stamp);
+                }
+                "Stopped Rule-based Manager for Device Events and Files." => {
+                    udev_stop.1.get_or_insert(stamp);
+                }
+                _ => {}
+            }
+        }
         for (name, needle) in [
             ("root_ready", "Reached target Initrd Root File System."),
             ("initrd_default", "Reached target Initrd Default Target."),
@@ -162,6 +177,14 @@ pub fn collect_boot(rows: &str) -> Result<Value> {
             }
         }
     }
+    if let (Some(start), Some(end), Some(switch)) =
+        (udev_stop.0, udev_stop.1, events.get("switch_root"))
+        && start <= end
+        && end <= *switch
+    {
+        events.insert("initrd_udev_stop_requested", start);
+        events.insert("initrd_udev_stopped", end);
+    }
     for (name, data, start, end) in [
         (
             "initramfs_unpack_interval",
@@ -177,6 +200,12 @@ pub fn collect_boot(rows: &str) -> Result<Value> {
             "switch_root",
         ),
         ("binfmt", &events, "binfmt_start", "binfmt_end"),
+        (
+            "initrd_udev_stop_wait",
+            &events,
+            "initrd_udev_stop_requested",
+            "initrd_udev_stopped",
+        ),
         (
             "nvidia_module_to_drm",
             &kernel,
@@ -266,7 +295,7 @@ pub fn collect(options: &Options, r: &impl Runtime) -> Result<Value> {
                 "json",
                 "--no-pager",
                 "--grep",
-                "Reached target Initrd|Cleanup udev Database|Switching root|Started Greeter daemon|Started Simple Desktop Display Manager|nvidia: loading|NVRM: loading NVIDIA UNIX|Initialized nvidia-drm|fb0: nvidia-drmdrmfb|nvme nvme0: pci function|Additional Binary Formats|Startup finished in|Trying to unpack rootfs image|Freeing initrd memory:|Run /init as init process|initializing kernel modesetting|STB initialized|fb0: amdgpudrmfb frame buffer device",
+                "Reached target Initrd|Cleanup udev Database|Switching root|Stopp(ing|ed) Rule-based Manager for Device Events and Files|Started Greeter daemon|Started Simple Desktop Display Manager|nvidia: loading|NVRM: loading NVIDIA UNIX|Initialized nvidia-drm|fb0: nvidia-drmdrmfb|nvme nvme0: pci function|Additional Binary Formats|Startup finished in|Trying to unpack rootfs image|Freeing initrd memory:|Run /init as init process|initializing kernel modesetting|STB initialized|fb0: amdgpudrmfb frame buffer device",
             ],
         );
         if !reply.ok() {

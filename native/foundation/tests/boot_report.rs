@@ -28,6 +28,48 @@ fn journal(rows: Vec<Value>) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
+
+#[test]
+fn initrd_udev_wait_counts_only_pid_one_during_the_early_boot_handoff() {
+    let rows = |early_stop_completed| {
+        [
+            ("Reached target Initrd Default Target.", 2_400_000, "1"),
+            (
+                "Stopping Rule-based Manager for Device Events and Files...",
+                2_439_000,
+                "1",
+            ),
+            (
+                "Stopped Rule-based Manager for Device Events and Files.",
+                4_000_000,
+                "238",
+            ),
+            (
+                "Stopped Rule-based Manager for Device Events and Files.",
+                8_080_000,
+                "1",
+            ),
+            ("Switching root.", 8_121_000, "1"),
+            (
+                "Stopped Rule-based Manager for Device Events and Files.",
+                10_000_000,
+                "1",
+            ),
+        ]
+        .into_iter()
+        .filter(|&(_, stamp, _)| early_stop_completed || stamp != 8_080_000)
+        .map(|(message, stamp, pid)| {
+            let mut row = record(message, stamp, None);
+            row["_PID"] = json!(pid);
+            row
+        })
+        .collect()
+    };
+    let report = boot_report::collect_boot(&journal(rows(true))).unwrap();
+    assert_eq!(report["intervals_seconds"]["initrd_udev_stop_wait"], 5.641);
+    let missing = boot_report::collect_boot(&journal(rows(false))).unwrap();
+    assert!(missing["intervals_seconds"]["initrd_udev_stop_wait"].is_null());
+}
 fn stages(firmware: u64) -> String {
     journal(vec![record(
         &format!(

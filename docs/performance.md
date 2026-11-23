@@ -57,6 +57,12 @@ system and session units. Compare cgroup samples under the same workload and
 at the same point after login. Compare visual readiness separately from the
 time taken to reach `graphical.target`.
 
+On systemd initramfs boots, `initrd_udev_stop_wait` measures the time between
+PID 1 requesting and completing udev shutdown before switching root. This can
+show that device work is keeping early boot open even after the root filesystem
+is mounted. The interval alone cannot identify the device or justify changing
+GPU, storage or encryption hooks.
+
 If Docker appears behind the network-online wait in `systemd-analyze
 critical-chain graphical.target`, inspect the [workload startup policy](local-ai.md#configuration).
 Keep the NetworkManager wait service available for consumers such as remote

@@ -10,11 +10,13 @@ export DF_COMPOSITOR=niri
 vars=(WAYLAND_DISPLAY NIRI_SOCKET XDG_CURRENT_DESKTOP DF_COMPOSITOR DF_FOUNDATION_ROOT)
 if [[ -n ${DISPLAY:-} ]]; then vars+=(DISPLAY); fi
 if [[ -n ${QT_QPA_PLATFORMTHEME:-} ]]; then vars+=(QT_QPA_PLATFORMTHEME); fi
-systemctl --user unset-environment HYPRLAND_INSTANCE_SIGNATURE
+if [[ -v HYPRLAND_INSTANCE_SIGNATURE ]]; then
+	systemctl --user unset-environment HYPRLAND_INSTANCE_SIGNATURE
+fi
 dbus-update-activation-environment --systemd "${vars[@]}"
-# A package replacement never restarts this compositor. Only a new, verified
-# patched session may enable its scoped overview option.
+# Let the shell start while a newly installed compositor is verified and its
+# optional overview setting is activated. The compositor spawns this script.
+systemctl --user start --no-block desktop-foundation-session.target
 if ! "$DF_FOUNDATION_ROOT/scripts/niri-package" activate; then
 	printf '%s\n' 'Niri package activation deferred; journal and desktop settings preserved.' >&2
 fi
-exec systemctl --user start --no-block desktop-foundation-session.target
