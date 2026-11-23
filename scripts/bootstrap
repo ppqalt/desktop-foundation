@@ -62,6 +62,7 @@ for option in "$@"; do
 	--greeter) add_manifest greeter ;;
 	--personal) add_manifest personal ;;
 	--standard) add_manifest standard ;;
+	--cachyos-host) add_manifest cachyos-host ;;
 	--recording) add_manifest recording ;;
 	--niri-build) add_manifest niri-build ;;
 	--firmware) install_firmware=true ;;
@@ -70,7 +71,7 @@ for option in "$@"; do
 		add_manifest dev
 		;;
 	*)
-		printf 'Usage: %s [--build-only|--boot-discovery-only] [--greeter] [--personal] [--standard] [--recording] [--niri-build] [--firmware] [--dev]\n' "$0" >&2
+		printf 'Usage: %s [--build-only|--boot-discovery-only] [--greeter] [--personal] [--standard] [--cachyos-host] [--recording] [--niri-build] [--firmware] [--dev]\n' "$0" >&2
 		exit 2
 		;;
 	esac

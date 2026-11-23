@@ -76,9 +76,10 @@ EAC options are:
 lockdown=integrity lsm=landlock,lockdown,yama,integrity,bpf iommu.passthrough=0 intel_iommu=on module.sig_enforce=1 sysctl.kernel.kexec_load_disabled=1
 ```
 
-Root/encryption options are preserved. AppArmor is intentionally excluded from
-this EAC LSM policy; the installer and doctor distinguish it from a conventional
-AppArmor kernel. Legacy GRUB cleanup helpers refuse EAC activation while their
+Root/encryption options are preserved. The EAC kernel includes AppArmor support,
+but the upstream EAC `lsm=` setting leaves it inactive. The AppArmor service can
+be enabled across boots and loads policy only on kernels with AppArmor active.
+Legacy GRUB cleanup helpers refuse EAC activation while their
 existing restore paths remain available.
 
 ## Boot selection and recovery acceptance

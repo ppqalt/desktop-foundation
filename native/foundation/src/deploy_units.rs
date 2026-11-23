@@ -46,6 +46,10 @@ pub fn definitions(root: &Path, state: &Path) -> Vec<(String, String)> {
     ] {
         units.push((format!("desktop-foundation-{name}.service"),format!("[Unit]\nDescription=Desktop foundation Niri {name}\nPartOf=niri.service graphical-session.target\nAfter=niri.service\nConditionEnvironment=NIRI_SOCKET\nStartLimitIntervalSec=60\nStartLimitBurst=3\n[Service]\nExecStart={}\nRestart=on-failure\nRestartSec=1\nUMask=0077\n[Install]\nWantedBy=niri.service\n",quote(&root.join("scripts").join(script)))));
     }
+    units.push((
+        "desktop-foundation-vram-focus.service".into(),
+        format!("[Unit]\nDescription=GPU memory protection for the focused Niri application\nPartOf=niri.service graphical-session.target\nAfter=niri.service dmemcg-booster-user.service\nConditionEnvironment=NIRI_SOCKET\nConditionFileIsExecutable=/usr/bin/niri-focused-booster\n\n[Service]\nType=exec\nExecCondition=/usr/bin/test -f {}\nExecCondition=/usr/bin/grep -qw dmem /sys/fs/cgroup/cgroup.controllers\nExecStart=/usr/bin/niri-focused-booster\nRestart=on-failure\nRestartSec=2\n", quote(&state.join(crate::install_host::VRAM_MARKER))),
+    ));
     units
 }
 fn keyring_source(root: &Path, profile: &str, name: &str) -> Result<PathBuf> {
@@ -93,6 +97,7 @@ pub fn targets(
         if [
             "desktop-foundation-wallpaper.service",
             "desktop-foundation-clipboard-persist.service",
+            "desktop-foundation-vram-focus.service",
         ]
         .contains(&name.as_str())
         {
@@ -202,5 +207,23 @@ mod tests {
             .unwrap()
             .1;
         assert!(target.contains("desktop-foundation-replay-start.service"));
+    }
+
+    #[test]
+    fn vram_booster_runs_only_for_a_configured_niri_session_on_a_supported_kernel() {
+        let state = Path::new("/custom state");
+        let units = definitions(Path::new("/source"), state);
+        let (_, unit) = units
+            .iter()
+            .find(|(name, _)| name == "desktop-foundation-vram-focus.service")
+            .unwrap();
+        assert!(unit.contains("PartOf=niri.service graphical-session.target"));
+        assert!(unit.contains("ConditionEnvironment=NIRI_SOCKET"));
+        assert!(
+            unit.contains("ExecCondition=/usr/bin/test -f \"/custom state/cachyos-host-vram\"")
+        );
+        assert!(
+            unit.contains("ExecCondition=/usr/bin/grep -qw dmem /sys/fs/cgroup/cgroup.controllers")
+        );
     }
 }

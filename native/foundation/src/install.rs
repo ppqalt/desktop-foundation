@@ -13,6 +13,7 @@ pub struct Options {
     pub auto_greeter: bool,
     pub patched_niri: bool,
     pub packages: bool,
+    pub host_defaults: bool,
     pub clean_boot: bool,
     pub eac_boot: bool,
     pub recovery_only_dkms: bool,
@@ -32,6 +33,7 @@ impl Options {
             auto_greeter: true,
             patched_niri: true,
             packages: true,
+            host_defaults: true,
             clean_boot: false,
             eac_boot: false,
             recovery_only_dkms: false,
@@ -88,6 +90,8 @@ impl Options {
                     o.auto_greeter = false;
                 }
                 "--no-packages" => o.packages = false,
+                "--no-host-defaults" => o.host_defaults = false,
+                "--host-defaults" => o.host_defaults = true,
                 "--clean-boot" => o.clean_boot = true,
                 "--allow-recovery-only-dkms" => o.recovery_only_dkms = true,
                 "--recovery-keys-confirmed" => o.recovery_keys_confirmed = true,
@@ -227,12 +231,40 @@ pub trait Runtime {
     }
     fn apparmor_enabled(&self) -> bool;
     fn clean_boot_supported(&self) -> bool;
+    fn cachyos(&self) -> bool {
+        false
+    }
+    fn has_dmem(&self) -> bool {
+        false
+    }
+    fn remote_install(&self) -> bool {
+        false
+    }
+    fn resolved_plugin_configured(&self) -> Result<bool> {
+        Ok(false)
+    }
     fn display_manager(&self) -> Result<Option<String>> {
         Ok(None)
     }
 }
 pub struct Native;
 impl Runtime for Native {
+    fn resolved_plugin_configured(&self) -> Result<bool> {
+        crate::dns_transaction::resolved_plugin_configured()
+    }
+    fn cachyos(&self) -> bool {
+        fs::read_to_string("/etc/os-release")
+            .is_ok_and(|text| crate::install_host::is_cachyos(&text))
+    }
+    fn has_dmem(&self) -> bool {
+        fs::read_to_string("/sys/fs/cgroup/cgroup.controllers")
+            .is_ok_and(|text| text.split_whitespace().any(|name| name == "dmem"))
+    }
+    fn remote_install(&self) -> bool {
+        ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"]
+            .iter()
+            .any(|name| std::env::var_os(name).is_some())
+    }
     fn lucky38_hardware(&self) -> bool {
         crate::performance::detect_in(Path::new("/"))
     }
@@ -298,7 +330,7 @@ impl Runtime for Native {
         !apps::executable("dracut") || Path::new("/etc/mkinitcpio.conf").is_file()
     }
 }
-fn words(args: &[&str]) -> Vec<String> {
+pub(crate) fn words(args: &[&str]) -> Vec<String> {
     args.iter().map(|s| (*s).into()).collect()
 }
 fn script(root: &Path, name: &str, args: &[&str]) -> Vec<String> {
@@ -551,6 +583,7 @@ pub fn execute(
         };
     }
     let o = &resolved;
+    let host_defaults = o.host_defaults && r.cachyos();
     let recording_selected = o.personal || o.standard || o.extras.iter().any(|e| e == "recording");
     if (o.check || !o.packages) && recording_selected {
         check_recording_tools(r)?;
@@ -633,6 +666,7 @@ pub fn execute(
         o.standard.then_some("standard"),
         (o.personal || o.standard || o.clean_boot).then_some("firmware"),
         recording_selected.then_some("recording"),
+        host_defaults.then_some(crate::install_host::GROUP),
     ]
     .into_iter()
     .flatten()
@@ -646,6 +680,11 @@ pub fn execute(
     }
     let conflicts = r.conflicts(root, paths, o.personal)?;
     if o.dry_run {
+        if host_defaults {
+            println!(
+                "CachyOS host defaults: gaming packages, Hello tweaks, VRAM tools, ranked mirrors, UFW, configured DNS (default AdGuard DoT) and on-demand local AI."
+            );
+        }
         println!(
             "Layer: {}",
             if o.personal {
@@ -832,6 +871,9 @@ pub fn execute(
         if o.patched_niri {
             bootstrap.push("--niri-build");
         }
+        if host_defaults {
+            bootstrap.push("--cachyos-host");
+        }
         call(r, root, "bootstrap", &bootstrap)?;
     }
     if recording_selected {
@@ -873,10 +915,18 @@ pub fn execute(
             "Preserving external network manager; NetworkManager controls remain unavailable until explicitly configured."
         );
     }
-    if !o.eac_boot && !r.eac_kernel() {
-        r.command(&words(&["sudo", "systemctl", "enable", "apparmor.service"]))?;
+    if host_defaults || (!o.eac_boot && !r.eac_kernel()) {
+        let mut apparmor = words(&["sudo", "systemctl", "enable"]);
+        if host_defaults && r.apparmor_enabled() {
+            apparmor.push("--now".into());
+        }
+        apparmor.push("apparmor.service".into());
+        r.command(&apparmor)?;
     }
     r.command(&services)?;
+    if host_defaults {
+        crate::install_host::apply(root, &paths.state, r, !externally_managed_network)?;
+    }
     if o.clean_boot {
         sudo_script(r, root, "boot-setup")?;
     } else if !o.eac_boot && !r.eac_kernel() && !r.apparmor_enabled() {
@@ -1034,17 +1084,19 @@ struct SavedSelection {
     extras: Vec<String>,
     hardware_profile: String,
     greeter: bool,
-    #[serde(default = "patched_default")]
+    #[serde(default = "default_enabled")]
     patched_niri: bool,
     #[serde(default = "existing_boot_profile")]
     boot_profile: String,
     #[serde(default)]
     recovery_only_dkms: bool,
+    #[serde(default = "default_enabled")]
+    host_defaults: bool,
 }
 fn existing_boot_profile() -> String {
     "existing".into()
 }
-fn patched_default() -> bool {
+fn default_enabled() -> bool {
     true
 }
 
@@ -1092,6 +1144,13 @@ fn selection(root: &Path, state_dir: &Path, args: &[String]) -> Result<Options> 
     }
     if saved.recovery_only_dkms && !args.iter().any(|s| s == "--allow-recovery-only-dkms") {
         effective.push("--allow-recovery-only-dkms".into());
+    }
+    if !saved.host_defaults
+        && !args
+            .iter()
+            .any(|s| s == "--host-defaults" || s == "--no-host-defaults")
+    {
+        effective.push("--no-host-defaults".into());
     }
     let explicit_layer = args.iter().any(|s| {
         [
@@ -1156,12 +1215,13 @@ fn save_selection(dir: &Path, o: &Options) -> Result<()> {
         .collect::<Vec<_>>()
         .join(", ");
     let document = format!(
-        "version = 1\nlayer = \"{layer}\"\nextras = [{extras}]\nhardware_profile = \"{}\"\ngreeter = {}\npatched_niri = {}\nboot_profile = \"{}\"\nrecovery_only_dkms = {}\n",
+        "version = 1\nlayer = \"{layer}\"\nextras = [{extras}]\nhardware_profile = \"{}\"\ngreeter = {}\npatched_niri = {}\nboot_profile = \"{}\"\nrecovery_only_dkms = {}\nhost_defaults = {}\n",
         o.profile,
         o.greeter,
         o.patched_niri,
         if o.eac_boot { "eac" } else { "existing" },
-        o.recovery_only_dkms
+        o.recovery_only_dkms,
+        o.host_defaults
     );
     state::atomic(&dir.join("installation.toml"), document.as_bytes(), 0o600)
 }
@@ -1371,17 +1431,29 @@ mod selection_tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("profiles/default")).unwrap();
         fs::create_dir_all(dir.join("state")).unwrap();
-        let args: Vec<String> = ["--standard", "--extra", "geode", "--no-greeter"]
-            .iter()
-            .map(|s| (*s).into())
-            .collect();
+        let args: Vec<String> = [
+            "--standard",
+            "--extra",
+            "geode",
+            "--no-greeter",
+            "--no-host-defaults",
+        ]
+        .iter()
+        .map(|s| (*s).into())
+        .collect();
         let initial = Options::parse(&dir, &args).unwrap();
         save_selection(&dir.join("state"), &initial).unwrap();
         let reused = selection(&dir, &dir.join("state"), &["--dry-run".into()]).unwrap();
         assert!(reused.standard && reused.dry_run && !reused.greeter);
+        assert!(!reused.host_defaults);
         assert_eq!(reused.extras, ["geode"]);
-        let minimal = selection(&dir, &dir.join("state"), &["--minimal".into()]).unwrap();
-        assert!(!minimal.standard && minimal.extras.is_empty());
+        let minimal = selection(
+            &dir,
+            &dir.join("state"),
+            &["--minimal".into(), "--host-defaults".into()],
+        )
+        .unwrap();
+        assert!(!minimal.standard && minimal.extras.is_empty() && minimal.host_defaults);
         fs::write(dir.join("state/installation.toml"), "version = 99\nlayer = 'minimal'\nextras = []\nhardware_profile = 'default'\ngreeter = true\n").unwrap();
         assert!(selection(&dir, &dir.join("state"), &[]).is_err());
         fs::remove_dir_all(dir).unwrap();

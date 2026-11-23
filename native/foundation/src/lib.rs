@@ -20,6 +20,7 @@ pub mod failure;
 pub mod geode;
 pub mod input_config;
 pub mod install;
+mod install_host;
 pub mod keyring;
 pub mod local_ai;
 pub mod media;

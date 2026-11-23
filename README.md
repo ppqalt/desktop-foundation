@@ -5,6 +5,8 @@ A barless CachyOS and Niri desktop with Material-inspired widgets, wallpaper col
 ## Install
 
 Fresh installs prepare the EAC kernel with independent Limine/LTS snapshot recovery.
+CachyOS installations use [host defaults](docs/installation.md#cachyos-host-defaults)
+for gaming, performance and networking.
 Saved installation choices preserve their boot setup. Firmware steps may require a
 manual reboot and rerunning the same command. Desktop deployment can finish
 with boot verification pending; see [Secure Boot and recovery](docs/secure-boot.md).

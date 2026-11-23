@@ -12,6 +12,31 @@ bootstrap/build, and the normal-user workflow requests authentication for its
 privileged steps. The installer runs its selected doctor checks before reporting
 success; no separate validation command is needed to finish installation.
 
+## CachyOS host defaults
+
+For new systems, **Encrypt system** in the CachyOS installer is the recommended
+choice for a LUKS2 root. DF works with encrypted and unencrypted installations
+and preserves existing disk layouts. Use a boot layout supported by your
+selected [boot profile](secure-boot.md).
+
+All layers apply CachyOS settings, the six CachyOS Hello tweaks, the CachyOS
+gaming bundles and mirror ranking by default. A timer refreshes the mirror
+lists after the initial ranking. VRAM tools use the kernel's `dmem` controller
+and protect the focused Niri application starting at the next login. PSD starts
+at the next user session and retains its existing browser settings.
+
+The host profile applies [AdGuard over strict DNS-over-TLS](dns.md) to the
+discovered NetworkManager default connection when systemd-resolved is in use.
+It enables UFW with the package defaults on an unconfigured host (deny incoming
+and forwarded traffic, allow outgoing), preserving existing UFW rules and other
+configured firewalls. Remote installs defer these network changes. Docker and
+Ollama boot activation is disabled while running jobs continue. Foundation's
+[local AI launcher](local-ai.md) starts them on demand.
+
+`--no-host-defaults` saves the choice to skip this host profile on future installs.
+`--host-defaults` reselects it. These choices do not undo settings already applied.
+Desktop-only updates do not reapply the host profile.
+
 ## Automated Standard installation
 
 Run `./scripts/install --standard` as the login user and authenticate with sudo.
@@ -138,6 +163,7 @@ than surfacing after a replay has been captured. See [personal applications](per
 | `--dry-run` or `--plan` | Show packages, application roles, deployment paths and ownership conflicts |
 | `--check` | Inspect the selected installation layer |
 | `--no-packages` | No package operations; still builds/deploys and may configure selected services, security and login |
+| `--no-host-defaults` | Persistently skip the CachyOS host profile |
 | `--stock-niri` | Save a stock-compositor preference; restore a managed patched installation to its signed original |
 | `--patched-niri` | Build/install patched Niri (default for every profile) |
 | `--no-greeter` | Always preserve the login setup; automatic detection already preserves configured managers |

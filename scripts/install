@@ -73,6 +73,7 @@ for ((i = 0; i < ${#installer_args[@]}; i++)); do
 	--recovery-keys-confirmed) ;;
 	--clean-boot) clean_boot=true ;;
 	--no-packages) packages=false ;;
+	--host-defaults | --no-host-defaults) ;;
 	--greeter | --no-greeter | --patched-niri | --stock-niri) ;;
 	--dry-run | --plan) dry=true ;;
 	--check) check=true ;;
@@ -102,6 +103,7 @@ if $help; then
 		'  --patched-niri       Install managed patched Niri (default)' \
 		'  --stock-niri         Restore/preserve stock Niri instead' \
 		'  --no-packages        No package operations; still builds, deploys and configures services' \
+		'  --no-host-defaults   Skip the CachyOS host profile; --host-defaults reselects it' \
 		'  --greeter            Configure greetd when no other manager owns login' \
 		'  --no-greeter         Preserve the existing login manager' \
 		'  Default: keep a configured login manager; otherwise install greetd' \
