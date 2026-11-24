@@ -1,0 +1,108 @@
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt,
+    path::Path,
+    process::{Command, Output},
+};
+
+fn script(path: &Path, contents: &str) {
+    fs::write(path, contents).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+#[test]
+fn mode_stops_only_widgets_then_wakes_the_shell_for_an_explicit_request() {
+    let dir = std::env::temp_dir().join(format!("df-widget-mode-cli-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let bin = dir.join("bin");
+    let runtime = dir.join("runtime");
+    for path in [&bin, &runtime] {
+        fs::create_dir(path).unwrap();
+    }
+    let config = dir.join("regular.kdl");
+    fs::write(&config, "// saved preferences\n").unwrap();
+    fs::write(dir.join("shell-state"), "active\n").unwrap();
+    script(
+        &bin.join("systemctl"),
+        r#"#!/bin/sh
+echo "systemctl $*" >> "$DF_FIXTURE/log"
+case "$2" in
+    show) cat "$DF_FIXTURE/shell-state";;
+    stop) echo inactive > "$DF_FIXTURE/shell-state";;
+    start) echo active > "$DF_FIXTURE/shell-state";;
+    *) exit 1;;
+esac
+"#,
+    );
+    script(
+        &bin.join("niri"),
+        r#"#!/bin/sh
+echo "niri $*" >> "$DF_FIXTURE/log"
+for path do :; done
+test -r "$path"
+"#,
+    );
+    script(
+        &bin.join("quickshell"),
+        r#"#!/bin/sh
+echo "quickshell $6" >> "$DF_FIXTURE/log"
+test "$(cat "$DF_FIXTURE/shell-state")" = active || exit 1
+case "$6" in
+    widgetWorkPending) if [ -f "$DF_FIXTURE/widget-busy" ]; then echo true; else echo false; fi;;
+    status) echo '{}';;
+esac
+"#,
+    );
+    let run = |args: &[&str]| -> Output {
+        Command::new(env!("CARGO_BIN_EXE_desktop-foundationctl"))
+            .arg("--root")
+            .arg(&dir)
+            .args(args)
+            .env("XDG_RUNTIME_DIR", &runtime)
+            .env("NIRI_CONFIG", &config)
+            .env("PATH", format!("{}:/usr/bin", bin.display()))
+            .env("DF_FIXTURE", &dir)
+            .output()
+            .unwrap()
+    };
+    fs::write(dir.join("widget-busy"), "").unwrap();
+    assert!(!run(&["widget-performance", "on"]).status.success());
+    assert_eq!(
+        fs::read_to_string(dir.join("shell-state")).unwrap(),
+        "active\n"
+    );
+    fs::remove_file(dir.join("widget-busy")).unwrap();
+    fs::write(dir.join("log"), "").unwrap();
+    let enabled = run(&["widget-performance", "on"]);
+    assert!(
+        enabled.status.success(),
+        "{}",
+        String::from_utf8_lossy(&enabled.stderr)
+    );
+    let overlay = runtime.join("desktop-foundation-widgets-suspended.kdl");
+    assert!(
+        fs::read_to_string(&overlay)
+            .unwrap()
+            .contains("animations { off; }")
+    );
+    assert!(!run(&["shell", "call", "status"]).status.success());
+    assert!(
+        !fs::read_to_string(dir.join("log"))
+            .unwrap()
+            .contains("--user start")
+    );
+    assert!(run(&["shell", "call", "toggleLauncher"]).status.success());
+    assert!(run(&["widget-performance", "off"]).status.success());
+    assert!(!overlay.exists());
+    assert_eq!(
+        fs::read_to_string(&config).unwrap(),
+        "// saved preferences\n"
+    );
+    let log = fs::read_to_string(dir.join("log")).unwrap();
+    assert!(log.contains(
+        "--user stop desktop-foundation-monitor.service desktop-foundation-shell.service"
+    ));
+    assert!(!log.contains("recording"));
+    assert!(log.contains(&format!("load-config-file --path {}", config.display())));
+    fs::remove_dir_all(dir).unwrap();
+}

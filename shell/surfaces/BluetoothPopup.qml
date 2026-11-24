@@ -182,7 +182,7 @@ PopupWindow {
             return;
         }
         if (index === devices.length) {
-            Quickshell.execDetached(["blueman-manager"]);
+            Quickshell.execDetached([Quickshell.shellDir + "/../scripts/launch", "blueman-manager"]);
             dismiss();
             return;
         }

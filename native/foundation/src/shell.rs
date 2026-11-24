@@ -17,6 +17,12 @@ fn call_inner(root: &Path, method: &[String], wait_ready: bool) -> Result<()> {
     if method.is_empty() || method[0].is_empty() {
         return Err(invalid("Shell IPC method required"));
     }
+    let performance = crate::widget_performance::suspended();
+    let open = opens_widget(&method[0]);
+    if performance && open {
+        crate::widget_performance::wake_shell()?;
+    }
+    let wait_ready = (performance && open) || (!performance && wait_ready);
     let mut args = vec![
         "quickshell".into(),
         "ipc".into(),
@@ -41,9 +47,16 @@ fn call_inner(root: &Path, method: &[String], wait_ready: bool) -> Result<()> {
                 &probe,
                 None,
                 remaining.min(Duration::from_millis(500)),
-                false,
+                performance,
             ) {
-                Ok(_) => break,
+                Ok(output)
+                    if !performance
+                        || serde_json::from_slice::<serde_json::Value>(&output.stdout)
+                            .is_ok_and(|value| value.is_object()) =>
+                {
+                    break;
+                }
+                Ok(_) => diagnostic = "Waiting for widget IPC".into(),
                 Err(error) => diagnostic = error.to_string(),
             }
             std::thread::sleep(
@@ -60,4 +73,33 @@ fn call_inner(root: &Path, method: &[String], wait_ready: bool) -> Result<()> {
     std::io::stdout().write_all(&output.stdout)?;
     std::io::stderr().write_all(&output.stderr)?;
     Ok(())
+}
+
+fn opens_widget(method: &str) -> bool {
+    matches!(
+        method,
+        "toggleLauncher"
+            | "showLauncher"
+            | "toggleClipboard"
+            | "showClipboard"
+            | "toggleClock"
+            | "toggleControlCenter"
+            | "toggleMonitor"
+            | "toggleBluetooth"
+            | "togglePower"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_explicit_widget_requests_wake_the_shell() {
+        assert!(opens_widget("toggleMonitor"));
+        assert!(opens_widget("showLauncher"));
+        assert!(opens_widget("toggleClock"));
+        assert!(!opens_widget("status"));
+        assert!(!opens_widget("showVolume"));
+        assert!(!opens_widget("reloadConfiguration"));
+    }
 }

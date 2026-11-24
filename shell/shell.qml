@@ -10,6 +10,18 @@ import "services" as Services
 
 ShellRoot {
     id: root
+    readonly property bool widgetPerformance: Quickshell.env("DF_WIDGET_PERFORMANCE") === "1"
+    readonly property bool widgetActive: clockVisible || launcherEnabled || clipboardEnabled || bluetoothEnabled || powerEnabled || controlCenterEnabled || probeEnabled || monitorSurface.busy || surfaceRouter.pending !== ""
+    property bool openedWidget: false
+    onWidgetActiveChanged: {
+        if (widgetActive)
+            openedWidget = true;
+    }
+    Timer {
+        interval: root.openedWidget ? 400 : 4500
+        running: root.widgetPerformance && !root.widgetActive
+        onTriggered: Qt.quit()
+    }
     ReloadNotice {}
     Component.onCompleted: Quickshell.watchFiles = false
     Services.DesktopSettings {
@@ -24,11 +36,11 @@ ShellRoot {
     }
     LazyLoader {
         id: backdropLoader
-        active: Quickshell.env("DF_COMPOSITOR") === "niri"
+        active: !root.widgetPerformance && Quickshell.env("DF_COMPOSITOR") === "niri"
         OverviewBackdrop {}
     }
     LazyLoader {
-        active: Quickshell.env("DF_COMPOSITOR") === "niri" && desktopSettings.settings.screen_corners.enabled && desktopSettings.settings.screen_corners.radius > 0
+        active: !root.widgetPerformance && Quickshell.env("DF_COMPOSITOR") === "niri" && desktopSettings.settings.screen_corners.enabled && desktopSettings.settings.screen_corners.radius > 0
         ScreenCorners {
             cornerRadius: desktopSettings.settings.screen_corners.radius
             coverFullscreen: desktopSettings.settings.screen_corners.cover_fullscreen
@@ -45,7 +57,8 @@ ShellRoot {
     readonly property bool popupBackdropRequested: (root.launcherEnabled && !root.launcher?.superseded && !root.launcher?.closing) || (root.clipboardEnabled && !root.clipboard?.superseded && !root.clipboard?.closing) || (root.bluetoothEnabled && !bluetoothLoader.item?.superseded && !bluetoothLoader.item?.closing) || (root.powerEnabled && !powerLoader.item?.superseded && !powerLoader.item?.closing) || ["launcher", "clipboard", "bluetooth", "power"].includes(surfaceRouter.pending)
     ClockVisibility {
         id: clockVisibility
-        enabled: Quickshell.env("DF_CLOCK_AT_LOGIN") === "1"
+        enabled: !root.widgetPerformance && Quickshell.env("DF_CLOCK_AT_LOGIN") === "1"
+        autoReveal: !root.widgetPerformance
         recordingPhase: recordingState.phase
     }
     property alias clockEnabled: clockVisibility.enabled
@@ -63,7 +76,7 @@ ShellRoot {
     property bool controlCenterEnabled: false
     Services.ControlCenterState {
         id: controlCenterState
-        live: true
+        live: !root.widgetPerformance || root.controlCenterEnabled
     }
     property var controlCenterStyle: ({
             width: 720,
@@ -252,6 +265,11 @@ ShellRoot {
         }
         function previousMedia(): string {
             return mediaControl.skip(false);
+        }
+        function widgetWorkPending(): bool {
+            const power = powerLoader.item as Power;
+            const bluetooth = bluetoothLoader.item as BluetoothPopup;
+            return (power?.busy ?? false) || (root.controlCenter?.busy ?? false) || (root.clipboard?.closeBlocked ?? false) || (bluetooth?.closeBlocked ?? false) || (bluetooth?.controlsOpening ?? false);
         }
         function reloadConfiguration(): string {
             if (powerLoader.item?.busy || root.controlCenter?.busy)

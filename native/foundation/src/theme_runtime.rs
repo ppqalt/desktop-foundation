@@ -272,7 +272,9 @@ fn reload(root: &Path, home: &Path, wallpaper: bool) -> Result<()> {
             ])?;
         }
         command(&["niri", "msg", "action", "load-config-file"])?;
-        shell::call(root, &["reloadTheme".into()])?;
+        if !crate::widget_performance::suspended() {
+            shell::call(root, &["reloadTheme".into()])?;
+        }
         monitor::refresh(root)?;
     }
     if crate::apps::executable("makoctl")

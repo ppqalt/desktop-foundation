@@ -15,7 +15,7 @@ pub fn reduced_motion(value: &str) -> Option<bool> {
 }
 
 pub fn read(root: &Path) -> crate::Result<Value> {
-    if animations_disabled(root)? {
+    if std::env::var("DF_WIDGET_PERFORMANCE").as_deref() == Ok("1") || animations_disabled(root)? {
         return Ok(json!({"reducedMotion": true}));
     }
     let reduced = std::env::var("DF_REDUCED_MOTION")

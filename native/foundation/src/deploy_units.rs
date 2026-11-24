@@ -52,6 +52,9 @@ pub fn definitions(root: &Path, state: &Path) -> Vec<(String, String)> {
         "desktop-foundation-vram-focus.service".into(),
         format!("[Unit]\nDescription=GPU memory protection for the focused Niri application\nPartOf=niri.service graphical-session.target\nAfter=niri.service dmemcg-booster-user.service\nConditionEnvironment=NIRI_SOCKET\nConditionFileIsExecutable=/usr/bin/niri-focused-booster\n\n[Service]\nType=exec\nExecCondition=/usr/bin/test -f {}\nExecCondition=/usr/bin/grep -qw dmem /sys/fs/cgroup/cgroup.controllers\nExecStart=/usr/bin/niri-focused-booster\nRestart=on-failure\nRestartSec=2\n", quote(&state.join(crate::install_host::VRAM_MARKER))),
     ));
+    for (name, definition) in &mut units {
+        crate::widget_performance::configure_unit(name, definition);
+    }
     units
 }
 fn keyring_source(root: &Path, profile: &str, name: &str) -> Result<PathBuf> {

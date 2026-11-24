@@ -21,6 +21,7 @@ bluetooth connect|disconnect|reconnect DEVICE_PATH
 bluetooth codec DEVICE_PATH --codec sbc|sbc_xq
 screenshot [--backend niri] region|window|output
 power suspend|logout|reboot|poweroff [--check]
+widget-performance on|off|toggle|status
 actions list|plan ID|invoke ID
 cache plan|prune
 theme generate IMAGE
@@ -83,6 +84,11 @@ stderr and exit nonzero. Native command arguments are passed as arrays.
   latest volume, so slow shell IPC does not hold the audio-change lock.
 - **Bluetooth:** BlueZ radio and connection operations with state confirmation,
   plus PipeWire codec discovery and playback routing. See [Bluetooth](bluetooth.md).
+- **Widget performance mode:** Super+Shift+F12 toggles a session-only mode.
+  Quickshell starts on an explicit widget request and exits after the last widget
+  closes. btop starts and stops through its own sidebar shortcut. Niri temporarily
+  turns off animations and shadows. The mode leaves recording and replay running.
+  Toggle the clock to see recording status while the mode is enabled.
 - **Screenshots:** backend-specific capture and clipboard handoff. Selection waits
   for the user; capture and clipboard requests have deadlines. See [screenshots](screenshots.md).
 - **Power:** native systemctl/logind operations and compositor-aware logout.

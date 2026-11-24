@@ -451,7 +451,7 @@ QtObject {
         return true;
     }
     function screenshotRegion(): void {
-        Quickshell.execDetached([Quickshell.env("DF_FOUNDATION_ROOT") + "/scripts/screenshot", "--backend", "niri", "region"]);
+        Quickshell.execDetached([Quickshell.env("DF_FOUNDATION_ROOT") + "/scripts/launch", Quickshell.env("DF_FOUNDATION_ROOT") + "/scripts/screenshot", "--backend", "niri", "region"]);
     }
     function screenshotWindow(): void {
         action("ScreenshotWindow", {

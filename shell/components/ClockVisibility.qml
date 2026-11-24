@@ -4,10 +4,11 @@ import QtQuick
 QtObject {
     id: root
     property bool enabled: false
+    property bool autoReveal: true
     property string recordingPhase: "idle"
     property bool dismissed: false
     readonly property bool recordingActive: ["starting", "recording", "stopping", "error", "replay", "replay-recording"].includes(recordingPhase)
-    readonly property bool visible: enabled || (recordingActive && !dismissed)
+    readonly property bool visible: enabled || (autoReveal && recordingActive && !dismissed)
     onRecordingPhaseChanged: {
         if (recordingPhase === "starting" || recordingPhase === "idle")
             dismissed = false;

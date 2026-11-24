@@ -53,6 +53,7 @@ pub mod ui_preferences;
 pub mod update;
 pub mod volume;
 pub mod wallpapers;
+pub mod widget_performance;
 
 use std::{fmt, io};
 

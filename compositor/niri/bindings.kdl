@@ -9,6 +9,7 @@ binds {
     "Super+Tab" repeat=false { toggle-overview; }
     "Super+Space" repeat=false { spawn-sh "exec \"$DF_FOUNDATION_ROOT/scripts/launcher\""; }
     "Super+V" repeat=false { spawn-sh "exec \"$DF_FOUNDATION_ROOT/scripts/clipboard\""; }
+    "Super+Shift+F12" repeat=false { spawn-sh "exec \"$DF_FOUNDATION_ROOT/scripts/foundation\" widget-performance shortcut"; }
     "Super+X" repeat=false { spawn-sh "exec \"$DF_FOUNDATION_ROOT/scripts/monitor\" toggle"; }
     "Super+Z" repeat=false { spawn-sh "exec \"$DF_FOUNDATION_ROOT/scripts/control-center\""; }
     "Super+Comma" { spawn "true"; }

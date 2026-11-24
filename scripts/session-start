@@ -16,6 +16,9 @@ fi
 dbus-update-activation-environment --systemd "${vars[@]}"
 # Let the shell start while a newly installed compositor is verified and its
 # optional overview setting is activated. The compositor spawns this script.
+if ! "$DF_FOUNDATION_ROOT/scripts/foundation" widget-performance session-start; then
+	printf '%s\n' 'Could not reset widget performance mode for this session.' >&2
+fi
 systemctl --user start --no-block desktop-foundation-session.target
 if ! "$DF_FOUNDATION_ROOT/scripts/niri-package" activate; then
 	printf '%s\n' 'Niri package activation deferred; journal and desktop settings preserved.' >&2
