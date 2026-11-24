@@ -129,6 +129,9 @@ pub fn load(root: &Path, name: &str, profile: Option<&str>) -> Result<Effective>
 pub fn desktop(root: &Path) -> Result<Effective> {
     let result = load(root, "desktop", None)?;
     let v = &result.settings;
+    if !v["motion"]["animations"].is_boolean() {
+        return Err(invalid("motion.animations must be true or false"));
+    }
     let player = v["media"]["home_player"]
         .as_str()
         .ok_or_else(|| invalid("Invalid Home player"))?;

@@ -104,7 +104,7 @@ fn run() -> Result<()> {
         Some("trace") => desktop_foundationctl::trace::run(&root, &args[1..]),
         Some("baseline") => desktop_foundationctl::baseline::run(&args[1..]),
         Some("ui-preferences") if args.len() == 1 => {
-            print_json(&desktop_foundationctl::ui_preferences::read())
+            print_json(&desktop_foundationctl::ui_preferences::read(&root)?)
         }
         Some("boot-report") => desktop_foundationctl::boot_report::run(&args[1..]),
         Some("workload-startup") => match &args[1..] {

@@ -1,6 +1,10 @@
 //! Read-only, on-demand desktop accessibility preferences. No watcher/daemon.
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::{path::Path, time::Duration};
+
+pub fn animations_disabled(root: &Path) -> crate::Result<bool> {
+    Ok(crate::config_layers::desktop(root)?.settings["motion"]["animations"] == false)
+}
 
 pub fn reduced_motion(value: &str) -> Option<bool> {
     match value.trim() {
@@ -10,7 +14,10 @@ pub fn reduced_motion(value: &str) -> Option<bool> {
     }
 }
 
-pub fn read() -> Value {
+pub fn read(root: &Path) -> crate::Result<Value> {
+    if animations_disabled(root)? {
+        return Ok(json!({"reducedMotion": true}));
+    }
     let reduced = std::env::var("DF_REDUCED_MOTION")
         .ok()
         .and_then(|v| match v.as_str() {
@@ -34,7 +41,7 @@ pub fn read() -> Value {
             output.status.success().then_some(())?;
             reduced_motion(std::str::from_utf8(&output.stdout).ok()?)
         });
-    json!({"reducedMotion": reduced})
+    Ok(json!({"reducedMotion": reduced}))
 }
 
 #[cfg(test)]

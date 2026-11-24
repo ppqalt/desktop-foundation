@@ -810,11 +810,19 @@ fn serve_once(root: &Path) -> Result<bool> {
     stale(&paths.control)?;
     stale(&paths.kitty)?;
     let _cleanup = Cleanup(&paths);
-    let mut settings = settings(root)?;
-    if crate::ui_preferences::read()["reducedMotion"].as_bool() == Some(true) {
-        settings.animation_ms = 0;
-        settings.closing_animation_ms = 0;
-    }
+    let settings = settings(root)?;
+    let durations = |reduced| {
+        if reduced {
+            (Duration::ZERO, Duration::ZERO)
+        } else {
+            (
+                Duration::from_millis(settings.animation_ms),
+                Duration::from_millis(settings.closing_animation_ms),
+            )
+        }
+    };
+    let (opening_duration, closing_duration) =
+        durations(crate::ui_preferences::read(root)?["reducedMotion"].as_bool() == Some(true));
     let output = niri("focused-output")?;
     let name = output
         .get("name")
@@ -915,9 +923,9 @@ fn serve_once(root: &Path) -> Result<bool> {
         shown: f64::from(shown),
         hidden: f64::from(hidden),
         started: Instant::now(),
-        duration: Duration::from_millis(settings.animation_ms),
-        opening_duration: Duration::from_millis(settings.animation_ms),
-        closing_duration: Duration::from_millis(settings.closing_animation_ms),
+        duration: opening_duration,
+        opening_duration,
+        closing_duration,
         opening: true,
     };
     let startup = Instant::now() + Duration::from_secs(5);
@@ -1034,14 +1042,23 @@ fn serve_once(root: &Path) -> Result<bool> {
                         true
                     }
                     Some("status") => true,
-                    Some("refresh") if ready && !panel.shutdown_started && !child_exited => {
-                        shader(&paths, &settings, scale)?;
-                        rpc(
-                            &paths,
-                            panel.child.id(),
-                            "load-config",
-                            json!({"paths":[],"override":[],"ignore_overrides":false}),
-                        )?;
+                    Some("refresh") if !panel.shutdown_started && !child_exited => {
+                        if let Ok(preferences) = crate::ui_preferences::read(root) {
+                            let reduced = preferences["reducedMotion"].as_bool() == Some(true);
+                            (motion.opening_duration, motion.closing_duration) = durations(reduced);
+                            if reduced {
+                                motion.duration = Duration::ZERO;
+                            }
+                        }
+                        if ready {
+                            shader(&paths, &settings, scale)?;
+                            rpc(
+                                &paths,
+                                panel.child.id(),
+                                "load-config",
+                                json!({"paths":[],"override":[],"ignore_overrides":false}),
+                            )?;
+                        }
                         // SIGUSR2 would reload saved settings and discard any
                         // unsaved btop changes. Its own theme updates next open.
                         true

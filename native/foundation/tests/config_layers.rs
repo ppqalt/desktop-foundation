@@ -135,6 +135,17 @@ fn appearance_and_desktop_commands_validate_preferences_and_stock_recovery() {
     assert!(rendered.contains("spread 6;"));
     assert!(rendered.contains("inactive-color \"#00000080\""));
     assert!(!rendered.contains("ctrl-scroll-workspaces true"));
+    let desktop = config.join("desktop.toml");
+    fs::write(&desktop, "[motion]\nanimations=false\n").unwrap();
+    let preferences = run(&["ui-preferences"]);
+    assert!(preferences.status.success());
+    let value: serde_json::Value = serde_json::from_slice(&preferences.stdout).unwrap();
+    assert_eq!(value["reducedMotion"], true);
+    assert_eq!(
+        render(),
+        rendered.replacen("animations {", "animations {\n    off;", 1)
+    );
+    fs::remove_file(&desktop).unwrap();
     fs::write(
         config.join("niri-package-input.toml"),
         "overview_ctrl_scroll=false\n",
@@ -152,7 +163,6 @@ fn appearance_and_desktop_commands_validate_preferences_and_stock_recovery() {
         assert!(!output.status.success());
         assert!(output.stdout.is_empty());
     }
-    let desktop = config.join("desktop.toml");
     fs::write(
         &desktop,
         "[media]\nhome_player='vlc'\n[screen_corners]\nradius=12\n",
@@ -168,6 +178,7 @@ fn appearance_and_desktop_commands_validate_preferences_and_stock_recovery() {
         true
     );
     for bad in [
+        "[motion]\nanimations='off'",
         "[screen_corners]\nradius=-1",
         "[screen_corners]\nradius=129",
         "[media]\nhome_player='bad player'",

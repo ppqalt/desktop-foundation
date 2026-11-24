@@ -165,6 +165,9 @@ pub fn niri(root: &Path, profile: &str, semantic: Option<&Value>) -> Result<Stri
         return Err(invalid("Monitor radius must be from 0 to 32"));
     }
     let mut text = fs::read_to_string(root.join("theme/templates/niri.kdl.in"))?;
+    if crate::ui_preferences::animations_disabled(root)? {
+        text = text.replacen("animations {", "animations {\n    off;", 1);
+    }
     let shadow = |opacity: &Value| -> Result<String> {
         let alpha = opacity
             .as_f64()
@@ -282,7 +285,13 @@ pub fn niri(root: &Path, profile: &str, semantic: Option<&Value>) -> Result<Stri
     let overview_requested = input
         .managed_overview
         .unwrap_or(keyboard.overview_ctrl_scroll);
+    // An installed replacement can have additional syntax while the old
+    // compositor is still running. Wait for the session's verified activation.
+    let overview_ready = !overview_requested
+        || crate::niri_package::read(&crate::niri_package::Paths::environment()?)?
+            .is_none_or(|journal| journal.capability.is_some());
     if overview_requested
+        && overview_ready
         && crate::process::run(
             &[
                 "niri".into(),

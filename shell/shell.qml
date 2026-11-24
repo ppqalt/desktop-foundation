@@ -262,6 +262,7 @@ ShellRoot {
         }
         function reloadTheme(): void {
             Theme.reload();
+            Theme.refreshMotionPreference();
             desktopSettings.refresh();
             if (backdropLoader.item)
                 backdropLoader.item.reload();

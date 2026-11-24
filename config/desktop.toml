@@ -1,4 +1,7 @@
 # User overrides: ~/.config/desktop-foundation/desktop.toml (partial tables).
+[motion]
+animations = true
+
 [media]
 # Home prefers this MPRIS player, then falls back to the secondary player.
 # Empty string keeps secondary-only behavior. End/Insert/Delete are unchanged.

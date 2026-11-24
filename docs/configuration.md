@@ -7,6 +7,9 @@ change. Updates retain these files; deleting a value restores the shared default
 `desktop.toml`:
 
 ```toml
+[motion]
+animations = true
+
 [media]
 home_player = "spotify"
 
@@ -15,6 +18,12 @@ enabled = true
 radius = 28
 cover_fullscreen = true
 ```
+
+Set `animations = false` under `[motion]` to disable transitions in Niri,
+Foundation widgets, the lock screen and the system monitor. Run
+`./scripts/foundation config reload` to apply the setting. Shadows, blur,
+rounding and colors retain their own settings. Applications can have separate
+animation preferences.
 
 Home prefers the named controllable MPRIS session, even when paused or stopped.
 If it is unavailable, Home selects the most recently used player other than
