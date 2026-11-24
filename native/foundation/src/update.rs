@@ -866,21 +866,22 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
                 return Err(invalid("A required backend was not built"));
             }
         }
+        let preflight = [
+            staging
+                .path
+                .join("scripts/preflight")
+                .to_string_lossy()
+                .into_owned(),
+            "--update".into(),
+            "--profile".into(),
+            selected.profile.clone(),
+            "--compositor".into(),
+            selected.compositor.clone(),
+        ];
         step(
             &log,
             "Validating updated configuration…",
-            &[
-                staging
-                    .path
-                    .join("scripts/preflight")
-                    .to_string_lossy()
-                    .into_owned(),
-                "--update".into(),
-                "--profile".into(),
-                selected.profile.clone(),
-                "--compositor".into(),
-                selected.compositor.clone(),
-            ],
+            &preflight,
             Duration::from_secs(120),
         )?;
         if !staging
@@ -916,7 +917,14 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         installation(&root, &home)?;
         // Package mutation follows all build/source/configuration validation.
         // Its own journal retains stock recovery and never restarts this session.
-        crate::niri_package::ensure_managed(&staging.path)?;
+        if crate::niri_package::ensure_managed(&staging.path)? {
+            step(
+                &log,
+                "Validating with the updated Niri package…",
+                &preflight,
+                Duration::from_secs(120),
+            )?;
+        }
         if checkout_revision(&root)? != before
             || diff(&root, false)? != original_diff
             || diff(&root, true)? != original_index

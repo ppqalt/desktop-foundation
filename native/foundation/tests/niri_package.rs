@@ -286,6 +286,31 @@ impl Drop for Fixture {
     }
 }
 #[test]
+fn adoption_requires_the_exact_installed_payload_and_signed_stock_fallback() {
+    let mut f = Fixture::new();
+    let candidate = f.e.source.clone();
+    let stock = f.e.cache.join("niri-26.04-1.1-x86_64.pkg.tar.zst");
+    let adopt = |f: &mut Fixture| {
+        niri_package::adopt_installed(&f.root, &f.paths, &candidate, &stock, &mut f.e)
+    };
+    assert!(adopt(&mut f).is_err());
+    assert!(niri_package::read(&f.paths).unwrap().is_none());
+    f.e.name = "niri-foundation".into();
+    f.e.version = "26.04-1".into();
+    fs::write(&f.paths.binary, b"candidate-binary-v1").unwrap();
+    f.e.bad_signature = true;
+    assert!(adopt(&mut f).is_err());
+    assert!(niri_package::read(&f.paths).unwrap().is_none());
+    f.e.bad_signature = false;
+    adopt(&mut f).unwrap();
+    assert_eq!(f.journal().phase, Phase::Installed);
+    assert_eq!(f.journal().capability, None);
+    f.install().unwrap();
+    assert_eq!(f.e.builds, 0);
+    assert_eq!(f.e.mutations(), 0);
+}
+
+#[test]
 fn installs_only_after_signed_backup_and_configuration_validation_and_reruns_are_idle() {
     let mut f = Fixture::new();
     f.install().unwrap();

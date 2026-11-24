@@ -1,5 +1,5 @@
 use desktop_foundationctl::config_layers;
-use std::{fs, path::Path, process::Command};
+use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
 
 struct Directory(std::path::PathBuf);
 impl Directory {
@@ -83,12 +83,20 @@ fn appearance_and_desktop_commands_validate_preferences_and_stock_recovery() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let config = dir.path().join("config/desktop-foundation");
     fs::create_dir_all(&config).unwrap();
+    let niri = dir.path().join("niri");
+    fs::write(
+        &niri,
+        "#!/bin/sh\ncat >/dev/null\n[ -f \"$HOME/appearance-capable\" ]\n",
+    )
+    .unwrap();
+    fs::set_permissions(&niri, fs::Permissions::from_mode(0o700)).unwrap();
     let run = |args: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_desktop-foundationctl"))
             .arg("--root")
             .arg(&root)
             .args(args)
             .env("HOME", dir.path())
+            .env("PATH", format!("{}:/usr/bin", dir.path().display()))
             .env("XDG_CONFIG_HOME", dir.path().join("config"))
             .env("XDG_STATE_HOME", dir.path().join("state"))
             .output()
@@ -105,6 +113,10 @@ fn appearance_and_desktop_commands_validate_preferences_and_stock_recovery() {
         "overview_ctrl_scroll=true\n",
     )
     .unwrap();
+    let legacy = render();
+    assert!(legacy.contains("ctrl-scroll-workspaces true;"));
+    assert!(!legacy.contains("workspace-feather"));
+    fs::write(dir.path().join("appearance-capable"), "").unwrap();
     assert!(render().contains("workspace-feather 4;"));
     fs::write(
         config.join("window-appearance.toml"),

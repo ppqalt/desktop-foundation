@@ -279,21 +279,22 @@ pub fn niri(root: &Path, profile: &str, semantic: Option<&Value>) -> Result<Stri
     }
     // The owned package capability is independent of the user's wheel shortcut.
     // Stock recovery masks custom nodes while preserving their TOML preferences.
-    if input.managed_overview == Some(true)
-        || (input.managed_overview.is_none()
-            && keyboard.overview_ctrl_scroll
-            && crate::process::run(
-                &[
-                    "niri".into(),
-                    "validate".into(),
-                    "-c".into(),
-                    "/dev/stdin".into(),
-                ],
-                Some(b"overview { workspace-corner-radius 24; workspace-feather 4; }\n".to_vec()),
-                std::time::Duration::from_secs(2),
-                true,
-            )
-            .is_ok_and(|output| output.status.success()))
+    let overview_requested = input
+        .managed_overview
+        .unwrap_or(keyboard.overview_ctrl_scroll);
+    if overview_requested
+        && crate::process::run(
+            &[
+                "niri".into(),
+                "validate".into(),
+                "-c".into(),
+                "/dev/stdin".into(),
+            ],
+            Some(b"overview { workspace-corner-radius 24; workspace-feather 4; }\n".to_vec()),
+            std::time::Duration::from_secs(2),
+            true,
+        )
+        .is_ok_and(|output| output.status.success())
     {
         let width = if v["overview"]["feather_enabled"] == true {
             number(&v["overview"]["feather_width"])?
