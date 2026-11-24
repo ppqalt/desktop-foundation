@@ -27,9 +27,19 @@ fn mode_stops_only_widgets_then_wakes_the_shell_for_an_explicit_request() {
         r#"#!/bin/sh
 echo "systemctl $*" >> "$DF_FIXTURE/log"
 case "$2" in
-    show) cat "$DF_FIXTURE/shell-state";;
+    show)
+        case "$3" in
+            --property=Result) echo start-limit-hit;;
+            *) cat "$DF_FIXTURE/shell-state";;
+        esac;;
+    reset-failed) echo inactive > "$DF_FIXTURE/shell-state"; touch "$DF_FIXTURE/fresh-start";;
     stop) echo inactive > "$DF_FIXTURE/shell-state";;
-    start) echo active > "$DF_FIXTURE/shell-state";;
+    start)
+        if [ "$(cat "$DF_FIXTURE/shell-state")" != active ]; then
+            test -f "$DF_FIXTURE/fresh-start" || exit 1
+            rm "$DF_FIXTURE/fresh-start"
+        fi
+        echo active > "$DF_FIXTURE/shell-state";;
     *) exit 1;;
 esac
 "#,
@@ -97,6 +107,11 @@ printf '%s\n' "$@" >> "$DF_FIXTURE/notices"
             .unwrap()
             .contains("--user start")
     );
+    for _ in 0..5 {
+        fs::write(dir.join("shell-state"), "inactive\n").unwrap();
+        assert!(run(&["shell", "call", "toggleLauncher"]).status.success());
+    }
+    fs::write(dir.join("shell-state"), "failed\n").unwrap();
     assert!(run(&["shell", "call", "toggleLauncher"]).status.success());
     assert!(run(&["widget-performance", "toggle"]).status.success());
     let notices = fs::read_to_string(dir.join("notices")).unwrap();

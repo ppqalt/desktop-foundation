@@ -7,6 +7,7 @@ use std::{
 };
 
 const MARKER: &str = "desktop-foundation-widgets-suspended";
+const MODE_ENV: &[u8] = b"DF_WIDGET_PERFORMANCE=1\n";
 const SHELL: &str = "desktop-foundation-shell.service";
 const MONITOR: &str = "desktop-foundation-monitor.service";
 
@@ -90,7 +91,7 @@ fn check_widget_work(root: &Path) -> Result<()> {
 
 fn suspend(marker: &Path, stop: impl FnOnce() -> Result<()>) -> Result<()> {
     // Publish before stopping so the next shell starts in on-demand mode.
-    state::atomic(marker, b"DF_WIDGET_PERFORMANCE=1\n", 0o600)?;
+    state::atomic(marker, MODE_ENV, 0o600)?;
     // Keep the guard installed if stopping fails. Both on and off can be retried.
     stop()
 }
@@ -98,7 +99,7 @@ fn suspend(marker: &Path, stop: impl FnOnce() -> Result<()>) -> Result<()> {
 fn restore(marker: &Path, start: impl FnOnce() -> Result<()>) -> Result<()> {
     clear(marker)?;
     if let Err(error) = start() {
-        state::atomic(marker, b"", 0o600)?;
+        state::atomic(marker, MODE_ENV, 0o600)?;
         return Err(error);
     }
     Ok(())
@@ -146,6 +147,16 @@ pub(crate) fn wake_shell() -> Result<()> {
 }
 
 fn start_shell() -> Result<()> {
+    let current = shell_state()?;
+    // Clean on-demand exits also count toward systemd's start limit.
+    // Reset only for an explicit start, leaving automatic crash retries bounded.
+    if current.trim() == "inactive"
+        || (current.trim() == "failed"
+            && systemctl(&["show", "--property=Result", "--value", SHELL])?.trim()
+                == "start-limit-hit")
+    {
+        systemctl(&["reset-failed", SHELL])?;
+    }
     systemctl(&["start", SHELL])?;
     if shell_state()?.trim() != "active" {
         return Err(invalid("The widget shell did not start"));
@@ -297,6 +308,7 @@ mod tests {
             .is_err()
         );
         assert!(marker.exists());
+        assert_eq!(fs::read(&marker).unwrap(), MODE_ENV);
         restore(&marker, || Ok(())).unwrap();
         assert!(!marker.exists());
         fs::remove_dir(path).unwrap();
