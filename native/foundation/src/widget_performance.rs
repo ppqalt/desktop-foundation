@@ -154,26 +154,39 @@ fn start_shell() -> Result<()> {
 }
 
 pub fn run(root: &Path, args: &[String]) -> Result<()> {
-    if matches!(args, [action] if action == "shortcut") {
-        let result = run(root, &["toggle".into()]);
-        let message = match &result {
-            Err(error) => error.to_string(),
-            Ok(()) if suspended() => "Widgets on demand · effects off".into(),
-            Ok(()) => "Normal desktop restored".into(),
+    if matches!(args, [action] if action == "shortcut" || action == "toggle") {
+        let result = transition(root, &["toggle".into()]);
+        let (summary, detail) = match &result {
+            Err(error) => ("Ultimate Performance could not switch", error.to_string()),
+            Ok(()) if suspended() => (
+                "Ultimate Performance on",
+                "Widgets load on demand. Animations and shadows are off.".into(),
+            ),
+            Ok(()) => (
+                "Ultimate Performance off",
+                "Normal desktop restored.".into(),
+            ),
         };
-        let _ = process::checked(
+        if let Err(error) = process::checked(
             &[
                 "notify-send".into(),
-                "--expire-time=2000".into(),
-                "Ultimate Performance".into(),
-                message,
+                "--app-name=Desktop Foundation".into(),
+                "--hint=string:x-canonical-private-synchronous:desktop-foundation-widget-performance".into(),
+                summary.into(),
+                detail,
             ],
             None,
             Duration::from_secs(2),
             true,
-        );
+        ) {
+            eprintln!("Performance notification could not be delivered: {error}");
+        }
         return result;
     }
+    transition(root, args)
+}
+
+fn transition(root: &Path, args: &[String]) -> Result<()> {
     let action = match args {
         [action]
             if matches!(

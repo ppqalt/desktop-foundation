@@ -53,6 +53,12 @@ case "$6" in
 esac
 "#,
     );
+    script(
+        &bin.join("notify-send"),
+        r#"#!/bin/sh
+printf '%s\n' "$@" >> "$DF_FIXTURE/notices"
+"#,
+    );
     let run = |args: &[&str]| -> Output {
         Command::new(env!("CARGO_BIN_EXE_desktop-foundationctl"))
             .arg("--root")
@@ -66,14 +72,14 @@ esac
             .unwrap()
     };
     fs::write(dir.join("widget-busy"), "").unwrap();
-    assert!(!run(&["widget-performance", "on"]).status.success());
+    assert!(!run(&["widget-performance", "shortcut"]).status.success());
     assert_eq!(
         fs::read_to_string(dir.join("shell-state")).unwrap(),
         "active\n"
     );
     fs::remove_file(dir.join("widget-busy")).unwrap();
     fs::write(dir.join("log"), "").unwrap();
-    let enabled = run(&["widget-performance", "on"]);
+    let enabled = run(&["widget-performance", "shortcut"]);
     assert!(
         enabled.status.success(),
         "{}",
@@ -92,7 +98,20 @@ esac
             .contains("--user start")
     );
     assert!(run(&["shell", "call", "toggleLauncher"]).status.success());
-    assert!(run(&["widget-performance", "off"]).status.success());
+    assert!(run(&["widget-performance", "toggle"]).status.success());
+    let notices = fs::read_to_string(dir.join("notices")).unwrap();
+    let summaries: Vec<_> = notices
+        .lines()
+        .filter(|line| line.starts_with("Ultimate Performance"))
+        .collect();
+    assert_eq!(
+        summaries,
+        [
+            "Ultimate Performance could not switch",
+            "Ultimate Performance on",
+            "Ultimate Performance off"
+        ]
+    );
     assert!(!overlay.exists());
     assert_eq!(
         fs::read_to_string(&config).unwrap(),
