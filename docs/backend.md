@@ -84,7 +84,7 @@ stderr and exit nonzero. Native command arguments are passed as arrays.
   latest volume, so slow shell IPC does not hold the audio-change lock.
 - **Bluetooth:** BlueZ radio and connection operations with state confirmation,
   plus PipeWire codec discovery and playback routing. See [Bluetooth](bluetooth.md).
-- **Widget performance mode:** Super+Shift+F12 toggles a session-only mode.
+- **Widget performance mode:** Super+Shift+F10 toggles a session-only mode.
   Quickshell starts on an explicit widget request and exits after the last widget
   closes. btop starts and stops through its own sidebar shortcut. Niri temporarily
   turns off animations and shadows. The mode leaves recording and replay running.
