@@ -58,7 +58,9 @@ test -r "$path"
 echo "quickshell $6" >> "$DF_FIXTURE/log"
 test "$(cat "$DF_FIXTURE/shell-state")" = active || exit 1
 case "$6" in
-    widgetWorkPending) if [ -f "$DF_FIXTURE/widget-busy" ]; then echo true; else echo false; fi;;
+    widgetWorkPending)
+        if [ -f "$DF_FIXTURE/widget-warming" ]; then rm "$DF_FIXTURE/widget-warming"; exit 255; fi
+        if [ -f "$DF_FIXTURE/widget-busy" ]; then echo true; else echo false; fi;;
     status) echo '{}';;
 esac
 "#,
@@ -89,6 +91,7 @@ printf '%s\n' "$@" >> "$DF_FIXTURE/notices"
     );
     fs::remove_file(dir.join("widget-busy")).unwrap();
     fs::write(dir.join("log"), "").unwrap();
+    fs::write(dir.join("widget-warming"), "").unwrap();
     let enabled = run(&["widget-performance", "shortcut"]);
     assert!(
         enabled.status.success(),

@@ -3,7 +3,7 @@ use crate::{Result, invalid, process, state};
 use std::{
     env, fs, io,
     path::{Path, PathBuf},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 const MARKER: &str = "desktop-foundation-widgets-suspended";
@@ -58,34 +58,49 @@ fn shell_state() -> Result<String> {
 }
 
 fn check_widget_work(root: &Path) -> Result<()> {
-    match shell_state()?.trim() {
-        "inactive" | "failed" => return Ok(()),
-        "active" => {}
-        _ => return Err(invalid("Widgets are changing state. Try again shortly.")),
-    }
-    let output = process::checked(
-        &[
-            "quickshell".into(),
-            "ipc".into(),
-            "--path".into(),
-            root.join("shell").to_string_lossy().into_owned(),
-            "call".into(),
-            "foundation".into(),
-            "widgetWorkPending".into(),
-        ],
-        None,
-        Duration::from_secs(2),
-        true,
-    )?;
-    let reply = String::from_utf8(output.stdout).map_err(|error| invalid(error.to_string()))?;
-    match reply.trim() {
-        "false" => Ok(()),
-        "true" => Err(invalid(
-            "A widget action is still running. Let it finish and try again.",
-        )),
-        _ => Err(invalid(
-            "The widget shell did not report whether it is busy",
-        )),
+    let command = [
+        "quickshell".into(),
+        "ipc".into(),
+        "--path".into(),
+        root.join("shell").to_string_lossy().into_owned(),
+        "call".into(),
+        "foundation".into(),
+        "widgetWorkPending".into(),
+    ];
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        match shell_state()?.trim() {
+            "inactive" | "failed" => return Ok(()),
+            "active" => {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if !remaining.is_zero()
+                    && let Ok(output) = process::checked(
+                        &command,
+                        None,
+                        remaining.min(Duration::from_millis(300)),
+                        true,
+                    )
+                {
+                    match std::str::from_utf8(&output.stdout).map(str::trim) {
+                        Ok("false") => return Ok(()),
+                        Ok("true") => {
+                            return Err(invalid(
+                                "A widget action is still running. Let it finish and try again.",
+                            ));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(invalid(
+                "Could not check whether the widget shell is busy. Try again shortly.",
+            ));
+        }
+        std::thread::sleep(remaining.min(Duration::from_millis(40)));
     }
 }
 
