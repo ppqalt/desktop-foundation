@@ -88,6 +88,7 @@ pub fn collect_boot(rows: &str) -> Result<Value> {
     let mut totals = BTreeMap::new();
     let mut durations = BTreeMap::new();
     let mut boot_id = None;
+    let mut kernel_release = None;
     let mut udev_stop = (None, None);
     for line in rows.lines().filter(|s| !s.trim().is_empty()) {
         let row: Value = serde_json::from_str(line)
@@ -149,7 +150,35 @@ pub fn collect_boot(rows: &str) -> Result<Value> {
                 totals.insert("total".into(), value);
             }
         }
+        if row["_PID"] == "1" {
+            if row["UNIT"] == "graphical.target"
+                && row["JOB_TYPE"] == "start"
+                && row["JOB_RESULT"] == "done"
+            {
+                events.entry("graphical_target_reached").or_insert(stamp);
+            }
+            if row["UNIT"] == "cachyos-rate-mirrors.service" {
+                if message.starts_with("Starting ") {
+                    events.entry("mirror_ranking_started").or_insert(stamp);
+                } else if row["JOB_RESULT"] == "done"
+                    && message.starts_with("Finished ")
+                    && events.contains_key("mirror_ranking_started")
+                {
+                    events.entry("mirror_ranking_finished").or_insert(stamp);
+                } else if row["JOB_RESULT"].as_str().is_some()
+                    && !events.contains_key("mirror_ranking_finished")
+                {
+                    events.remove("mirror_ranking_started");
+                }
+            }
+        }
         if row["_TRANSPORT"] == "kernel" {
+            if kernel_release.is_none() {
+                kernel_release = message
+                    .strip_prefix("Linux version ")
+                    .and_then(|value| value.split_ascii_whitespace().next())
+                    .map(str::to_owned);
+            }
             // Never substitute a journal receipt stamp for an explicitly invalid source stamp.
             let source = if row.get("_SOURCE_MONOTONIC_TIMESTAMP").is_some() {
                 timestamp(&row, "_SOURCE_MONOTONIC_TIMESTAMP")
@@ -201,6 +230,24 @@ pub fn collect_boot(rows: &str) -> Result<Value> {
         ),
         ("binfmt", &events, "binfmt_start", "binfmt_end"),
         (
+            "switch_root_to_greetd",
+            &events,
+            "switch_root",
+            "greetd_started",
+        ),
+        (
+            "switch_root_to_graphical_target",
+            &events,
+            "switch_root",
+            "graphical_target_reached",
+        ),
+        (
+            "mirror_ranking",
+            &events,
+            "mirror_ranking_started",
+            "mirror_ranking_finished",
+        ),
+        (
             "initrd_udev_stop_wait",
             &events,
             "initrd_udev_stop_requested",
@@ -224,7 +271,7 @@ pub fn collect_boot(rows: &str) -> Result<Value> {
         }
     }
     Ok(
-        json!({"boot_id":boot_id,"stages_seconds":totals,"journal_events_seconds":events,"kernel_source_events_seconds":kernel,"intervals_seconds":durations}),
+        json!({"boot_id":boot_id,"kernel_release":kernel_release,"stages_seconds":totals,"journal_events_seconds":events,"kernel_source_events_seconds":kernel,"intervals_seconds":durations}),
     )
 }
 
@@ -295,7 +342,7 @@ pub fn collect(options: &Options, r: &impl Runtime) -> Result<Value> {
                 "json",
                 "--no-pager",
                 "--grep",
-                "Reached target Initrd|Cleanup udev Database|Switching root|Stopp(ing|ed) Rule-based Manager for Device Events and Files|Started Greeter daemon|Started Simple Desktop Display Manager|nvidia: loading|NVRM: loading NVIDIA UNIX|Initialized nvidia-drm|fb0: nvidia-drmdrmfb|nvme nvme0: pci function|Additional Binary Formats|Startup finished in|Trying to unpack rootfs image|Freeing initrd memory:|Run /init as init process|initializing kernel modesetting|STB initialized|fb0: amdgpudrmfb frame buffer device",
+                "^Linux version |Reached target (Initrd|Graphical Interface)|Cleanup udev Database|Switching root|Stopp(ing|ed) Rule-based Manager for Device Events and Files|Started Greeter daemon|Started Simple Desktop Display Manager|Refresh arch / cachyos mirror lists|nvidia: loading|NVRM: loading NVIDIA UNIX|Initialized nvidia-drm|fb0: nvidia-drmdrmfb|nvme nvme0: pci function|Additional Binary Formats|Startup finished in|Trying to unpack rootfs image|Freeing initrd memory:|Run /init as init process|initializing kernel modesetting|STB initialized|fb0: amdgpudrmfb frame buffer device",
             ],
         );
         if !reply.ok() {
@@ -351,6 +398,7 @@ pub fn collect(options: &Options, r: &impl Runtime) -> Result<Value> {
         &[
             "graphical.target",
             "greetd.service",
+            "cachyos-rate-mirrors.service",
             "NetworkManager-wait-online.service",
             "docker.service",
             "docker.socket",

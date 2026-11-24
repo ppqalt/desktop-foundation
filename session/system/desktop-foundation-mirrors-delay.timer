@@ -1,0 +1,9 @@
+[Unit]
+Description=Defer CachyOS mirror scheduling until after startup
+
+[Timer]
+OnBootSec=5min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

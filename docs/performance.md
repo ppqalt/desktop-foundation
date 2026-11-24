@@ -50,6 +50,8 @@ of the same Niri process launch. Keep cold-boot logins and same-boot relogins in
 separate groups. Close foundation popups before the explicit popup benchmark.
 
 Boot reports separate firmware, loader, kernel, initrd and userspace stages.
+They record the booted kernel release when the kernel journal is available.
+Compare several boots of each release before changing the default entry.
 Menu interaction affects loader time. Keep kernel source and journal receipt
 timestamps separate when calculating intervals. `current_unit_resources` records
 the activation time, enablement state, cgroup memory and cumulative CPU of key
@@ -68,6 +70,32 @@ critical-chain graphical.target`, inspect the [workload startup policy](local-ai
 Keep the NetworkManager wait service available for consumers such as remote
 mounts. Recheck the critical chain on a subsequent cold boot after moving Docker
 off the automatic startup path.
+
+### Defer CachyOS mirror catch-up until after boot
+
+The vendor mirror timer can immediately catch up on a missed run after power-on.
+That work can inflate the boot completion time even when the greeter has
+already started. `boot-report` separates the greeter, graphical target and
+mirror job. Compare the same physical milestones across cold boots.
+
+For a machine that already enables `cachyos-rate-mirrors.timer`, the optional
+DF units below start that timer five minutes after boot. This retains the vendor
+schedule and missed-run handling. Manually starting `cachyos-rate-mirrors.service`
+still ranks immediately. From the DF checkout, install the two reviewed units
+as root-owned files, then change which timer starts at boot:
+
+```sh
+sudo install -m 0644 session/system/desktop-foundation-mirrors-delay.timer \
+  session/system/desktop-foundation-mirrors-delay.service /etc/systemd/system/
+sudo systemctl enable desktop-foundation-mirrors-delay.timer
+sudo systemctl disable cachyos-rate-mirrors.timer
+```
+
+The change takes effect on the next boot. When comparing, check that the
+mirror timer starts after five minutes and that the interactive boot milestones
+are measured separately from ranking. Restore the original startup links with
+`sudo systemctl enable cachyos-rate-mirrors.timer` followed by
+`sudo systemctl disable desktop-foundation-mirrors-delay.timer`.
 
 ## Profiling
 

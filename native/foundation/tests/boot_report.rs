@@ -30,6 +30,89 @@ fn journal(rows: Vec<Value>) -> String {
 }
 
 #[test]
+fn boot_report_separates_login_from_failed_and_successful_mirror_work() {
+    let rows = [
+        (
+            "Switching root.",
+            8_000_000,
+            "initrd-switch-root.service",
+            "",
+        ),
+        (
+            "Started Greeter daemon.",
+            10_000_000,
+            "greetd.service",
+            "done",
+        ),
+        (
+            "Starting Refresh arch / cachyos mirror lists...",
+            15_000_000,
+            "cachyos-rate-mirrors.service",
+            "",
+        ),
+        (
+            "Reached target Graphical Interface.",
+            16_000_000,
+            "graphical.target",
+            "done",
+        ),
+        (
+            "Failed to start Refresh arch / cachyos mirror lists.",
+            17_000_000,
+            "cachyos-rate-mirrors.service",
+            "failed",
+        ),
+        (
+            "Starting Refresh arch / cachyos mirror lists...",
+            22_000_000,
+            "cachyos-rate-mirrors.service",
+            "",
+        ),
+        (
+            "Finished Refresh arch / cachyos mirror lists.",
+            62_000_000,
+            "cachyos-rate-mirrors.service",
+            "done",
+        ),
+    ]
+    .into_iter()
+    .map(|(message, time, unit, result)| {
+        let mut row = record(message, time, None);
+        row["_PID"] = json!("1");
+        row["UNIT"] = json!(unit);
+        row["JOB_TYPE"] = json!("start");
+        if !result.is_empty() {
+            row["JOB_RESULT"] = json!(result);
+        }
+        row
+    })
+    .collect();
+    let report = boot_report::collect_boot(&journal(rows)).unwrap();
+    assert_eq!(report["intervals_seconds"]["switch_root_to_greetd"], 2.0);
+    assert_eq!(
+        report["intervals_seconds"]["switch_root_to_graphical_target"],
+        8.0
+    );
+    assert_eq!(report["intervals_seconds"]["mirror_ranking"], 40.0);
+}
+
+#[test]
+fn kernel_release_is_taken_only_from_the_kernel_journal() {
+    let mut unrelated = record("Linux version unrelated message", 100, None);
+    unrelated["_TRANSPORT"] = json!("journal");
+    let lines = journal(vec![
+        unrelated,
+        record(
+            "Linux version 6.18.65-1-lts (build host details)",
+            120,
+            Some(0),
+        ),
+    ]);
+    let report = boot_report::collect_boot(&lines).unwrap();
+    assert_eq!(report["kernel_release"], "6.18.65-1-lts");
+}
+
+#[test]
 fn initrd_udev_wait_counts_only_pid_one_during_the_early_boot_handoff() {
     let rows = |early_stop_completed| {
         [

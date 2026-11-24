@@ -1,0 +1,7 @@
+[Unit]
+Description=Start the installed CachyOS mirror timer
+ConditionPathExists=/usr/lib/systemd/system/cachyos-rate-mirrors.timer
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl --no-block start cachyos-rate-mirrors.timer
