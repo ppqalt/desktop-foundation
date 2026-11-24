@@ -97,7 +97,7 @@ PopupWindow {
         width: Material.popupWidth(Theme.dimensions.launcherWidth, root.width)
         height: Material.popupHeight(144 + Math.max(2, Math.min(6, root.results.length)) * 76, root.height)
         Behavior on height {
-            enabled: root.entered && panel.opacity === 1 && !root.closing
+            enabled: panel.geometryMotionEnabled
             SurfaceAnimation {
                 duration: Theme.timing.normal
                 easing.type: Theme.easing
