@@ -374,8 +374,12 @@ fn cachyos_host_defaults_are_applied_without_restarting_docker_or_replacing_fire
     assert!(f.paths.state.join("cachyos-host-vram").is_file());
 
     r.commands.clear();
+    r.enabled_units
+        .push("desktop-foundation-mirrors-delay.timer");
     r.active_units.push("systemd-networkd.service");
     install::execute(&f.root, &f.paths, &options, &mut r).unwrap();
+    assert!(!r.named("cachyos-rate-mirrors.timer"));
+    assert!(!r.named("desktop-foundation-mirrors-delay.timer"));
     assert!(!r.named("cachyos-rate-mirrors.service"));
     assert!(!r.named("dns"));
     assert!(!r.named("systemd-resolved.service"));

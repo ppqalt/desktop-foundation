@@ -8,6 +8,7 @@ use std::path::Path;
 
 pub(crate) const GROUP: &str = "cachyos-host";
 pub(crate) const VRAM_MARKER: &str = "cachyos-host-vram";
+const DELAYED_MIRRORS_TIMER: &str = "desktop-foundation-mirrors-delay.timer";
 const SYSTEM_WORKLOADS: &[&str] = &[
     "docker.service",
     "docker.socket",
@@ -118,19 +119,22 @@ pub(crate) fn apply(
     runtime: &mut impl Runtime,
     managed_network: bool,
 ) -> Result<()> {
-    run(
-        runtime,
-        &[
-            "sudo",
-            "systemctl",
-            "enable",
-            "--now",
-            "ananicy-cpp.service",
-            "systemd-oomd.service",
-            "bpftune.service",
-            "cachyos-rate-mirrors.timer",
-        ],
-    )?;
+    let mut services = vec![
+        "sudo",
+        "systemctl",
+        "enable",
+        "--now",
+        "ananicy-cpp.service",
+        "systemd-oomd.service",
+        "bpftune.service",
+    ];
+    if runtime
+        .boot_enabled_units(false, &[DELAYED_MIRRORS_TIMER])?
+        .is_empty()
+    {
+        services.push("cachyos-rate-mirrors.timer");
+    }
+    run(runtime, &services)?;
     run(
         runtime,
         &[

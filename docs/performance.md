@@ -91,7 +91,8 @@ sudo systemctl enable desktop-foundation-mirrors-delay.timer
 sudo systemctl disable cachyos-rate-mirrors.timer
 ```
 
-The change takes effect on the next boot. When comparing, check that the
+The change takes effect on the next boot. Reinstalling DF preserves the enabled
+delayed timer. When comparing, check that the
 mirror timer starts after five minutes and that the interactive boot milestones
 are measured separately from ranking. Restore the original startup links with
 `sudo systemctl enable cachyos-rate-mirrors.timer` followed by
