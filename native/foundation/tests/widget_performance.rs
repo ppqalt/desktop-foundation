@@ -120,16 +120,21 @@ printf '%s\n' "$@" >> "$DF_FIXTURE/notices"
     let notices = fs::read_to_string(dir.join("notices")).unwrap();
     let summaries: Vec<_> = notices
         .lines()
-        .filter(|line| line.starts_with("Ultimate Performance"))
+        .filter(|line| {
+            line.to_ascii_lowercase()
+                .starts_with("ultimate performance")
+        })
         .collect();
     assert_eq!(
         summaries,
         [
             "Ultimate Performance could not switch",
-            "Ultimate Performance on",
-            "Ultimate Performance off"
+            "Ultimate performance on",
+            "Ultimate performance off"
         ]
     );
+    assert!(notices.contains("Ultimate performance on\n\n"));
+    assert!(notices.ends_with("Ultimate performance off\n\n"));
     assert!(!overlay.exists());
     assert_eq!(
         fs::read_to_string(&config).unwrap(),

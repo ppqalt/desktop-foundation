@@ -184,14 +184,8 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         let result = transition(root, &["toggle".into()]);
         let (summary, detail) = match &result {
             Err(error) => ("Ultimate Performance could not switch", error.to_string()),
-            Ok(()) if suspended() => (
-                "Ultimate Performance on",
-                "Widgets load on demand. Animations and shadows are off.".into(),
-            ),
-            Ok(()) => (
-                "Ultimate Performance off",
-                "Normal desktop restored.".into(),
-            ),
+            Ok(()) if suspended() => ("Ultimate performance on", String::new()),
+            Ok(()) => ("Ultimate performance off", String::new()),
         };
         if let Err(error) = process::checked(
             &[
