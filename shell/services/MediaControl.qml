@@ -6,7 +6,8 @@ import Quickshell.Services.Mpris
 // Native MPRIS events in the existing shell; no polling or extra media daemon.
 QtObject {
     id: root
-    readonly property var players: Mpris.players.values
+    property var players: Mpris.players.values
+    property string homePlayer: "spotify"
     property var ranks: ({})
     property var states: ({})
     property int sequence: 0
@@ -23,7 +24,7 @@ QtObject {
         const request = requestFor(name);
         if (player.playbackState === MprisPlaybackState.Playing && states[name] !== MprisPlaybackState.Playing) {
             ranks[name] = ++sequence;
-            // Home resumes the secondary player without swapping the two keys.
+            // Home must not reassign End's primary player.
             if (!request?.other)
                 primaryName = name;
         }
@@ -59,15 +60,30 @@ QtObject {
         return selected;
     }
     function primaryPlayer() {
-        let primary = players.find(player => player.dbusName === primaryName && player.canControl && player.canTogglePlaying && player.playbackState !== MprisPlaybackState.Stopped);
+        // Reserve Home's preferred session when another playback is available.
+        const home = preferredHomePlayer();
+        const alternative = home ? latest(home.dbusName) : null;
+        let primary = players.find(player => player.dbusName === primaryName && player.canControl && player.canTogglePlaying && player.playbackState !== MprisPlaybackState.Stopped && (!alternative || player.dbusName !== home.dbusName));
         if (!primary)
-            primary = latest("");
+            primary = alternative ?? latest("");
         if (primary)
             primaryName = primary.dbusName;
         return primary;
     }
+    function preferredPlayer(preference) {
+        const name = preference.toLowerCase();
+        if (!name)
+            return null;
+        return players.find(player => {
+            const bus = player.dbusName.replace(/^org\.mpris\.MediaPlayer2\./, "").toLowerCase();
+            return player.canControl && player.canTogglePlaying && (bus === name || bus.startsWith(name + ".") || player.identity.toLowerCase() === name);
+        }) ?? null;
+    }
+    function preferredHomePlayer() {
+        return preferredPlayer(homePlayer);
+    }
     function skip(forward): string {
-        const player = primaryPlayer();
+        const player = preferredPlayer("spotify") ?? primaryPlayer();
         if (!player)
             return "No controllable media player";
         if (forward ? !player.canGoNext : !player.canGoPrevious)
@@ -79,12 +95,11 @@ QtObject {
         return player.identity;
     }
     function toggle(other = false): string {
-        const primary = primaryPlayer();
-        if (!primary)
-            return "No controllable media player";
-        const selected = other ? latest(primaryName) : primary;
+        const preferred = other ? preferredHomePlayer() : null;
+        const primary = preferred ? null : primaryPlayer();
+        const selected = preferred ?? (other ? (primary ? latest(primaryName) : null) : primary);
         if (!selected)
-            return "No other controllable media player";
+            return other ? "No other controllable media player" : "No controllable media player";
         const previous = requestFor(selected.dbusName);
         const playing = !(previous ? previous.playing : selected.isPlaying);
         pending[selected.dbusName] = {

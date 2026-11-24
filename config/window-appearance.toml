@@ -1,5 +1,9 @@
 # Shared compositor appearance, in logical pixels.
 rounding = 14
+[overview]
+corner_radius = 24
+feather_enabled = true
+feather_width = 4
 [spacing]
 betweenWindows = 12
 desktopEdge = 18
@@ -14,18 +18,19 @@ brightness = 1.0
 saturationBoost = 0.06
 popupEnabled = false
 [shadow]
-enabled = false
-color = "#080b10"
-activeOpacity = 0.42
-inactiveOpacity = 0.12
-range = 18
+enabled = true
+color = "#000000"
+activeOpacity = 1.0
+inactiveOpacity = 1.0
+range = 32
+spread = 12
 falloffPower = 3
 [shadow.offset]
 x = 0
 y = 5
 [focus]
 inactiveDim = 0.0
-borderWidth = 1
+borderWidth = 0
 activeBorder = "#5e7791"
 inactiveBorder = "#364150"
 [opacity]

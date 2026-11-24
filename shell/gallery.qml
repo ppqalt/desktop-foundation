@@ -108,12 +108,25 @@ ShellRoot {
                         },
                         {
                             name: "Power"
-                        }
+                        },
+                        {name: "Session lock"}
                     ]
                     onActivated: index => {
-                        const items = [null, actionsGroup, inputGroup, desktopGroup, motionGroup, powerGroup];
+                        const items = [null, actionsGroup, inputGroup, desktopGroup, motionGroup, powerGroup, lockGroup];
                         if (items[index])
                             galleryScroll.contentY = Math.min(galleryScroll.contentHeight - galleryScroll.height, Math.max(0, items[index].y * window.previewZoom));
+                    }
+                }
+                ControlGroup {
+                    id: lockGroup
+                    Layout.fillWidth: true
+                    Text { text: "Session lock"; color: Material.colors.on_surface; font.family: Theme.typography.family; font.pixelSize: Material.type.titleMedium }
+                    LockContent {
+                        Layout.fillWidth: true
+                        implicitHeight: 240
+                        accountName: "Example account"
+                        onSubmitted: { takeResponse(); errorText = "Incorrect password"; focusPassword(); }
+                        onCancelled: errorText = ""
                     }
                 }
                 ControlGroup {
@@ -463,6 +476,29 @@ ShellRoot {
                         font.family: Theme.typography.family
                         font.pixelSize: Material.type.titleMedium
                     }
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Screen corners"
+                        color: Material.colors.on_surface_variant
+                        font.family: Theme.typography.family
+                        font.pixelSize: Material.type.labelLarge
+                    }
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: Material.control.target * 2
+                        color: Material.colors.primary_container
+                        Repeater {
+                            model: 4
+                            ScreenCornerMask {
+                                required property int index
+                                corner: index
+                                anchors.top: index < 2 ? parent.top : undefined
+                                anchors.bottom: index >= 2 ? parent.bottom : undefined
+                                anchors.left: index === 0 || index === 3 ? parent.left : undefined
+                                anchors.right: index === 1 || index === 2 ? parent.right : undefined
+                            }
+                        }
+                    }
                     ApplicationRow {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
@@ -599,7 +635,7 @@ ShellRoot {
                     WallpaperGrid {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
-                        backend: Quickshell.env("DF_FOUNDATION_ROOT") + "/scripts/component-gallery-fixture"
+                        backend: Quickshell.env("DF_FOUNDATION_ROOT") + "/tools/fixtures/gallery-backend"
                         onFailed: message => console.warn("Gallery wallpaper example: " + message)
                     }
                     ControlAction {

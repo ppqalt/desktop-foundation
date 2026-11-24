@@ -56,8 +56,18 @@ verify measurements through Google's official implementation rather than guessin
 ### Explicit desktop adaptations
 
 - Logical QML pixels are the desktop counterpart of dp; let Qt/Niri handle scaling.
-- No drop shadows or simulated elevation shadows. Tonal surfaces, spacing and
-  outlines express hierarchy. Niri window and layer shadows remain off.
+- No QML drop shadows or simulated elevation shadows. Tonal surfaces, spacing and
+  outlines express hierarchy. The owner's Niri window-shadow experiment is
+  documented in `niri-shadows.md`; layer and overview workspace shadows stay off.
+  Managed Niri rounds workspace previews and feathers them into the overview
+  backdrop only for confirmed fullscreen content. This compositor effect does
+  not change individual component styling.
+- Physical screen corners use four small, black, input-transparent cutouts
+  per output. By default they use Overlay so fullscreen apps retain rounding;
+  `screen_corners.cover_fullscreen=false` selects Top for native fullscreen
+  scanout. This is an explicit display-edge adaptation, not a UI
+  surface color or shadow. The secure lock covers either layer natively.
+  The gallery uses the same `ScreenCornerMask`; see `screen-corners.md`.
 - Outer QML cards/readouts and Control Center groups use a quiet 1px
   `primary` border at 65% opacity, with a faint tonal halo. It follows the
   wallpaper palette; selection and keyboard focus remain separate, stronger states.

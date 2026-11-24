@@ -1,5 +1,52 @@
 # Overview-only Ctrl+wheel
 
+## Rounded workspace previews and fullscreen feather
+
+`overview-feather.patch` is applied after the input and shadow-stacking patches
+in managed package 26.04-8. Every workspace preview has rounded corners (default
+24 overview logical pixels). Only confirmed fullscreen content also receives a
+16px feather from that rounded boundary into the cached overview backdrop when
+enabled. DF's generated config uses a subtle 4px feather; disable or adjust it through
+`[overview]` in `window-appearance.toml` (see
+[configuration](../../docs/configuration.md)). The compiled fallback is unchanged.
+
+The patch also keeps floating overview drops within the workspace working area,
+preventing windows from becoming vertically clipped after dropping near a preview
+edge. It uses native floating placement policy and leaves ordinary desktop dragging
+unrestricted. The regression reproduces the original failure and covers three
+overview zoom levels; details are in [Niri rendering](../../docs/niri-shadows.md).
+Maximized windows retain the ordinary crisp rounded edge; each workspace selects
+its own style from its committed content, without depending on view movement.
+Individual window rendering and the normal desktop remain unchanged.
+
+`overview { workspace-feather 0; }` disables fullscreen feathering while retaining
+rounding. `workspace-corner-radius 0` disables rounding. Both accept values up to
+128; zero for both disables the mask. These optional settings require patched
+Niri. Foundation's shared config omits them, keeping stock recovery valid.
+
+For fullscreen content, the outer rounding grows by the feather width so the
+opaque core keeps rounded corners instead of becoming square as the fade widens.
+
+The blend follows overview progress (including reversal and reduced motion),
+uses each output/capture target's own backdrop and damages the previous fade
+extent on close. It adds no blur pass or full-workspace offscreen buffer. Shader
+failure falls back to existing rendering. The package check stage runs actual
+software EGL pixel tests; see [workspace rendering](../../docs/niri-shadows.md)
+for the test and activation limits. A fresh normal login activates a newly
+installed compositor; configuration reload cannot replace its code.
+
+## Overview shadow containment
+
+The workspace patch also bounds static tiled/floating window shadows to the
+workspace wallpaper rectangle. Normal window content remains horizontally
+unbounded, as in Niri's overview. Shader output is not globally cropped, and
+ordinary desktop shadows keep their current settings. The real EGL regression
+checks outside pixels, retained interior shadows and retained outside window
+content across display scales and zoom values. Atomic window-animation snapshots
+keep their existing behavior. See [shadow boundaries](../../docs/niri-shadows.md).
+
+## Ctrl+wheel input
+
 `overview-ctrl-scroll.patch` adds an opt-in setting to Niri's native overview
 wheel handler. It was prepared against upstream commit `8ed0da4`, the source
 revision reported by Niri 26.04. The corrected zoom behavior requires the

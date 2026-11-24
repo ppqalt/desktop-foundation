@@ -9,6 +9,7 @@ pub mod browser_policy;
 pub mod cache;
 pub mod clipboard;
 pub mod clipboard_transport;
+pub mod config_layers;
 pub mod control_center;
 pub mod deploy;
 pub mod deploy_units;
@@ -109,3 +110,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub fn invalid(message: impl Into<String>) -> Error {
     Error::Invalid(message.into())
 }
+
+pub mod locking;
+
+pub mod authentication;

@@ -983,6 +983,9 @@ pub fn execute(
     if host_defaults {
         crate::install_host::apply(root, &paths.state, r, !externally_managed_network)?;
     }
+    if o.packages {
+        sudo_script(r, root, "plymouth-setup")?;
+    }
     if o.clean_boot {
         sudo_script(r, root, "boot-setup")?;
     } else if !o.eac_boot && !r.eac_kernel() && !r.apparmor_enabled() {
@@ -990,6 +993,15 @@ pub fn execute(
     }
     if o.greeter {
         sudo_script(r, root, "system-setup")?;
+    }
+    if o.packages {
+        let mut args = vec!["sudo".into()];
+        let mut flags = vec!["install"];
+        if !o.greeter {
+            flags.push("--locker-only");
+        }
+        args.extend(script(root, "authentication-setup", &flags));
+        r.command(&args)?;
     }
     if o.clean_boot && o.greeter {
         sudo_script(r, root, "greeter-console-setup")?;

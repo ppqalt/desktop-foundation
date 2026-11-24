@@ -141,7 +141,8 @@ as its documentation when changing behavior.
 | `theme/adapters.json` | Adapter refresh-mode descriptions; verify native implementation when changing |
 | `profiles/` | Default hardware intent and example output overrides |
 | `packages/` | Installer package manifests; not updater package actions |
-| `scripts/` | Public command wrappers plus remaining legacy provisioning helpers |
+| `scripts/` | Shared runtime/developer dispatchers, compatibility links and provisioning helpers; see `scripts/README.md` |
+| `tools/` | Development-only benchmarks, explicit live checks and inert gallery fixtures |
 | `session/` | Greetd/PAM/keyring and other session integration assets |
 | `terminal/` | Kitty, Fish, Fastfetch and monitor shader configuration |
 | `audio/` | WirePlumber Bluetooth configuration |
@@ -179,7 +180,7 @@ here and link specialized references rather than duplicating their contents.
 `native/foundation/Cargo.toml` defines the `desktop-foundationctl` package using
 Rust 2024. `src/main.rs` parses commands and dispatches to modules exported by
 `src/lib.rs`. Supporting binaries are `foundation-oo7-ready` and
-`foundation-browser-policy`; `foundation-measure` is gated by the `bench` feature.
+`foundation-browser-policy`, plus the root-owned one-shot `foundation-auth`; `foundation-measure` is gated by the `bench` feature.
 Dependencies include serde/JSON/TOML, system SQLite through rusqlite, image,
 SHA-256 and Wayland client/protocol crates. Do not add a framework merely to
 wrap an existing native command.
@@ -190,6 +191,13 @@ builds the main executable and scoped helpers with Cargo's lockfile; it currentl
 pins toolchain `1.98.1`, while `rust-toolchain.toml` selects stable developer tools.
 Check both before changing toolchain policy. Build Nothing separately with
 `scripts/build-nothing`. Keep callers and release binaries from the same source.
+
+Simple command names in `scripts/` are relative symlinks to the shared
+`foundation` dispatcher. Preserve their mappings and installed symlink chains;
+do not copy a link target's contents into a differently named executable unless
+the fixture intentionally tests basename routing. Prefer existing native
+subcommands over adding another wrapper. `scripts/dev --help` is the workflow
+entry point; tooling with no runtime caller belongs under `tools/`.
 
 `native/nothing/src/main.rs`, `protocol.rs`, `settings.rs` and `input.rs` own the
 earbud protocol. Its line-oriented JSON commands/events and bounded transport
@@ -211,6 +219,7 @@ PipeWire SBC/SBC-XQ/AAC/LDAC playback change.
 | `update.rs`, `preflight.rs`, `source_identity.rs` | Isolated update/build validation and source identity |
 | `monitor.rs`, `monitor_config.rs`, `monitor_shader.rs` | Kitty/btop panel lifecycle, persistent settings, appearance/motion |
 | `shell.rs`, `session.rs`, `screenshot.rs` | Shell IPC, native session routes, capture |
+| `authentication.rs`, `locking.rs` | Password-free encrypted-root login policy, secure lock supervision and suspend authorization; see `docs/authentication.md` |
 | `browser_policy.rs`, `keyring.rs`, `system_setup.rs` | Narrow privileged integration contracts and reversible greetd/PAM installation |
 | `local_ai.rs`, `app_mods.rs`, `geode.rs`, `spotify_theme.rs` | On-demand AI and scoped application adapters/modifications |
 | `state.rs`, `process.rs`, `ui_preferences.rs`, `diagnostics.rs`, `doctor.rs`, `startup_report.rs`, `boot_report.rs`, `packages.rs` | Filesystem/lock primitives, finite subprocesses, accessibility preference read, diagnostics/cache |
@@ -666,3 +675,15 @@ Before completion, check: ownership preserved; shared architecture respected;
 interaction and failure paths covered; relevant tests actually passed; generated
 outputs and reload verified when applied; unrelated edits still present; only
 focused files staged; no publication without authorization.
+
+## Secure session-lock exception
+
+The session lock is a security boundary, not a dismissible popup. Super+L uses
+`scripts/lock-screen` and a separate on-demand Quickshell configuration with
+`WlSessionLock`; it intentionally bypasses SurfaceRouter, ordinary shell reloads,
+outside-click/Escape dismissal and popup lifecycle. Only PAM success releases
+coverage, and Niri's secure acknowledgement gates readiness/suspend. Never add an
+unlock IPC action or substitute a layer-shell overlay. PAM uses Quickshell's
+native PAM interface; Rust owns supervision and privileged policy without ever
+handling account or LUKS passwords. The gallery reuses `LockContent` presentation
+with inert actions. See `docs/authentication.md` for trust and acceptance limits.
