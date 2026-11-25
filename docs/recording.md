@@ -199,6 +199,8 @@ it is high-bitrate lossy audio, not lossless. GPU Screen Recorder negotiates the
 source formats. There is no extra lossless capture or muxing pipeline.
 
 Files go to XDG Videos/Recordings unless `directory` is an absolute override.
+Use a destination protected against changes by other accounts. Recording and
+replay export reject destinations where other users can replace directory entries.
 MKV is the default so an interrupted recording can remain recoverable. Names use
 readable local timestamps and unique suffixes; existing recordings are never
 overwritten. Desktop-only files start with `Desktop-`, normal recordings with
