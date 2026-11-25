@@ -61,6 +61,8 @@ ShellRoot {
         function test_current_before_first_frame_and_while_closed() {
             const cold = createTemporaryObject(panelComponent, null);
             verify(!cold.audioFresh && !cold.networkFresh);
+            compare(cold.refreshError, "");
+            compare(cold.networkSummary, "Checking…");
             verify(!findChild(cold.contentItem, "outputVolume").enabled);
             tryVerify(() => state.snapshot.audio?.outputs?.[0]?.volume === 50, 1000);
             verify(!cold.audioFresh, "disk history must not enable stale values");
@@ -148,6 +150,13 @@ ShellRoot {
             calls.reload();
             compare(calls.text(), idle, "no closed-view polling");
             verify(!idle.split("\n").includes("snapshot"));
+            state.live = false;
+            state.live = true;
+            const reopened = createTemporaryObject(panelComponent, null);
+            compare(reopened.refreshError, "");
+            tryVerify(() => reopened.audioFresh && reopened.networkFresh, 2000);
+            compare(reopened.refreshError, "");
+            closePanel(reopened, 4);
             state.live = false;
         }
         function cleanupTestCase() {

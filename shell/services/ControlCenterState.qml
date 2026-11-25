@@ -9,6 +9,7 @@ QtObject {
     id: root
     property bool live: false
     property bool initialized: false
+    property bool stoppingWatch: false
     property var current: ({})
     property int audioEpoch: 0
     property int networkEpoch: 0
@@ -33,11 +34,16 @@ QtObject {
         reconnect.stop();
         if (live)
             startWatch();
-        else
-            watcher.running = false;
+        else {
+            current = ({});
+            if (watcher.running) {
+                stoppingWatch = true;
+                watcher.running = false;
+            }
+        }
     }
     function startWatch(): void {
-        if (!live || watcher.running)
+        if (!live || watcher.running || stoppingWatch)
             return;
         watcher.stdinEnabled = true;
         watcher.running = true;
@@ -84,6 +90,8 @@ QtObject {
             startWatch();
     }
     function accept(line): void {
+        if (!live || stoppingWatch)
+            return;
         try {
             const value = JSON.parse(line);
             const next = {};
@@ -112,6 +120,11 @@ QtObject {
         onExited: {
             root.audioEpoch++;
             root.networkEpoch++;
+            if (root.stoppingWatch || !root.live) {
+                root.stoppingWatch = false;
+                root.startWatch();
+                return;
+            }
             root.current = {
                 audio: {
                     available: false,

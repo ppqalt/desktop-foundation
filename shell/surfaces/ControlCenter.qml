@@ -29,7 +29,7 @@ PanelWindow {
     property var returnFocus: null
     property int pageFocusReason: Qt.OtherFocusReason
     readonly property var connectedDevices: (network.devices ?? []).filter(d => d.state === "connected")
-    readonly property string networkSummary: !network.available ? "Unavailable" : !network.enabled ? "Off" : connectedDevices.length ? connectedDevices.map(d => d.kind === "ethernet" ? "Ethernet" : d.connection || d.name).join(" · ") : "Not connected"
+    readonly property string networkSummary: network.available === undefined ? "Checking…" : !network.available ? "Unavailable" : !network.enabled ? "Off" : connectedDevices.length ? connectedDevices.map(d => d.kind === "ethernet" ? "Ethernet" : d.connection || d.name).join(" · ") : "Not connected"
     property var stateData: ({})
     property var rememberedState: null
     property bool receivedSnapshot: false
@@ -56,11 +56,15 @@ PanelWindow {
         if (closing || superseded || !rememberedState?.live)
             return;
         const value = rememberedState.current;
-        const next = Object.assign({}, stateData);
+        const next = {};
         if (value.audio && (value.audio.available !== true || (!audioAction.running && !audioQueue.length)))
             next.audio = value.audio;
+        else if (value.audio && stateData.audio)
+            next.audio = stateData.audio;
         if (value.network && (value.network.available !== true || (!deviceRequest.running && !queue.length)))
             next.network = value.network;
+        else if (value.network && stateData.network)
+            next.network = stateData.network;
         stateData = next;
         syncApplications();
         audioFresh = next.audio?.available === true;
