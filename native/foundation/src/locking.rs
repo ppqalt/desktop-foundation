@@ -197,6 +197,17 @@ fn serve(root: &Path) -> Result<()> {
     }
 }
 fn ensure(root: &Path) -> Result<()> {
+    // Check recovery prerequisites before the compositor enters its locked state.
+    if !Path::new("/etc/pam.d/desktop-foundation-lock").is_file() {
+        return Err(invalid(
+            "Session lock requires the Desktop Foundation PAM configuration",
+        ));
+    }
+    if !crate::apps::executable("swaylock") {
+        return Err(invalid(
+            "Session lock requires swaylock for secure recovery",
+        ));
+    }
     systemctl(&["start", "desktop-foundation-lock.service"])?;
     let deadline = Instant::now() + Duration::from_secs(4);
     loop {
