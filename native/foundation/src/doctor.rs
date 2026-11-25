@@ -251,8 +251,8 @@ fn pam(report: &mut Report, r: &impl Runtime) {
         "greetd PAM configuration unreadable",
     ) {
         report.check(
-            crate::system_setup::pam_ready(&bytes),
-            "greetd ordered oo7 password/readiness hooks; see docs/keyring.md",
+            crate::system_setup::pam_uses_conventional_login(&bytes),
+            "greetd uses conventional PAM login without forwarding the password",
             false,
         );
     }
@@ -654,7 +654,7 @@ pub fn installation(root: &Path, paths: &deploy::Paths, o: &Options, r: &impl Ru
         pam(&mut out, r);
         out.check(
             r.protected_helper(Path::new("/usr/local/libexec/desktop-foundation-oo7-ready")),
-            "oo7 readiness executable is root-owned and protected",
+            "Legacy PAM handoff guard is root-owned and protected",
             false,
         );
     }

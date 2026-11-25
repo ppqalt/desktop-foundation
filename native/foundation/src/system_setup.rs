@@ -15,7 +15,6 @@ const DIRECTORY: &str = "/var/lib/desktop-foundation/system";
 const HELPER: &str = "/usr/local/libexec/desktop-foundation-oo7-ready";
 const PAM: &str = "/etc/pam.d/greetd";
 const CONFIG: &str = "/etc/greetd/config.toml";
-const READY_HOOK: &[u8] = b"session    [success=ok ignore=ignore default=1] pam_exec.so quiet type=open_session /usr/local/libexec/desktop-foundation-oo7-ready\n";
 const LIMIT: u64 = 16 * 1024 * 1024;
 const TARGETS: [(&str, &str); 3] = [
     (
@@ -238,13 +237,12 @@ impl Host for Native {
             Duration::from_secs(20),
             true,
         )?;
-        if !store.path("/usr/lib/security/pam_oo7.so").is_file()
-            || !store
-                .path("/usr/share/wayland-sessions/niri.desktop")
-                .is_file()
+        if !store
+            .path("/usr/share/wayland-sessions/niri.desktop")
+            .is_file()
         {
             return Err(invalid(
-                "oo7 PAM module or packaged Niri session entry missing; login files unchanged",
+                "Packaged Niri session entry missing; login files unchanged",
             ));
         }
         let output = process::checked(
@@ -296,19 +294,6 @@ impl Host for Native {
         Ok(())
     }
 }
-fn legacy_pam(bytes: &[u8]) -> Vec<u8> {
-    let mut output = Vec::new();
-    let mut remaining = bytes;
-    while let Some(index) = remaining
-        .windows(READY_HOOK.len())
-        .position(|w| w == READY_HOOK)
-    {
-        output.extend_from_slice(&remaining[..index]);
-        remaining = &remaining[index + READY_HOOK.len()..];
-    }
-    output.extend_from_slice(remaining);
-    output
-}
 fn accepted(entry: &Entry, bytes: &[u8]) -> bool {
     let hash = digest(bytes);
     [&entry.managed, &entry.pending, &entry.original]
@@ -316,7 +301,7 @@ fn accepted(entry: &Entry, bytes: &[u8]) -> bool {
         .flatten()
         .any(|v| v == &hash)
 }
-pub fn pam_ready(bytes: &[u8]) -> bool {
+pub fn pam_uses_conventional_login(bytes: &[u8]) -> bool {
     if bytes.contains(&0) {
         return false;
     }
@@ -333,30 +318,16 @@ pub fn pam_ready(bytes: &[u8]) -> bool {
                 .collect()
         })
         .collect();
-    let auth = lines
-        .iter()
-        .any(|line| line.first() == Some(&"auth") && line.contains(&"pam_oo7.so"));
-    let session: Vec<_> = lines
-        .iter()
-        .filter(|line| line.first() == Some(&"session"))
-        .collect();
-    let login = session
-        .iter()
-        .position(|line| line.contains(&"system-local-login"));
-    let ready = session.iter().position(|line| line.contains(&HELPER));
-    let unlock = session.iter().position(|line| line.contains(&"pam_oo7.so"));
-    match (login, ready, unlock) {
-        (Some(login), Some(ready), Some(unlock)) => {
-            auth && login < ready
-                && unlock == ready + 1
-                && session[ready].get(1..4)
-                    == Some(&["[success=ok", "ignore=ignore", "default=1]"][..])
-                && session[ready].contains(&"pam_exec.so")
-                && session[ready].contains(&"type=open_session")
-                && !session[ready].contains(&"expose_authtok")
-        }
-        _ => false,
-    }
+    lines.iter().flatten().all(|word| {
+        !matches!(
+            word.rsplit('/').next(),
+            Some("pam_oo7.so" | "desktop-foundation-oo7-ready")
+        )
+    }) && ["auth", "account", "session"].iter().all(|kind| {
+        lines
+            .iter()
+            .any(|line| line == &[*kind, "include", "system-local-login"])
+    })
 }
 fn sources(root: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
     TARGETS
@@ -371,9 +342,9 @@ fn sources(root: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
                     "Build scripts/build-backend: readiness helper must be a native ELF executable",
                 ));
             }
-            if name == PAM && !pam_ready(&bytes) {
+            if name == PAM && !pam_uses_conventional_login(&bytes) {
                 return Err(invalid(
-                    "PAM template is missing the ordered oo7 readiness/unlock hooks",
+                    "PAM template must use conventional login without the oo7 password handoff",
                 ));
             }
             if name == CONFIG {
@@ -409,15 +380,12 @@ fn perform(root: &Path, action: &str, store: &Store, host: &impl Host) -> Result
             if let Some(entry) = entries.get(name) {
                 match current {
                     None if entry.backup.is_none() => (),
-                    Some((ref bytes, _))
-                        if accepted(entry, bytes)
-                            || bytes == content
-                            || name == PAM && digest(bytes) == digest(&legacy_pam(content)) => {}
+                    Some((ref bytes, _)) if accepted(entry, bytes) || bytes == content => {}
                     _ => return Err(invalid(format!("Modified outside deployment: {name}"))),
                 }
             }
         }
-        // Install the helper before PAM can begin referring to it.
+        // Install the guard first so any still-active older PAM template skips the handoff.
         let mut ordered: Vec<_> = sources.into_iter().collect();
         ordered.sort_by_key(|(name, _)| name != HELPER);
         for (name, content) in ordered {
@@ -561,11 +529,11 @@ mod tests {
             }
             fs::write(root.join(TARGETS[0].1), b"\x7fELFfixture native helper").unwrap();
             fs::write(root.join(TARGETS[1].1), b"[terminal]\nvt = 1\n[default_session]\ncommand = \"tuigreet\"\nuser = \"greeter\"\n").unwrap();
-            let mut pam =
-                b"auth optional pam_oo7.so\nsession include system-local-login\n".to_vec();
-            pam.extend_from_slice(READY_HOOK);
-            pam.extend_from_slice(b"session optional pam_oo7.so\n");
-            fs::write(root.join(TARGETS[2].1), pam).unwrap();
+            fs::write(
+                root.join(TARGETS[2].1),
+                include_bytes!("../../../session/greetd/pam-greetd"),
+            )
+            .unwrap();
             store
                 .atomic(&store.path(CONFIG), b"original config", 0o640)
                 .unwrap();
@@ -777,14 +745,20 @@ mod tests {
         }
     }
     #[test]
-    fn previous_exact_oo7_template_can_be_adopted_without_losing_backups() {
+    fn managed_legacy_pam_is_replaced_without_losing_backups() {
         let f = Fixture::new();
         f.install();
         let original = f.entry(PAM).original;
         let template = fs::read(f.root.join(TARGETS[2].1)).unwrap();
-        f.store
-            .atomic(&f.store.path(PAM), &legacy_pam(&template), 0o644)
-            .unwrap();
+        let old = [
+            template.as_slice(),
+            b"auth optional pam_oo7.so\nsession optional pam_oo7.so\n",
+        ]
+        .concat();
+        let mut journal = f.store.load().unwrap();
+        journal.get_mut(PAM).unwrap().managed = Some(digest(&old));
+        f.store.save(&journal).unwrap();
+        f.store.atomic(&f.store.path(PAM), &old, 0o644).unwrap();
         f.install();
         assert_eq!(f.bytes(PAM), template);
         assert_eq!(f.entry(PAM).original, original);
@@ -892,7 +866,10 @@ mod tests {
     fn malformed_templates_or_empty_ownership_records_cannot_publish() {
         let sample = Fixture::new();
         let template = fs::read(sample.root.join(TARGETS[2].1)).unwrap();
-        for content in [b"invalid PAM".to_vec(), legacy_pam(&template)] {
+        for content in [
+            b"invalid PAM".to_vec(),
+            [template.as_slice(), b"session optional pam_oo7.so\n"].concat(),
+        ] {
             let f = Fixture::new();
             fs::write(f.root.join(TARGETS[2].1), content).unwrap();
             assert!(perform(&f.root, "install", &f.store, &Fake::default()).is_err());

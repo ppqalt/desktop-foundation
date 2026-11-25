@@ -124,8 +124,8 @@ Bluetooth and the selected kernel security policy (AppArmor for conventional ker
 with tuigreet and a plain background. An existing configured manager (including
 SDDM, GDM, LightDM or greetd) is preserved automatically. An explicit
 `--greeter` cannot replace another manager and is rejected before native package
-or deployment actions. `--no-greeter` always preserves the login setup. The keyring uses oo7 with PAM password unlocking through
-greetd. Choose Niri at login. `scripts/doctor` remains available for later
+or deployment actions. `--no-greeter` always preserves the login setup. The keyring
+uses oo7 and unlocks separately from greetd. Choose Niri at login. `scripts/doctor` remains available for later
 troubleshooting. See [keyring setup](keyring.md).
 
 Standard adds paru, stable Brave Origin from the CachyOS pacman repository, ChatGPT, Vesktop, Nautilus, Papers, Loupe, GNOME Text Editor, GPU Screen Recorder/FFmpeg and firmware. Browser MIME defaults migrate only from unset/Nightly entries; unrelated defaults are preserved:

@@ -1,20 +1,18 @@
-//! Password-free encrypted-root login gate and sleep authorization.
+//! Conventional greetd login and sleep authorization.
 //! All persistent privileged assets are installed with an owned recovery journal.
 use crate::{Result, invalid, process, state};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     fs,
-    os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
+    os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
     time::Duration,
 };
 const DIR: &str = "/var/lib/desktop-foundation/authentication";
 const HELPER: &str = "/usr/local/libexec/desktop-foundation-auth";
 const POLICY: &str = "/etc/desktop-foundation/authentication.toml";
-const RUNTIME: &str = "/run/desktop-foundation-auth";
 const TARGETS: &[(&str, &str)] = &[
     (HELPER, "native/foundation/target/release/foundation-auth"),
     (
@@ -124,244 +122,67 @@ fn user_record(name: &str) -> Result<(u32, u32)> {
 }
 /// Accept only a direct single encrypted root mapping. Layered/multi-device,
 /// keyfile and token boot paths retain conventional authentication.
-fn root_luks(tree: &Value) -> Result<(String, String)> {
-    let rows = tree["blockdevices"]
-        .as_array()
-        .ok_or_else(|| invalid("Missing root device"))?;
-    if rows.len() != 1 || rows[0]["type"] != "crypt" {
-        return Err(invalid("Root is not a direct encrypted mapping"));
-    }
-    let parents = rows[0]["children"]
-        .as_array()
-        .ok_or_else(|| invalid("Missing encrypted root backing device"))?;
-    if parents.len() != 1 || parents[0]["fstype"] != "crypto_LUKS" {
-        return Err(invalid("Ambiguous root encryption"));
-    }
-    let uuid = parents[0]["uuid"]
-        .as_str()
-        .ok_or_else(|| invalid("Missing LUKS UUID"))?;
-    let path = parents[0]["path"]
-        .as_str()
-        .ok_or_else(|| invalid("Missing LUKS path"))?;
-    if uuid.len() != 36
-        || !uuid.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-')
-        || !path.starts_with("/dev/")
-    {
-        return Err(invalid("Invalid encrypted root identity"));
-    }
-    Ok((path.into(), uuid.into()))
-}
-fn interactive_policy(cmdline: &str, crypttab: &str, uuid: &str, metadata: &Value) -> bool {
-    // LUKS metadata version 2 is enforced by the JSON dump command itself.
-    if metadata
-        .get("tokens")
-        .and_then(Value::as_object)
-        .is_none_or(|t| !t.is_empty())
-    {
-        return false;
-    }
-    if cmdline.split_whitespace().any(|a| {
-        a.starts_with("rd.luks.key=")
-            || a.starts_with("luks.key=")
-            || a.contains("tpm2-device=")
-            || a.contains("fido2-device=")
-            || a.contains("pkcs11-uri=")
-    }) {
-        return false;
-    }
-    let mut matched = false;
-    for line in crypttab
-        .lines()
-        .filter(|l| !l.trim_start().starts_with('#'))
-    {
-        let fields: Vec<_> = line.split_whitespace().collect();
-        if fields.len() >= 2 && fields[1] == format!("UUID={uuid}") {
-            if matched {
-                return false;
-            }
-            matched = true;
-            if fields
-                .get(2)
-                .is_some_and(|key| !["-", "none"].contains(key))
-            {
-                return false;
-            }
-            if fields.get(3).is_some_and(|options| {
-                options.split(',').any(|o| {
-                    o.starts_with("tpm2-device=")
-                        || o.starts_with("fido2-device=")
-                        || o.starts_with("pkcs11-uri=")
-                        || o == "headless"
-                })
-            }) {
-                return false;
-            }
-            // Credential caching must already be explicitly disabled in the
-            // boot policy before passwordless desktop login is permitted.
-            if !fields
-                .get(3)
-                .is_some_and(|opts| opts.split(',').any(|o| o == "password-cache=no"))
-            {
-                return false;
-            }
-        }
-    }
-    matched
-}
-fn encrypted_root() -> Result<(String, Value, String, String)> {
-    let source = checked_text(&["/usr/bin/findmnt", "-n", "-o", "SOURCE", "/"])?;
-    let source = source
-        .trim()
-        .split('[')
-        .next()
-        .unwrap_or_default()
-        .to_string();
-    let tree: Value = serde_json::from_str(&checked_text(&[
-        "/usr/bin/lsblk",
-        "--json",
-        "--tree",
-        "--inverse",
-        "--output",
-        "PATH,TYPE,FSTYPE,UUID",
-        &source,
-    ])?)?;
-    let (device, uuid) = root_luks(&tree)?;
-    Ok((source, tree, device, uuid))
-}
-fn boot_user() -> Result<Option<String>> {
-    let bytes = protected(Path::new(POLICY), false)?
-        .ok_or_else(|| invalid("Missing authentication policy"))?;
-    let policy: Policy =
-        toml::from_str(std::str::from_utf8(&bytes).map_err(|_| invalid("Invalid policy"))?)
-            .map_err(|_| invalid("Invalid authentication policy"))?;
-    if !policy.encrypted_login || Path::new(DIR).join("rebuild-required").exists() {
-        return Ok(None);
-    }
-    user_record(&policy.user)?;
-    let status = checked_text(&["/usr/bin/passwd", "--status", &policy.user])?;
-    if status.split_whitespace().nth(1) != Some("P") {
-        return Ok(None);
-    }
-    let (source, tree, device, uuid) = encrypted_root()?;
-    if tree["blockdevices"][0]["fstype"] == "btrfs" {
-        let info = checked_text(&["/usr/bin/btrfs", "filesystem", "show", "--raw", "/"])?;
-        if !info.lines().any(|l| {
-            l.split_whitespace()
-                .collect::<Vec<_>>()
-                .starts_with(&["Total", "devices", "1"])
-        }) {
-            return Ok(None);
-        }
-    }
-    let metadata: Value = serde_json::from_str(&checked_text(&[
-        "/usr/bin/cryptsetup",
-        "luksDump",
-        "--dump-json-metadata",
-        &device,
-    ])?)?;
-    let crypttab = fs::read_to_string("/etc/crypttab")?;
-    let cmdline = fs::read_to_string("/proc/cmdline")?;
-    if !interactive_policy(&cmdline, &crypttab, &uuid, &metadata) {
-        return Ok(None);
-    }
-    // Exclude automatic keyfiles that cryptsetup discovers without crypttab.
-    let mapper = Path::new(&source)
-        .file_name()
-        .and_then(|s| s.to_str())
-        .ok_or_else(|| invalid("Missing root mapper"))?;
-    if ["/etc/cryptsetup-keys.d", "/run/cryptsetup-keys.d"]
-        .iter()
-        .any(|dir| Path::new(dir).join(format!("{mapper}.key")).exists())
-    {
-        return Ok(None);
-    }
-    Ok(Some(policy.user))
-}
-fn add_initial_session(config: &mut toml::Value, user: &str) -> Result<()> {
-    let table = config
-        .as_table_mut()
-        .ok_or_else(|| invalid("Expected greetd table"))?;
-    let session = toml::Value::try_from(json!({"user": user, "command": "/usr/bin/niri-session"}))
-        .map_err(|_| invalid("Invalid initial session"))?;
-    if table.contains_key("initial_session") {
-        return Err(invalid("Existing initial session must not be replaced"));
-    }
-    table.insert("initial_session".into(), session);
-    Ok(())
-}
-fn prepare_login() -> Result<()> {
-    let base = protected(Path::new("/etc/greetd/config.toml"), false)?
-        .ok_or_else(|| invalid("Missing greetd configuration"))?;
-    let mut config: toml::Value =
-        toml::from_str(std::str::from_utf8(&base).map_err(|_| invalid("Invalid greetd template"))?)
+fn conventional_login_config(base: &[u8]) -> Result<()> {
+    let config: toml::Value =
+        toml::from_str(std::str::from_utf8(base).map_err(|_| invalid("Invalid greetd template"))?)
             .map_err(|_| invalid("Invalid greetd configuration"))?;
-    // Existing custom automatic sessions are not reinterpreted as DF policy.
     if config.get("initial_session").is_some() {
         return Err(invalid(
             "Custom initial_session requires explicit reconciliation",
         ));
     }
-    let runtime = Path::new(RUNTIME);
-    if !runtime.exists() {
-        fs::create_dir(runtime)?;
-        fs::set_permissions(runtime, fs::Permissions::from_mode(0o700))?;
-    }
-    protected(&runtime.join("greetd.toml"), true)?;
-    // Publish conventional login first; timeout or inspection failure must not
-    // strand the machine without a greeter.
-    state::atomic(&runtime.join("greetd.toml"), &base, 0o600)?;
-    let first = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(runtime.join("attempted"));
-    if let Err(error) = &first
-        && error.kind() != std::io::ErrorKind::AlreadyExists
-    {
-        return Err(invalid("Cannot establish boot login attempt marker"));
-    }
-    if first.is_ok() {
-        match boot_user() {
-            Ok(Some(user)) => {
-                state::atomic(
-                    &runtime.join("passwordless-keyring"),
-                    user.as_bytes(),
-                    0o600,
-                )?;
-                add_initial_session(&mut config, &user)?;
+    Ok(())
+}
+
+const GREETD_CONFIG: &str = "/etc/greetd/config.toml";
+
+fn prepare_login() -> Result<()> {
+    let base = protected(Path::new(GREETD_CONFIG), false)?
+        .ok_or_else(|| invalid("Missing greetd configuration"))?;
+    // The mounted root and current configuration do not prove how this boot
+    // unlocked the disk. Leave account authentication to the normal greeter.
+    conventional_login_config(&base)
+}
+fn user_systemctl(uid: u32, gid: u32, runtime: &str) -> std::process::Command {
+    use std::os::unix::process::CommandExt;
+    let mut command = std::process::Command::new("/usr/bin/systemctl");
+    command
+        .arg("--user")
+        .env_clear()
+        .env("PATH", "/usr/bin")
+        .env("XDG_RUNTIME_DIR", runtime)
+        .env(
+            "DBUS_SESSION_BUS_ADDRESS",
+            format!("unix:path={runtime}/bus"),
+        );
+    // SAFETY: only async-signal-safe credential changes happen before exec.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::setgroups(0, std::ptr::null()) != 0
+                || libc::setresgid(gid, gid, gid) != 0
+                || libc::setresuid(uid, uid, uid) != 0
+            {
+                return Err(std::io::Error::last_os_error());
             }
-            Ok(None) => (),
-            Err(_) => eprintln!(
-                "Desktop Foundation: encrypted boot authorization unavailable; using normal login"
-            ),
-        }
+            Ok(())
+        });
     }
-    let text = toml::to_string(&config)
-        .map_err(|_| invalid("Cannot render ephemeral login configuration"))?;
-    state::atomic(&runtime.join("greetd.toml"), text.as_bytes(), 0o600)
+    command
 }
-/// A non-secret, root-only one-shot marker avoids waiting for a keyring password
-/// that does not exist on a passwordless boot. Normal logins keep the PAM handoff.
-pub fn skip_initial_keyring() -> Result<bool> {
-    if unsafe { libc::geteuid() } != 0
-        || std::env::var("PAM_SERVICE").as_deref() != Ok("greetd")
-        || std::env::var("PAM_TYPE").as_deref() != Ok("open_session")
-    {
-        return Ok(false);
-    }
-    let marker = Path::new(RUNTIME).join("passwordless-keyring");
-    if !Path::new(RUNTIME).exists() {
-        return Ok(false);
-    }
-    let Some(user) = protected(&marker, true)? else {
-        return Ok(false);
+
+fn secure_locker_status(bytes: &[u8]) -> bool {
+    let Ok(status) = std::str::from_utf8(bytes) else {
+        return false;
     };
-    if std::env::var("PAM_USER").ok().as_deref().map(str::as_bytes) != Some(user.as_slice()) {
-        return Ok(false);
-    }
-    fs::remove_file(marker)?;
-    Ok(true)
+    status.lines().any(|line| line == "ActiveState=active")
+        && status.lines().any(|line| {
+            matches!(
+                line,
+                "StatusText=Session securely locked" | "StatusText=Fallback locker securely locked"
+            )
+        })
 }
+
 fn before_sleep() -> Result<()> {
     let sessions = checked_text(&[
         "/usr/bin/loginctl",
@@ -412,60 +233,35 @@ fn before_sleep() -> Result<()> {
         // Only the managed lock service is called. No source paths or user
         // shell commands are evaluated by this root process.
         let runtime = format!("/run/user/{uid}");
-        let mut command = std::process::Command::new("/usr/bin/systemctl");
-        command
-            .args(["--user", "restart", "desktop-foundation-lock.service"])
-            .env_clear()
-            .env("PATH", "/usr/bin")
-            .env("XDG_RUNTIME_DIR", &runtime)
-            .env(
-                "DBUS_SESSION_BUS_ADDRESS",
-                format!("unix:path={runtime}/bus"),
-            );
-        use std::os::unix::process::CommandExt;
-
-        // SAFETY: this child only clears supplementary groups before exec.
-        unsafe {
-            command.pre_exec(move || {
-                if libc::setgroups(0, std::ptr::null()) != 0
-                    || libc::setresgid(gid, gid, gid) != 0
-                    || libc::setresuid(uid, uid, uid) != 0
-                {
-                    return Err(std::io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
-        // greetd initial sessions can be classified as tty before Niri starts;
-        // inspect the actual managed compositor, not just logind's initial type.
-        let mut probe = std::process::Command::new("/usr/bin/systemctl");
-        probe
-            .args(["--user", "is-active", "--quiet", "niri.service"])
-            .env_clear()
-            .env("PATH", "/usr/bin")
-            .env("XDG_RUNTIME_DIR", &runtime)
-            .env(
-                "DBUS_SESSION_BUS_ADDRESS",
-                format!("unix:path={runtime}/bus"),
-            );
-        unsafe {
-            probe.pre_exec(move || {
-                if libc::setgroups(0, std::ptr::null()) != 0
-                    || libc::setresgid(gid, gid, gid) != 0
-                    || libc::setresuid(uid, uid, uid) != 0
-                {
-                    return Err(std::io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
-        if !probe.status()?.success() {
+        // Inspect the actual managed compositor, even if logind's session
+        // was initially classified as a tty.
+        if !user_systemctl(uid, gid, &runtime)
+            .args(["is-active", "--quiet", "niri.service"])
+            .status()?
+            .success()
+        {
             if props.lines().any(|l| l == "Desktop=niri") {
                 return Err(invalid("Cannot inspect the Niri session before sleep"));
             }
             continue;
         }
-        if !command.status()?.success() {
+        let unit = "desktop-foundation-lock.service";
+        if !user_systemctl(uid, gid, &runtime)
+            .args(["restart", unit])
+            .status()?
+            .success()
+        {
+            return Err(invalid("Session lock could not be started; refusing sleep"));
+        }
+        let status = user_systemctl(uid, gid, &runtime)
+            .args([
+                "show",
+                unit,
+                "--property=ActiveState",
+                "--property=StatusText",
+            ])
+            .output()?;
+        if !status.status.success() || !secure_locker_status(&status.stdout) {
             return Err(invalid(
                 "Session lock could not be confirmed; refusing sleep",
             ));
@@ -498,53 +294,6 @@ fn validate_entry(name: &str, entry: &Entry) -> Result<()> {
         return Err(invalid("Invalid authentication recovery entry"));
     }
     Ok(())
-}
-fn console_crypttab(text: &str, uuid: &str, mapper: &str, add: bool) -> Result<String> {
-    let mut found = false;
-    let mut output = String::new();
-    for line in text.lines() {
-        let fields: Vec<_> = line.split_whitespace().collect();
-        if !line.trim_start().starts_with('#')
-            && fields.len() >= 2
-            && fields[1] == format!("UUID={uuid}")
-        {
-            if found || fields[0] != mapper {
-                return Err(invalid(
-                    "Ambiguous encrypted root mapping; retain conventional login",
-                ));
-            }
-            found = true;
-            let key = fields.get(2).copied().unwrap_or("-");
-            let mut options: Vec<_> = fields
-                .get(3)
-                .copied()
-                .unwrap_or("luks")
-                .split(',')
-                .filter(|o| !o.starts_with("password-cache=") && (!add || *o != "x-initrd.attach"))
-                .collect();
-            options.push("password-cache=no");
-            if add && !options.contains(&"x-initrd.attach") {
-                options.push("x-initrd.attach");
-            }
-            let comment = line
-                .find('#')
-                .map(|i| format!(" {}", &line[i..]))
-                .unwrap_or_default();
-            output.push_str(&format!(
-                "{mapper} UUID={uuid} {key} {}{comment}\n",
-                options.join(",")
-            ));
-        } else {
-            output.push_str(line);
-            output.push('\n');
-        }
-    }
-    if !found && add {
-        output.push_str(&format!(
-            "{mapper} UUID={uuid} - luks,password-cache=no,x-initrd.attach\n"
-        ));
-    }
-    Ok(output)
 }
 fn setup(root: &Path, restore: bool, locker_only: bool) -> Result<()> {
     public_parents(&Path::new(DIR).join("lock"))?;
@@ -639,36 +388,6 @@ fn setup(root: &Path, restore: bool, locker_only: bool) -> Result<()> {
                 if *name == HELPER { 0o755 } else { 0o644 },
             ));
         }
-        if !Path::new(POLICY).exists() {
-            let user = std::env::var("SUDO_USER").unwrap_or_default();
-            let policy = Policy {
-                encrypted_login: !locker_only && user_record(&user).is_ok(),
-                user,
-            };
-            sources.push((
-                POLICY.into(),
-                toml::to_string(&policy)
-                    .map_err(|_| invalid("Invalid initial authentication policy"))?
-                    .into_bytes(),
-                0o644,
-            ));
-        }
-        // crypttab is the initramfs source of truth. No passphrase is read,
-        // reused or written. If a root policy is unsupported, normal login wins.
-        if !locker_only && let Ok((source, _, _, uuid)) = encrypted_root() {
-            let mapper = Path::new(&source)
-                .file_name()
-                .and_then(|s| s.to_str())
-                .ok_or_else(|| invalid("Invalid root mapper"))?;
-            for name in ["/etc/crypttab", "/etc/crypttab.initramfs"] {
-                if let Some(bytes) = protected(Path::new(name), true)? {
-                    let text = std::str::from_utf8(&bytes)
-                        .map_err(|_| invalid("Invalid crypttab encoding"))?;
-                    let changed = console_crypttab(text, &uuid, mapper, name == "/etc/crypttab")?;
-                    sources.push((name.into(), changed.into_bytes(), 0o600));
-                }
-            }
-        }
         for (name, _, _) in &sources {
             public_parents(Path::new(name))?;
             protected(Path::new(name), true)?;
@@ -732,16 +451,11 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         ["restore"] => setup(root, true, false),
         ["prepare-login"] => prepare_login(),
         ["greetd"] => {
-            let runtime = Path::new(RUNTIME).join("greetd.toml");
-            let config = if protected(&runtime, true).ok().flatten().is_some() {
-                runtime
-            } else {
-                PathBuf::from("/etc/greetd/config.toml")
-            };
+            prepare_login()?;
             process::replace(&[
                 "/usr/bin/greetd".into(),
                 "--config".into(),
-                config.to_string_lossy().into_owned(),
+                GREETD_CONFIG.into(),
             ])
         }
         ["before-sleep"] => before_sleep(),
@@ -753,66 +467,6 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn encrypted_gate_rejects_unencrypted_and_ambiguous_roots() {
-        assert!(root_luks(&json!({"blockdevices":[{"type":"part"}]})).is_err());
-        let tree = json!({"blockdevices":[{"type":"crypt","children":[{"path":"/dev/test","fstype":"crypto_LUKS","uuid":"5e5a1509-008b-4e07-8cb1-1415df854fbf"}]}]});
-        assert!(root_luks(&tree).is_ok());
-    }
-    #[test]
-    fn unattended_and_cached_unlocks_never_authorize_login() {
-        let uuid = "5e5a1509-008b-4e07-8cb1-1415df854fbf";
-        let tab = format!("root UUID={uuid} - luks,password-cache=no\n");
-        assert!(interactive_policy("rw", &tab, uuid, &json!({"tokens":{}})));
-        for cmdline in [
-            "rd.luks.key=/key",
-            "rd.luks.options=tpm2-device=auto",
-            "luks.key=/key",
-        ] {
-            assert!(!interactive_policy(
-                cmdline,
-                &tab,
-                uuid,
-                &json!({"tokens":{}})
-            ));
-        }
-        assert!(!interactive_policy(
-            "",
-            &tab.replace(" - ", " /key "),
-            uuid,
-            &json!({"tokens":{}})
-        ));
-        assert!(!interactive_policy(
-            "",
-            &tab.replace(",password-cache=no", ""),
-            uuid,
-            &json!({"tokens":{}})
-        ));
-        assert!(!interactive_policy(
-            "",
-            &tab,
-            uuid,
-            &json!({"tokens":{"0":{}}})
-        ));
-    }
-    #[test]
-    fn crypttab_changes_only_the_root_options_and_is_idempotent() {
-        let uuid = "5e5a1509-008b-4e07-8cb1-1415df854fbf";
-        let before = format!(
-            "# preserve comments\nroot UUID={uuid} - luks,discard,password-cache=yes\ndata UUID=another /secure/key luks\n"
-        );
-        let after = console_crypttab(&before, uuid, "root", true).unwrap();
-        assert!(after.contains("luks,discard,password-cache=no,x-initrd.attach"));
-        assert!(after.contains("data UUID=another /secure/key luks"));
-        assert_eq!(console_crypttab(&after, uuid, "root", true).unwrap(), after);
-        assert!(console_crypttab(&before, uuid, "different", true).is_err());
-        assert!(console_crypttab(&(before.clone() + &before), uuid, "root", true).is_err());
-        assert!(
-            console_crypttab("", uuid, "root", true)
-                .unwrap()
-                .contains("password-cache=no,x-initrd.attach")
-        );
-    }
     #[test]
     fn recovery_entries_reject_missing_originals_and_unsafe_modes() {
         let mut entry = Entry {
@@ -830,18 +484,24 @@ mod tests {
         assert!(validate_entry(POLICY, &entry).is_err());
     }
     #[test]
-    fn initial_session_inserts_a_new_toml_table_without_overwriting_login() {
-        let mut config: toml::Value =
-            toml::from_str("[default_session]\nuser='greeter'\ncommand='tuigreet'\n").unwrap();
-        add_initial_session(&mut config, "account").unwrap();
-        assert_eq!(config["default_session"]["user"].as_str(), Some("greeter"));
-        assert_eq!(config["initial_session"]["user"].as_str(), Some("account"));
-        let rendered = toml::to_string(&config).unwrap();
-        let again: toml::Value = toml::from_str(&rendered).unwrap();
-        assert_eq!(
-            again["initial_session"]["command"].as_str(),
-            Some("/usr/bin/niri-session")
-        );
-        assert!(add_initial_session(&mut config, "other").is_err());
+    fn sleep_requires_active_locker_and_positive_readback() {
+        assert!(!secure_locker_status(
+            b"ActiveState=inactive\nStatusText=Session securely locked\n"
+        ));
+        assert!(!secure_locker_status(b"ActiveState=active\nStatusText=\n"));
+        assert!(secure_locker_status(
+            b"ActiveState=active\nStatusText=Session securely locked\n"
+        ));
+        assert!(secure_locker_status(
+            b"ActiveState=active\nStatusText=Fallback locker securely locked\n"
+        ));
+    }
+    #[test]
+    fn managed_login_preserves_the_password_greeter_and_rejects_autologin() {
+        let conventional = b"[default_session]\nuser='greeter'\ncommand='tuigreet'\n";
+        assert!(conventional_login_config(conventional).is_ok());
+        let mut automatic = conventional.to_vec();
+        automatic.extend_from_slice(b"[initial_session]\nuser='account'\ncommand='niri-session'\n");
+        assert!(conventional_login_config(&automatic).is_err());
     }
 }

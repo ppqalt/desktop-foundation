@@ -535,9 +535,9 @@ or universal Material compliance should be described as implemented without evid
 - Do not edit active browser Preferences JSON, profile/extension databases,
   cookies, history, credentials or sessions. Use the existing supported policy
   helper, with its explicit limitations.
-- oo7 is the chosen secret service; retain PAM/greetd readiness integration and
-  existing keyring security. Do not add GNOME Keyring by habit or blank passwords
-  to avoid an unlock prompt. Diagnose login/token/session readiness instead.
+- oo7 is the chosen secret service. Keep the desktop login password inside PAM
+  and let users unlock their keyrings separately. Preserve profile-specific
+  providers and existing keyring data.
 - Local AI is on demand through the existing launcher/configuration. Do not
   enable Ollama/Odysseus at boot or change service/firewall exposure as a side effect
   of a UI change. Consult `docs/local-ai.md` and preserve user edits there.
