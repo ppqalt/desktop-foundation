@@ -280,7 +280,49 @@ fn ensure_has_no_python_dependency_or_live_reloads() {
         .unwrap();
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("Screen corner radius"));
-    assert_eq!(runtime::current(&home).unwrap(), Some(revision));
+    assert_eq!(runtime::current(&home).unwrap(), Some(revision.clone()));
+
+    fs::copy(
+        root().join("wallpapers/neutral.png"),
+        owner.join("wallpapers/neutral.png"),
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_desktop-foundationctl"))
+            .arg("--root")
+            .arg(&owner)
+            .args(args)
+            .env("HOME", &f.0)
+            .env("XDG_CONFIG_HOME", f.path("clean-config"))
+            .env("XDG_STATE_HOME", f.path("state"))
+            .env("XDG_CACHE_HOME", f.path("cache"))
+            .env("PATH", &bin)
+            .env_remove("NIRI_SOCKET")
+            .env_remove("WAYLAND_DISPLAY")
+            .env_remove("DBUS_SESSION_BUS_ADDRESS")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        output.stdout
+    };
+    run(&["theme-runtime", "wallpaper-clear"]);
+    assert_eq!(runtime::config(&owner, &home).unwrap().mode, "none");
+    assert_eq!(
+        render::read(
+            &runtime::current(&home)
+                .unwrap()
+                .unwrap()
+                .join("semantic.json")
+        )
+        .unwrap(),
+        render::read(&revision.join("semantic.json")).unwrap()
+    );
+    let list: serde_json::Value = serde_json::from_slice(&run(&["wallpapers", "list"])).unwrap();
+    assert!(list["current"].is_null());
 }
 
 #[test]

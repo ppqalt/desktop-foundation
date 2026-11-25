@@ -12,6 +12,7 @@ ColumnLayout {
     property var entries: []
     property string currentPath: ""
     property string requestedPath: ""
+    property bool clearing: false
     readonly property bool busy: apply.running
     readonly property bool loading: inventory.running
     property bool initialized: false
@@ -94,11 +95,13 @@ ColumnLayout {
         }
     }
     function choose(entry): void {
-        if (!active || busy || entry.path === currentPath)
+        if (!active || busy)
             return;
         requestedPath = entry.path;
+        clearing = entry.path === currentPath;
         root.started();
-        apply.command = [backend, "--root", Quickshell.env("DF_FOUNDATION_ROOT"), "theme-runtime", "wallpaper", entry.path];
+        const command = [backend, "--root", Quickshell.env("DF_FOUNDATION_ROOT"), "theme-runtime"];
+        apply.command = command.concat(clearing ? ["wallpaper-clear"] : ["wallpaper", entry.path]);
         apply.running = true;
     }
     ControlRequest {
@@ -122,7 +125,7 @@ ColumnLayout {
         expectJson: false
         onFinished: code => {
             if (code === 0)
-                root.currentPath = root.requestedPath;
+                root.currentPath = root.clearing ? "" : root.requestedPath;
             else
                 root.failed(failure || "Could not apply wallpaper.");
             root.requestedPath = "";
@@ -160,7 +163,7 @@ ColumnLayout {
                     return top + height >= -height && top <= root.viewport.height + height;
                 }
                 Accessible.name: modelData.name
-                Accessible.role: Accessible.RadioButton
+                Accessible.role: Accessible.CheckBox
                 Accessible.checkable: true
                 Accessible.checked: selected
                 onClicked: root.choose(modelData)
@@ -239,7 +242,7 @@ ColumnLayout {
                 Text {
                     anchors.centerIn: parent
                     visible: root.busy && root.requestedPath === tile.modelData.path
-                    text: "Applying…"
+                    text: root.clearing ? "Clearing…" : "Applying…"
                     color: Material.colors.on_primary_container
                     font.family: Theme.typography.family
                     font.pixelSize: Material.type.labelLarge
