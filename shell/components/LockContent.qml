@@ -12,14 +12,16 @@ Item {
     property bool busy: false
     property int clearEpoch: 0
     readonly property bool hasResponse: password.text.length > 0
-    signal submitted()
-    signal cancelled()
+    signal submitted
+    signal cancelled
     function takeResponse(): string {
         const response = password.text;
         password.clear();
         return response;
     }
-    function focusPassword(): void { password.forceActiveFocus(Qt.OtherFocusReason); }
+    function focusPassword(): void {
+        password.forceActiveFocus(Qt.OtherFocusReason);
+    }
     onClearEpochChanged: password.clear()
     implicitWidth: 360
     implicitHeight: body.implicitHeight
@@ -31,6 +33,8 @@ Item {
         Text {
             Layout.fillWidth: true
             text: root.accountName
+            textFormat: Text.PlainText
+            visible: root.accountName.length > 0
             horizontalAlignment: Text.AlignHCenter
             color: Material.colors.on_surface
             font.family: Theme.typography.family
@@ -56,15 +60,21 @@ Item {
                 maximumLength: 1024
                 enabled: !root.busy
                 Accessible.name: root.prompt
-                Keys.onReturnPressed: if (!root.busy && text.length > 0) root.submitted()
-                Keys.onEnterPressed: if (!root.busy && text.length > 0) root.submitted()
-                Keys.onEscapePressed: { clear(); root.cancelled(); }
+                Keys.onReturnPressed: if (!root.busy && text.length > 0)
+                    root.submitted()
+                Keys.onEnterPressed: if (!root.busy && text.length > 0)
+                    root.submitted()
+                Keys.onEscapePressed: {
+                    clear();
+                    root.cancelled();
+                }
             }
         }
         Text {
             Layout.fillWidth: true
             visible: root.errorText.length > 0
             text: root.errorText
+            textFormat: Text.PlainText
             wrapMode: Text.WordWrap
             horizontalAlignment: Text.AlignHCenter
             color: Material.colors.error
@@ -75,7 +85,7 @@ Item {
         ControlAction {
             compact: true
             Layout.alignment: Qt.AlignHCenter
-            text: "Unlock"
+            text: root.busy ? "Checking…" : "Unlock"
             enabled: !root.busy && root.hasResponse
             onClicked: root.submitted()
         }
