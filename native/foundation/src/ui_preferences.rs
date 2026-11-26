@@ -15,8 +15,12 @@ pub fn reduced_motion(value: &str) -> Option<bool> {
 }
 
 pub fn read(root: &Path) -> crate::Result<Value> {
-    if std::env::var("DF_WIDGET_PERFORMANCE").as_deref() == Ok("1") || animations_disabled(root)? {
-        return Ok(json!({"reducedMotion": true}));
+    let settings = crate::config_layers::desktop(root)?.settings;
+    let oled = settings["appearance"]["oled"] == true;
+    if std::env::var("DF_WIDGET_PERFORMANCE").as_deref() == Ok("1")
+        || settings["motion"]["animations"] == false
+    {
+        return Ok(json!({"reducedMotion": true, "oled": oled}));
     }
     let reduced = std::env::var("DF_REDUCED_MOTION")
         .ok()
@@ -41,7 +45,7 @@ pub fn read(root: &Path) -> crate::Result<Value> {
             output.status.success().then_some(())?;
             reduced_motion(std::str::from_utf8(&output.stdout).ok()?)
         });
-    Ok(json!({"reducedMotion": reduced}))
+    Ok(json!({"reducedMotion": reduced, "oled": oled}))
 }
 
 #[cfg(test)]

@@ -149,3 +149,11 @@ prepare atomic, bounded preference bundles; deployment owns adoption/backups and
 the theme transaction owns activation/rollback. No Qt daemon or helper process is
 added. `state::optional_text` supplies bounded, no-follow configuration reads for
 Qt and the legacy GTK/session migration.
+
+## OLED appearance
+
+Set `oled = true` under `[appearance]` in
+`~/.config/desktop-foundation/desktop.toml`, then run
+`scripts/foundation config reload`. OLED uses opaque black for the main
+Quickshell surfaces and near-black for raised controls. It keeps wallpaper-derived
+accents and selection colors. Set `oled = false` to restore the normal palette.

@@ -470,7 +470,7 @@ PanelWindow {
         // The non-modal desktop frame retains its shared btop geometry/alpha.
         // M3 content cards are opaque so wallpaper never changes text contrast.
         property color baseColor: Material.colors.surface ?? "#141218"
-        color: Qt.rgba(baseColor.r, baseColor.g, baseColor.b, root.sidebarStyle.opacity)
+        color: Theme.oled ? baseColor : Qt.rgba(baseColor.r, baseColor.g, baseColor.b, root.sidebarStyle.opacity)
         FocusScope {
             id: focusScope
             objectName: "controlCenterFocusScope"

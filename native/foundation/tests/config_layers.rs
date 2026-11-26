@@ -136,11 +136,16 @@ fn appearance_and_desktop_commands_validate_preferences_and_stock_recovery() {
     assert!(rendered.contains("inactive-color \"#00000080\""));
     assert!(!rendered.contains("ctrl-scroll-workspaces true"));
     let desktop = config.join("desktop.toml");
-    fs::write(&desktop, "[motion]\nanimations=false\n").unwrap();
+    fs::write(
+        &desktop,
+        "[appearance]\noled=true\n[motion]\nanimations=false\n",
+    )
+    .unwrap();
     let preferences = run(&["ui-preferences"]);
     assert!(preferences.status.success());
     let value: serde_json::Value = serde_json::from_slice(&preferences.stdout).unwrap();
     assert_eq!(value["reducedMotion"], true);
+    assert_eq!(value["oled"], true);
     assert_eq!(
         render(),
         rendered.replacen("animations {", "animations {\n    off;", 1)

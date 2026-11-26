@@ -1,4 +1,8 @@
 # User overrides: ~/.config/desktop-foundation/desktop.toml (partial tables).
+[appearance]
+# Use pure black shell surfaces with the current accent palette.
+oled = false
+
 [motion]
 animations = true
 

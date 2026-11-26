@@ -129,6 +129,9 @@ pub fn load(root: &Path, name: &str, profile: Option<&str>) -> Result<Effective>
 pub fn desktop(root: &Path) -> Result<Effective> {
     let result = load(root, "desktop", None)?;
     let v = &result.settings;
+    if !v["appearance"]["oled"].is_boolean() {
+        return Err(invalid("appearance.oled must be true or false"));
+    }
     if !v["motion"]["animations"].is_boolean() {
         return Err(invalid("motion.animations must be true or false"));
     }
