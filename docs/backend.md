@@ -155,7 +155,7 @@ Qt and the legacy GTK/session migration.
 Set `oled = true` under `[appearance]` in
 `~/.config/desktop-foundation/desktop.toml`, then run
 `scripts/foundation config reload`. OLED uses opaque black for shell surfaces,
-both sidebars, and the Niri overview. Wallpaper-derived accents and selection
+both sidebars, and the Niri overview. Grayscale accents and selection
 colors remain available.
 
 OLED mode lets Brave use its selected theme and stops publishing Foundation's

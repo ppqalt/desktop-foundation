@@ -343,7 +343,7 @@ fn write_changed(path: &Path, contents: &[u8]) -> Result<()> {
 
 fn outline_rgb() -> Result<[f64; 3]> {
     let path = state::xdg("XDG_STATE_HOME", ".local/state")?
-        .join("desktop-foundation/theme/current/semantic.json");
+        .join("desktop-foundation/theme/current/shell-palette.json");
     let generated = fs::read(path)
         .ok()
         .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());

@@ -4,7 +4,29 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{fs, path::Path};
 
-pub const VERSION: &str = "rust-v5-configurable-appearance";
+pub const VERSION: &str = "rust-v6-neutral-oled";
+
+fn grayscale(hex: &str) -> Option<String> {
+    let hex = hex.strip_prefix('#')?;
+    if hex.len() != 6 || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    let rgb = u32::from_str_radix(hex, 16).ok()?;
+    let gray = (299 * (rgb >> 16) + 587 * ((rgb >> 8) & 255) + 114 * (rgb & 255) + 500) / 1000;
+    Some(format!("#{gray:02x}{gray:02x}{gray:02x}"))
+}
+
+fn neutralize_roles(palette: &mut Value) {
+    if let Some(roles) = palette.as_object_mut() {
+        for (role, value) in roles {
+            if role == "material" {
+                neutralize_roles(value);
+            } else if let Some(gray) = value.as_str().and_then(grayscale) {
+                *value = Value::String(gray);
+            }
+        }
+    }
+}
 
 pub fn read(path: &Path) -> Result<Value> {
     Ok(serde_json::from_slice(&fs::read(path)?)?)
@@ -205,14 +227,15 @@ pub fn niri(root: &Path, profile: &str, semantic: Option<&Value>) -> Result<Stri
     } else {
         None
     };
+    let oled = crate::ui_preferences::oled(root)?;
     let border = |key: &str, fallback: &str| -> Result<String> {
-        Ok(quoted(
-            if let Some(p) = semantic.or(implicit_palette.as_ref()) {
-                role(p, key)?
-            } else {
-                role(&v["focus"], fallback)?
-            },
-        ))
+        let color = if let Some(p) = semantic.or(implicit_palette.as_ref()) {
+            role(p, key)?
+        } else {
+            role(&v["focus"], fallback)?
+        };
+        let neutral = if oled { grayscale(color) } else { None };
+        Ok(quoted(neutral.as_deref().unwrap_or(color)))
     };
     let entries = [
         (
@@ -274,7 +297,7 @@ pub fn niri(root: &Path, profile: &str, semantic: Option<&Value>) -> Result<Stri
         text = text.replace(&format!("@{key}@"), &value);
     }
     let mut overview = String::new();
-    if crate::ui_preferences::oled(root)? {
+    if oled {
         overview.push_str("backdrop-color \"#000000\"; ");
     }
     if keyboard.overview_ctrl_scroll {
@@ -648,6 +671,11 @@ pub fn render(root: &Path, target: &Path, p: &Value, profile: &str, reset: bool)
     }
     write(&target.join("notifications.conf"), &notifications)?;
     write_json(&target.join("semantic.json"), p)?;
+    let mut shell_palette = p.clone();
+    if crate::ui_preferences::oled(root)? {
+        neutralize_roles(&mut shell_palette);
+    }
+    write_json(&target.join("shell-palette.json"), &shell_palette)?;
     write(&target.join("niri.kdl"), &niri(root, profile, Some(p))?)?;
     write_json(&target.join("brave/manifest.json"), &brave(p)?)?;
     write_json(
@@ -662,9 +690,31 @@ pub fn render(root: &Path, target: &Path, p: &Value, profile: &str, reset: bool)
     write(&target.join("gtk-3.0/gtk.css"), &gtk_colors(p, false)?)?;
     write(&target.join("gtk-4.0/gtk.css"), &gtk_colors(p, true)?)?;
     write(&target.join("spotify/color.ini"), &spotify_colors(p)?)?;
-    write(&target.join("btop/desktop-foundation.theme"), &btop(p)?)?;
+    write(
+        &target.join("btop/desktop-foundation.theme"),
+        &btop(&shell_palette)?,
+    )?;
     write_json(
         &target.join("adapters.json"),
         &read(&root.join("theme/adapters.json"))?,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn oled_roles_neutralize_both_shell_palettes_without_changing_metadata() {
+        let mut palette = json!({
+            "accent": "#adc6ff",
+            "source": "wallpaper.png",
+            "material": {"primary": "#adc6ff", "background": "#000000"}
+        });
+        neutralize_roles(&mut palette);
+        assert_eq!(palette["accent"], "#c5c5c5");
+        assert_eq!(palette["material"]["primary"], "#c5c5c5");
+        assert_eq!(palette["material"]["background"], "#000000");
+        assert_eq!(palette["source"], "wallpaper.png");
+    }
 }

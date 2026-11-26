@@ -146,9 +146,23 @@ fn appearance_and_desktop_commands_validate_preferences_and_stock_recovery() {
     let value: serde_json::Value = serde_json::from_slice(&preferences.stdout).unwrap();
     assert_eq!(value["reducedMotion"], true);
     assert_eq!(value["oled"], true);
+    let oled_render = render();
+    let border = oled_render
+        .lines()
+        .find(|line| line.trim_start().starts_with("border {"))
+        .unwrap();
+    for color in border.split('"').filter(|part| part.starts_with('#')) {
+        assert_eq!(&color[1..3], &color[3..5]);
+        assert_eq!(&color[3..5], &color[5..7]);
+    }
+    let normal_border = rendered
+        .lines()
+        .find(|line| line.trim_start().starts_with("border {"))
+        .unwrap();
     assert_eq!(
-        render(),
+        oled_render,
         rendered
+            .replace(normal_border, border)
             .replacen("animations {", "animations {\n    off;", 1)
             .replace(
                 "overview { workspace-corner-radius",

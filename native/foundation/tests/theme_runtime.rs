@@ -103,6 +103,7 @@ fn renderers_keep_semantic_roles_and_reject_injection() {
     let p = render::read(&root.join("theme/generated.json")).unwrap();
     render::render(&root, &f.0, &p, "default", false).unwrap();
     assert_eq!(render::read(&f.path("semantic.json")).unwrap(), p);
+    let shell_palette = render::read(&f.path("shell-palette.json")).unwrap();
     let kitty = fs::read_to_string(f.path("terminal/kitty/colors.conf")).unwrap();
     assert!(kitty.contains(&format!("background {}", p["background"].as_str().unwrap())));
     assert!(
@@ -115,7 +116,7 @@ fn renderers_keep_semantic_roles_and_reject_injection() {
             .unwrap()
             .contains(&format!(
                 "theme[hi_fg]=\"{}\"",
-                p["accent"].as_str().unwrap()
+                shell_palette["accent"].as_str().unwrap()
             ))
     );
     let terminal = render::read(&f.path("terminal/palette.json")).unwrap();

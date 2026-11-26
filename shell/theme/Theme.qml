@@ -29,7 +29,7 @@ QtObject {
     Component.onCompleted: refreshMotionPreference()
     property var generated: ({})
     property var paletteFile: FileView {
-        path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/desktop-foundation/theme/current/semantic.json"
+        path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/desktop-foundation/theme/current/shell-palette.json"
         watchChanges: true
         printErrors: false
         onFileChanged: reload()
