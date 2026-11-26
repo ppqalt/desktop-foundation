@@ -436,7 +436,7 @@ fn equal_palette(a: &Value, b: &Value) -> bool {
 pub fn run(root: &Path, args: &[String]) -> Result<()> {
     let Some(action) = args.first().map(String::as_str) else {
         return Err(invalid(
-            "Expected generate|apply|reset|wallpaper|wallpaper-clear|rollback|promote|ensure",
+            "Expected generate|apply|reset|wallpaper|wallpaper-only|wallpaper-clear|rollback|promote|ensure",
         ));
     };
     if action == "ensure" {
@@ -451,6 +451,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         "reset",
         "wallpaper",
         "wallpaper-clear",
+        "wallpaper-only",
         "rollback",
         "promote",
     ]
@@ -480,7 +481,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         }
         index += 1;
     }
-    if action == "wallpaper" && image.is_none() {
+    if matches!(action, "wallpaper" | "wallpaper-only") && image.is_none() {
         return Err(invalid("wallpaper-set requires an image path"));
     }
     if ["wallpaper-clear", "rollback", "promote"].contains(&action)
@@ -512,20 +513,28 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
             return render::write_json(&root.join("theme/generated.json"), &p);
         }
         let c = config(root, &home)?;
-        if action == "wallpaper-clear" {
-            if c.mode == "none" {
+        if matches!(action, "wallpaper-clear" | "wallpaper-only") {
+            if action == "wallpaper-clear" && c.mode == "none" {
                 return Ok(());
             }
             let old = current(&home)?.ok_or_else(|| invalid("No runtime wallpaper"))?;
             check_owner(root, &old)?;
             let palette = render::read(&old.join("semantic.json"))?;
             let reset = render::read(&old.join("metadata.json"))?["reset"] == true;
+            let (image, scaling) = match image {
+                Some(path) => (
+                    path,
+                    mode.as_deref()
+                        .unwrap_or(if c.mode == "none" { "fill" } else { &c.mode }),
+                ),
+                None => (root.join("wallpapers/neutral.png"), "none"),
+            };
             let target = stage(
                 root,
                 &home,
                 &palette,
-                &root.join("wallpapers/neutral.png"),
-                "none",
+                &image,
+                scaling,
                 reset,
                 &profile(&home)?,
             )?;
