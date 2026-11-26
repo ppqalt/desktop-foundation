@@ -454,7 +454,7 @@ pub fn prepare(root: &Path) -> Result<()> {
     } else {
         1.0
     };
-    config(&paths, &settings, scale)?;
+    config(root, &paths, &settings, scale)?;
     let mut environment = Command::new("kitty");
     kitty_environment(root, &mut environment)?;
     let mut args = vec![
@@ -482,7 +482,12 @@ pub fn prepare(root: &Path) -> Result<()> {
     Ok(())
 }
 
-fn config(paths: &Paths, settings: &Settings, scale: f64) -> Result<(PathBuf, PathBuf, PathBuf)> {
+fn config(
+    root: &Path,
+    paths: &Paths,
+    settings: &Settings,
+    scale: f64,
+) -> Result<(PathBuf, PathBuf, PathBuf)> {
     let theme =
         state::xdg("XDG_STATE_HOME", ".local/state")?.join("desktop-foundation/theme/current");
     let colors = theme.join("terminal/kitty/colors.conf");
@@ -494,11 +499,18 @@ fn config(paths: &Paths, settings: &Settings, scale: f64) -> Result<(PathBuf, Pa
     }
     let shaders = shader(paths, settings, scale)?;
     let kitty = paths.directory.join("kitty.conf");
+    let oled = crate::ui_preferences::oled(root)?;
+    let background = if oled { "background #000000\n" } else { "" };
+    let opacity = if oled {
+        1.0
+    } else {
+        settings.background_opacity
+    };
     write_changed(
         &kitty,
         format!(
-            "include {}\nlinux_display_server wayland\nfont_family GoogleSansCode Nerd Font Mono\nfont_size {}\nbackground_opacity {}\nwindow_padding_width {}\nwindow_margin_width 0\nwindow_border_width 0px\nscrollback_lines 0\ncursor_blink_interval 0\nconfirm_os_window_close 0\nclose_on_child_death yes\nclear_all_shortcuts yes\nallow_remote_control password\nremote_control_password \"\" resize-os-window close-window load-config signal-child\n{}",
-            config_path(&colors)?, settings.font_size, settings.background_opacity,
+            "include {}\n{background}linux_display_server wayland\nfont_family GoogleSansCode Nerd Font Mono\nfont_size {}\nbackground_opacity {}\nwindow_padding_width {}\nwindow_margin_width 0\nwindow_border_width 0px\nscrollback_lines 0\ncursor_blink_interval 0\nconfirm_os_window_close 0\nclose_on_child_death yes\nclear_all_shortcuts yes\nallow_remote_control password\nremote_control_password \"\" resize-os-window close-window load-config signal-child\n{}",
+            config_path(&colors)?, settings.font_size, opacity,
             // Kitty padding uses points; Wayland uses 96 DPI at scale one.
             f64::from(settings.padding) * 0.75, shaders,
         ).as_bytes(),
@@ -853,7 +865,7 @@ fn serve_once(root: &Path) -> Result<bool> {
     let content_size = |outer: u32| (f64::from(outer) - spacing - 1.0).ceil().max(1.0) as u32;
     let hidden = width as i32 + 12;
     let shown = (width - pane_width) as i32;
-    let (kitty_config, btop_config, themes) = config(&paths, &settings, scale)?;
+    let (kitty_config, btop_config, themes) = config(root, &paths, &settings, scale)?;
     let listener = UnixListener::bind(&paths.control)?;
     fs::set_permissions(&paths.control, fs::Permissions::from_mode(0o600))?;
     listener.set_nonblocking(true)?;
@@ -1051,7 +1063,7 @@ fn serve_once(root: &Path) -> Result<bool> {
                             }
                         }
                         if ready {
-                            shader(&paths, &settings, scale)?;
+                            config(root, &paths, &settings, scale)?;
                             rpc(
                                 &paths,
                                 panel.child.id(),

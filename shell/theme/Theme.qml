@@ -99,7 +99,7 @@ QtObject {
         const mapped = Object.assign({}, fallback, generated);
         mapped.background = oled ? "#000000" : "#ed" + (generated.background ?? "#171b22").slice(1);
         if (oled)
-            mapped.elevated = "#101010";
+            mapped.elevated = "#000000";
         return mapped;
     }
     readonly property color testBackground: "#202020"

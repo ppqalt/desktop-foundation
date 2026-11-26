@@ -274,6 +274,9 @@ pub fn niri(root: &Path, profile: &str, semantic: Option<&Value>) -> Result<Stri
         text = text.replace(&format!("@{key}@"), &value);
     }
     let mut overview = String::new();
+    if crate::ui_preferences::oled(root)? {
+        overview.push_str("backdrop-color \"#000000\"; ");
+    }
     if keyboard.overview_ctrl_scroll {
         // This setting requires the scoped compositor capability. Stock Niri
         // rejects it during deployment validation; never replace it with a

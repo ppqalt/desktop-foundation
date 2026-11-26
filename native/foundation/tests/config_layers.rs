@@ -148,7 +148,12 @@ fn appearance_and_desktop_commands_validate_preferences_and_stock_recovery() {
     assert_eq!(value["oled"], true);
     assert_eq!(
         render(),
-        rendered.replacen("animations {", "animations {\n    off;", 1)
+        rendered
+            .replacen("animations {", "animations {\n    off;", 1)
+            .replace(
+                "overview { workspace-corner-radius",
+                "overview { backdrop-color \"#000000\"; workspace-corner-radius"
+            )
     );
     fs::remove_file(&desktop).unwrap();
     fs::write(

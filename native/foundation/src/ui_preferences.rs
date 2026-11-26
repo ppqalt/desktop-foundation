@@ -2,6 +2,10 @@
 use serde_json::{Value, json};
 use std::{path::Path, time::Duration};
 
+pub fn oled(root: &Path) -> crate::Result<bool> {
+    Ok(crate::config_layers::desktop(root)?.settings["appearance"]["oled"] == true)
+}
+
 pub fn animations_disabled(root: &Path) -> crate::Result<bool> {
     Ok(crate::config_layers::desktop(root)?.settings["motion"]["animations"] == false)
 }

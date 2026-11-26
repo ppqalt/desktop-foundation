@@ -269,9 +269,22 @@ fn restart_wallpaper() -> Result<()> {
     Ok(())
 }
 
+fn refresh_browser_theme(root: &Path, palette: &Value) -> Result<Value> {
+    if !crate::ui_preferences::oled(root)? {
+        return browser_policy::refresh(root, render::role(palette, "elevated")?);
+    }
+    let status = browser_policy::status()?;
+    if status["color"].is_string()
+        && let Err(error) = browser_policy::remove(root)
+    {
+        eprintln!("OLED Black needs the managed Brave theme color cleared: {error}");
+    }
+    Ok(status)
+}
+
 fn reload(root: &Path, home: &Path, wallpaper: bool) -> Result<()> {
     let p = render::read(&home.join("current/semantic.json"))?;
-    let policy = browser_policy::refresh(root, render::role(&p, "elevated")?)?;
+    let policy = refresh_browser_theme(root, &p)?;
     if env::var_os("NIRI_SOCKET").is_some_and(|v| !v.is_empty()) {
         if wallpaper {
             restart_wallpaper()?;
@@ -310,7 +323,10 @@ fn reload(root: &Path, home: &Path, wallpaper: bool) -> Result<()> {
     }
     preferences::gtk_refresh(&preferences::directory()?)?;
     spotify_theme::run(root, "refresh")?;
-    if policy["enabled"] != true && home.join("brave-devtools.json").is_file() {
+    if !crate::ui_preferences::oled(root)?
+        && policy["enabled"] != true
+        && home.join("brave-devtools.json").is_file()
+    {
         process::checked(
             &[root
                 .join("scripts/brave-theme-reload")
@@ -588,7 +604,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
             false
         };
         if unchanged {
-            browser_policy::refresh(root, render::role(&p, "elevated")?)?;
+            refresh_browser_theme(root, &p)?;
         } else {
             let target = stage(
                 root,
