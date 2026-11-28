@@ -7,6 +7,7 @@ import "surfaces"
 import "components"
 import "theme"
 import "services" as Services
+import "screensavers"
 
 ShellRoot {
     id: root
@@ -18,6 +19,24 @@ ShellRoot {
     Services.MediaControl {
         id: mediaControl
         homePlayer: desktopSettings.settings.media.home_player
+    }
+    Services.ScreensaverState {
+        id: screensaverState
+        compositor: root.compositorBackend
+        mediaPlayers: mediaControl.players
+        captureActive: ["recording", "replay-recording"].includes(recordingState.phase) || (recordingState.phase === "starting" && !recordingState.state.replay)
+    }
+    LazyLoader {
+        active: screensaverState.active
+        SaverWindows {
+            settings: screensaverState.settings
+            renderActive: !screensaverState.poweredOff
+            onDismissed: Qt.callLater(screensaverState.dismiss)
+            onFailed: reason => {
+                screensaverState.error = reason;
+                Qt.callLater(screensaverState.dismiss);
+            }
+        }
     }
     Services.RecordingState {
         id: recordingState
@@ -78,6 +97,7 @@ ShellRoot {
         ControlCenter {
             rememberedState: controlCenterState
             recording: recordingState
+            screensaver: screensaverState
             handoff: root.handoffSurface === "controlCenter"
             sidebarStyle: root.controlCenterStyle
             targetScreen: root.launcherScreen
@@ -259,7 +279,22 @@ ShellRoot {
             Qt.callLater(() => Quickshell.reload(true));
             return "queued";
         }
+        function screensaverStatus(): string {
+            return JSON.stringify({
+                active: screensaverState.active,
+                error: screensaverState.error,
+                gameVisible: screensaverState.gameVisible,
+                videoPlaying: screensaverState.videoPlaying
+            });
+        }
+        function startScreensaver(): void {
+            screensaverState.start();
+        }
+        function stopScreensaver(): void {
+            screensaverState.dismiss();
+        }
         function reloadTheme(): void {
+            screensaverState.refresh();
             Theme.reload();
             desktopSettings.refresh();
             if (backdropLoader.item)

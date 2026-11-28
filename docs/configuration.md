@@ -97,3 +97,7 @@ equivalent: `falloffPower`, `inactiveDim`, `opacity.inactive`,
 `opacity.fullscreen`, `fullscreen.decorated`, blur `enabled`, `contrast`,
 `brightness` and `popupEnabled` are not activated by this change. Native
 fullscreen remains opaque; popup blur rules remain explicit in the Niri template.
+
+Screensaver selection, idle policy, OLED brightness and renderer controls use
+`config/screensaver.toml` with matching partial user overrides. Control Center →
+Screensaver edits the same TOML. See [native screensavers](screensavers.md).

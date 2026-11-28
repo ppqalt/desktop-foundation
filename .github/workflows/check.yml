@@ -43,7 +43,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install actual compositor and QML test dependencies
-        run: pacman -Syu --needed --noconfirm python quickshell niri weston swaylock mesa libglvnd fontconfig rust sqlite dav1d wayland dbus ttf-dejavu
+        run: pacman -Syu --needed --noconfirm python python-pillow nodejs quickshell niri weston swaylock mesa libglvnd fontconfig rust sqlite dav1d wayland dbus ttf-dejavu
       - name: Prepare unprivileged isolated test account
         run: |
           useradd --create-home df-test
@@ -58,3 +58,4 @@ jobs:
           runuser -u df-test -- fc-cache -f
           runuser -u df-test -- cargo build --locked --manifest-path native/foundation/Cargo.toml --bins
           runuser -u df-test -- env DF_REQUIRE_QML_TESTS=1 DF_RUN_NESTED_LOCK_TESTS=1 python -m unittest discover -s tests -p test_locking_qml.py -v
+          runuser -u df-test -- env DF_RUN_SCREENSAVER_GPU_TESTS=1 python -m unittest discover -s tests -p test_screensaver.py -v

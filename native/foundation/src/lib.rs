@@ -113,3 +113,5 @@ pub fn invalid(message: impl Into<String>) -> Error {
 pub mod locking;
 
 pub mod authentication;
+
+pub mod screensaver;

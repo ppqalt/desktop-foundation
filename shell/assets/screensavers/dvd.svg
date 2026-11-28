@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 120">
+<!-- Original vector interpretation of the classic DVD Video mark. -->
+<g fill="white" transform="skewX(-12)">
+<path d="M24 4h40c30 0 41 14 36 36S78 72 48 72H10zm15 15L30 57h17c17 0 27-7 30-19s-3-19-19-19z" fill-rule="evenodd"/>
+<path d="M96 4h22l12 44 32-44h23l-52 68h-17z"/>
+<path d="M182 4h29c30 0 41 14 36 36s-22 32-52 32h-29zm14 15-9 38h10c17 0 27-7 30-19s-3-19-19-19z" fill-rule="evenodd"/>
+</g><ellipse cx="120" cy="87" rx="112" ry="11" fill="white"/><ellipse cx="120" cy="87" rx="28" ry="3" fill="black"/>
+<text x="120" y="118" text-anchor="middle" fill="white" font-family="sans-serif" font-size="15" letter-spacing="12">VIDEO</text>
+</svg>

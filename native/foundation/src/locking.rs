@@ -198,6 +198,9 @@ fn serve(root: &Path) -> Result<()> {
 }
 fn ensure(root: &Path) -> Result<()> {
     systemctl(&["start", "desktop-foundation-lock.service"])?;
+    // Coverage is already compositor-enforced. This advisory stop only avoids
+    // rendering an ordinary screensaver underneath the secure locker.
+    let _ = crate::shell::call_now(root, &["stopScreensaver".into()]);
     let deadline = Instant::now() + Duration::from_secs(4);
     loop {
         let reply = process::run(

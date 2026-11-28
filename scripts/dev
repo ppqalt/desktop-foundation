@@ -12,6 +12,7 @@ Desktop Foundation development
   scripts/dev check                         Formatting, lint and native checks
   scripts/dev test                          Native and offscreen QML tests
   scripts/dev test-python                   Python regression suite
+  scripts/dev shaders                      Rebuild portable screensaver shaders
   scripts/dev format                        Format Bash, QML and Rust
   scripts/dev bench [ARGS]                  Finite runtime measurements
   scripts/dev bootstrap --dev               Install development dependencies
@@ -59,6 +60,11 @@ test-python)
 	cargo build --locked --manifest-path native/foundation/Cargo.toml --bins
 	python3 -m compileall -q scripts tools
 	exec python3 -m unittest discover -s tests "$@"
+	;;
+shaders)
+	for shader in "$root"/shell/screensavers/shaders/*.frag; do
+		/usr/lib/qt6/bin/qsb --glsl '100 es,120,150' --hlsl 50 --msl 12 -o "$shader.qsb" "$shader"
+	done
 	;;
 format)
 	while IFS= read -r file; do

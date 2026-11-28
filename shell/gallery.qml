@@ -7,6 +7,7 @@ import Quickshell.Io
 import "theme"
 import "components"
 import "surfaces"
+import "screensavers"
 
 // Developer preview of production components. This has no system backends.
 ShellRoot {
@@ -25,6 +26,7 @@ ShellRoot {
         property real sampleStart: 253
         property real sampleEnd: 300
         property real samplePlayhead: 253
+        property bool saverPreview: false
         property bool inputsDisabled: false
         property bool mirroredPreview: false
         property real previewZoom: 1.0
@@ -109,7 +111,9 @@ ShellRoot {
                         {
                             name: "Power"
                         },
-                        {name: "Session lock"}
+                        {
+                            name: "Session lock"
+                        }
                     ]
                     onActivated: index => {
                         const items = [null, actionsGroup, inputGroup, desktopGroup, motionGroup, powerGroup, lockGroup];
@@ -120,12 +124,21 @@ ShellRoot {
                 ControlGroup {
                     id: lockGroup
                     Layout.fillWidth: true
-                    Text { text: "Session lock"; color: Material.colors.on_surface; font.family: Theme.typography.family; font.pixelSize: Material.type.titleMedium }
+                    Text {
+                        text: "Session lock"
+                        color: Material.colors.on_surface
+                        font.family: Theme.typography.family
+                        font.pixelSize: Material.type.titleMedium
+                    }
                     LockContent {
                         Layout.fillWidth: true
                         implicitHeight: 240
                         accountName: "Example account"
-                        onSubmitted: { takeResponse(); errorText = "Incorrect password"; focusPassword(); }
+                        onSubmitted: {
+                            takeResponse();
+                            errorText = "Incorrect password";
+                            focusPassword();
+                        }
                         onCancelled: errorText = ""
                     }
                 }
@@ -682,6 +695,57 @@ ShellRoot {
                         compact: true
                         visible: powerExample.armed >= 0
                         onClicked: powerExample.cancelConfirmation()
+                    }
+                }
+                ControlGroup {
+                    id: saverGroup
+                    Layout.fillWidth: true
+                    Text {
+                        text: "Screensavers"
+                        color: Material.colors.on_surface
+                        font.family: Theme.typography.family
+                        font.pixelSize: Material.type.titleMedium
+                    }
+                    QtObject {
+                        id: saverExample
+                        property var settings: ({
+                                general: {
+                                    selected: "matrix",
+                                    enabled: true,
+                                    brightness: 0.8,
+                                    speed: 1,
+                                    size: 1,
+                                    idle_seconds: 120,
+                                    display_off_seconds: 0,
+                                    fps_limit: 0
+                                },
+                                matrix: {
+                                    columns: 80,
+                                    trail_length: 0.75,
+                                    glyph_cycle: 0.03,
+                                    bloom: 0.15
+                                },
+                                dvd: {
+                                    width: 220,
+                                    speed: 180
+                                }
+                            })
+                        property string error: ""
+                        property bool saving: false
+                        function start(): void {
+                            window.saverPreview = !window.saverPreview;
+                        }
+                        function save(key, value): void {
+                            const next = JSON.parse(JSON.stringify(settings));
+                            const parts = key.split(".");
+                            next[parts[0]][parts[1]] = value;
+                            settings = next;
+                        }
+                    }
+                    SaverSettings {
+                        Layout.fillWidth: true
+                        controller: saverExample
+                        previewActive: window.saverPreview && saverGroup.y * window.previewZoom < galleryScroll.contentY + galleryScroll.height && (saverGroup.y + saverGroup.height) * window.previewZoom > galleryScroll.contentY
                     }
                 }
                 MotionGallery {
