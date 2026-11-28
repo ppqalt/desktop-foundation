@@ -108,13 +108,6 @@ ShellRoot {
                 expectArrow(Qt.Key_Right, "recordingAction", "Right does not jump to a lower section");
                 expectArrow(Qt.Key_Down, "replayToggle", "Down reaches replay toggle");
                 expectArrow(Qt.Key_Left, "saveReplay", "Left reaches replay save");
-                expectArrow(Qt.Key_Down, "screensaverSettingsAction", "Down reaches screensaver settings");
-                panel.key(Qt.Key_Return);
-                panel.settle();
-                fixture.check(panel.page === "screensaver", "Screensaver opens from keyboard");
-                panel.key(Qt.Key_Escape);
-                panel.settle();
-                fixture.check(find(panel.contentItem, "screensaverSettingsAction").activeFocus, "Screensaver back restores its initiating control");
                 expectArrow(Qt.Key_Down, "cachyUpdateShortcut", "Down reaches updates");
                 expectArrow(Qt.Key_Left, "updateDetails", "Left reaches Cachy Update Details");
                 expectArrow(Qt.Key_Right, "cachyUpdateShortcut", "Right reaches Cachy Update Check");
@@ -125,7 +118,6 @@ ShellRoot {
                 expectArrow(Qt.Key_Down, "wallpaper-3", "Down reaches the wallpaper grid");
                 expectArrow(Qt.Key_Left, "wallpaper-2", "Left stays in wallpaper row");
                 expectArrow(Qt.Key_Up, "updateDetails", "Up leaves wallpaper grid for nearest update control");
-                expectArrow(Qt.Key_Up, "screensaverSettingsAction", "Up reaches screensaver settings");
                 expectArrow(Qt.Key_Up, "saveReplay", "Up reaches adjacent replay row instead of skipping it");
                 expectArrow(Qt.Key_Left, "saveReplay", "Left clamps at replay row edge");
                 // Return up through the rows, still using arrows alone.

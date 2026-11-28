@@ -1,23 +1,21 @@
 # Native screensavers
 
-Control Center → Screensaver selects Matrix or DVD Bounce, previews the actual
-production renderer, and changes the common and effect-specific controls. The
-component gallery uses the same settings component and renderer with local state.
-Click Start there to toggle its preview; it never activates the desktop saver.
+Screensavers are configured through TOML only. There is no Control Center or
+gallery settings panel. AltGr+S (Niri's Mod5+S) starts the selected screensaver;
+`scripts/foundation screensaver start` provides the same action from a terminal.
 
 Defaults follow the owner's choices: Matrix, two idle minutes, no display-off,
-no lock on activation. Music continues. Any key, button, wheel or pointer movement
-dismisses the saver. Existing secure session locking remains independent and
+no lock on activation. Music continues. Any key press or mouse button dismisses the saver. Pointer movement and scrolling
+leave it running. Existing secure session locking remains independent and
 compositor-enforced. This screensaver is not a lock screen.
 
 ## Configuration and lifecycle
 
 `config/screensaver.toml` is the base. Sorted user `screensaver.d/*.toml` files and
 `~/.config/desktop-foundation/screensaver.toml` provide partial overrides through
-the existing bounded TOML loader. UI edits validate the complete effective result
-before atomic publication, serialize writers, preserve unrelated keys, and retain
-the original user file as `screensaver.toml.before-ui`. TOML comments are not
-preserved by the serializer. Invalid initial files leave the saver disabled with an error. A later invalid
+the existing bounded TOML loader. The optional CLI setter validates the complete effective result
+before atomic publication, serializes writers, preserves unrelated keys, and retains
+the original user file as `screensaver.toml.before-ui`. TOML comments are not preserved by the serializer. Invalid initial files leave the saver disabled with an error. A later invalid
 reload retains the last validated settings and reports the error.
 
 ```
@@ -28,8 +26,9 @@ scripts/foundation screensaver stop
 scripts/foundation config reload
 ```
 
-Quickshell owns one idle-notify subscription for activation and a separate raw
-input subscription for dismissal. Both are event driven; no idle daemon, browser,
+Quickshell owns one idle-notify subscription for activation. Activation is
+latched so later mouse motion does not dismiss the saver. Output surfaces handle
+key presses and mouse buttons for dismissal. It is event driven; no idle daemon, browser,
 continuous process scans or pixel-change polling are introduced. The existing
 swayidle locker retains its own lock/suspend responsibility. New visible process
 IDs trigger a bounded native Steam metadata check; environment contents are never
@@ -61,6 +60,22 @@ default. If enabled, DF uses Niri's monitor-power actions and wakes on dismissal
 Animation scheduling stops while outputs are off. Unexpected compositor/helper
 failures appear as errors rather than a claimed successful transition.
 
+## Independent effect settings
+
+`[general]` contains selection and idle policy only. `[matrix]` owns brightness,
+speed, size, fps_limit, columns, trail_length, glyph_cycle and bloom. `[dvd]` owns
+brightness, speed (logical pixels/second), size, fps_limit and width. Changing a
+Matrix value cannot change DVD playback, or vice versa.
+
+Legacy shared render keys are resolved after all layers have merged. `scripts/foundation
+screensaver migrate` converts the main user file to independent tables and retains
+its original bytes as `screensaver.toml.before-independent-controls`. Legacy DVD
+speed is multiplied by the old shared speed to preserve its previous motion.
+Migration writes a single schema-version-2 snapshot of the effective values.
+It is idempotent; drop-ins remain untouched, and their old shared keys are ignored
+by the versioned snapshot. CLI setters perform this migration before new edits.
+After manual edits, apply with `scripts/foundation config reload`.
+
 ## Rendering and upstream provenance
 
 Matrix uses Rezmason/matrix's classic glyph atlas and ports its column-rain,
@@ -80,11 +95,11 @@ DVD uses an original vector interpretation of the logo with saturated collision
 colors, triangular time-based reflection and no near-corner snapping or forced hits.
 Long frames can cross several walls without escaping the output bounds.
 
-`fps_limit=0` follows each output's Qt/Wayland frame clock. The renderer requests
+`matrix.fps_limit=0` and `dvd.fps_limit=0` follow each output's Qt/Wayland frame clock. The renderer requests
 no fixed 60 Hz cap or fixed output dimensions. Actual 1440p/280 Hz presentation
 and GPU cost require physical measurements; software-rendered shader tests do not
 establish that performance. Optional frame caps trade fluidity for power use.
-Hidden previews and inactive saver surfaces do no animation work.
+Inactive saver surfaces do no animation work.
 
 Portable shader bundles are checked in so fresh installs do not need shader
 compilation tools. Sources remain adjacent; rebuild with `scripts/dev shaders`

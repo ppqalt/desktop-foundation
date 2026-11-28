@@ -1,22 +1,26 @@
 # Partial user overrides: ~/.config/desktop-foundation/screensaver.toml
 [general]
+schema_version = 2
 enabled = true
 selected = "matrix"
 idle_seconds = 120
 display_off_seconds = 0 # Additional seconds after activation; 0 disables.
-brightness = 0.8
-speed = 1.0
-size = 1.0
-fps_limit = 0 # 0 follows each output's frame clock.
 # Comma-separated exact Niri app IDs for games without Steam metadata.
 exclude_apps = ""
 
 [matrix]
+brightness = 0.8
+speed = 1.0
+size = 1.0
+fps_limit = 0 # 0 follows the output frame clock.
 columns = 80
 trail_length = 0.75
 glyph_cycle = 0.03
 bloom = 0.15
 
 [dvd]
+brightness = 0.8
+size = 1.0
+fps_limit = 0
 width = 220
-speed = 180.0 # Logical pixels per second at general.speed = 1.
+speed = 180.0 # Logical pixels per second.

@@ -41,26 +41,16 @@ Scope {
                 focus: true
                 Keys.onPressed: event => {
                     event.accepted = true;
-                    root.dismissed();
+                    if (!event.isAutoRepeat)
+                        root.dismissed();
                 }
                 MouseArea {
                     anchors.fill: parent
-                    hoverEnabled: true
+                    hoverEnabled: false
                     acceptedButtons: Qt.AllButtons
                     cursorShape: Qt.BlankCursor
-                    property bool positioned: false
-                    property point previous: Qt.point(-1, -1)
                     onPressed: root.dismissed()
-                    onWheel: wheel => {
-                        wheel.accepted = true;
-                        root.dismissed();
-                    }
-                    onPositionChanged: mouse => {
-                        if (positioned && (mouse.x !== previous.x || mouse.y !== previous.y))
-                            root.dismissed();
-                        previous = Qt.point(mouse.x, mouse.y);
-                        positioned = true;
-                    }
+                    onWheel: wheel => wheel.accepted = true
                 }
             }
         }

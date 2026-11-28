@@ -28,11 +28,6 @@ ShellRoot {
         width: 720
         height: 700
         visible: true
-        SaverSettings {
-            anchors.fill: parent
-            controller: state
-            previewActive: false
-        }
         TestCase {
             name: "ScreensaverPolicy"
             when: window.visible
@@ -42,6 +37,9 @@ ShellRoot {
             }
             function test_idle_music_video_pause_game_and_manual() {
                 tryVerify(() => state.active, 3000);
+                state.idle.enabled = false;
+                verify(state.active, "Leaving idle due to pointer movement must not dismiss an active saver");
+                state.idle.enabled = true;
                 state.mediaPlayers = [
                     {
                         isPlaying: true,
@@ -63,7 +61,10 @@ ShellRoot {
                         }
                     }
                 ];
-                verify(!state.active, "Playing video must suppress activation");
+                verify(state.active, "New background activity must not dismiss an already active saver");
+                state.dismiss();
+                wait(100);
+                verify(!state.active, "Playing video must suppress new activation");
                 state.mediaPlayers = [
                     {
                         isPlaying: false,
@@ -74,7 +75,7 @@ ShellRoot {
                         }
                     }
                 ];
-                verify(state.active, "Paused video must allow activation");
+                tryVerify(() => state.active, 3000, "Paused video must allow activation");
                 fakeCompositor.rawWindows = [
                     {
                         workspace_id: 1,
@@ -82,17 +83,19 @@ ShellRoot {
                         pid: null
                     }
                 ];
-                verify(!state.active, "Game pause menus still inhibit");
+                verify(state.active, "A new visible process must not unmap the active saver");
+                state.dismiss();
+                wait(100);
+                verify(!state.active, "Game pause menus still inhibit new activation");
                 state.start();
                 tryVerify(() => state.active, 3000, "Manual start is explicit");
                 state.dismiss();
                 verify(!state.active, "Dismissal must persist until new activity");
-                fakeCompositor.rawWindows = [];
-                state.dismissedUntilActivity = false;
                 state.captureActive = true;
+                fakeCompositor.rawWindows = [];
                 verify(!state.active, "Ordinary recording must inhibit");
                 state.captureActive = false;
-                verify(state.active);
+                tryVerify(() => state.active, 3000);
             }
             function cleanupTestCase() {
                 console.log("DF_SAVER_STATE_PASS");

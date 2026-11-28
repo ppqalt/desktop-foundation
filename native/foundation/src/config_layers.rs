@@ -48,7 +48,7 @@ fn merge(base: &mut Value, change: Value, key: &str) -> Result<()> {
                 .ok_or_else(|| invalid(format!("Unknown setting {key}")))?;
             merge(target, value.clone(), &key)?;
         }
-    } else if (base.is_number() && change.is_number())
+    } else if ((base.is_number() || base.is_null()) && change.is_number())
         || (base.is_boolean() && change.is_boolean())
         || (base.is_string() && change.is_string())
     {
@@ -60,6 +60,16 @@ fn merge(base: &mut Value, change: Value, key: &str) -> Result<()> {
 }
 
 pub fn load_at(root: &Path, name: &str, profile: Option<&str>, config: &Path) -> Result<Effective> {
+    load_at_with(root, name, profile, config, Ok)
+}
+
+pub fn load_at_with(
+    root: &Path,
+    name: &str,
+    profile: Option<&str>,
+    config: &Path,
+    normalize: impl FnOnce(Value) -> Result<Value>,
+) -> Result<Effective> {
     if name.is_empty()
         || !name
             .bytes()
@@ -69,7 +79,7 @@ pub fn load_at(root: &Path, name: &str, profile: Option<&str>, config: &Path) ->
     }
     let base = root.join("config").join(format!("{name}.toml"));
     let mut result = Effective {
-        settings: read(&base)?,
+        settings: normalize(read(&base)?)?,
         sources: vec![base],
     };
     let mut paths = Vec::new();

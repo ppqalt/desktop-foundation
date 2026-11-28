@@ -43,12 +43,51 @@ assert.strictEqual(reflect(0, 50, 1, 50).position, 50);
             self.assertEqual(run('set', 'matrix.bloom', '0.1').returncode, 0)
             path = Path(tmp)/'desktop-foundation/screensaver.toml'
             before = path.read_bytes()
-            self.assertNotEqual(run('set', 'general.brightness', '20').returncode, 0)
+            self.assertNotEqual(run('set', 'matrix.brightness', '20').returncode, 0)
             self.assertEqual(path.read_bytes(), before)
             value = json.loads(run('settings').stdout)['settings']
             self.assertEqual(value['general']['selected'], 'dvd')
             self.assertEqual(value['matrix']['bloom'], 0.1)
             self.assertEqual(value['general']['idle_seconds'], 120)
+
+    def test_legacy_controls_migrate_without_losing_values(self):
+        binary=ROOT/'native/foundation/target/debug/desktop-foundationctl'
+        with tempfile.TemporaryDirectory(prefix='df-saver-migrate-') as tmp:
+            directory=Path(tmp)/'desktop-foundation';directory.mkdir()
+            path=directory/'screensaver.toml'
+            old='[general]\nbrightness=1\nspeed=0.6\nsize=1.15\nfps_limit=280\n[dvd]\nspeed=250\n'
+            path.write_text(old)
+            env=dict(os.environ,XDG_CONFIG_HOME=tmp)
+            command=[str(binary),'--root',str(ROOT),'screensaver']
+            subprocess.run(command+['migrate'],env=env,check=True,capture_output=True,timeout=5)
+            self.assertEqual((directory/'screensaver.toml.before-independent-controls').read_text(),old)
+            first=path.read_bytes()
+            subprocess.run(command+['migrate'],env=env,check=True,capture_output=True,timeout=5)
+            self.assertEqual(path.read_bytes(),first)
+            value=json.loads(subprocess.check_output(command+['settings'],env=env,text=True))['settings']
+            self.assertAlmostEqual(value['matrix']['speed'],0.6)
+            self.assertAlmostEqual(value['dvd']['speed'],150)
+            self.assertEqual(value['dvd']['fps_limit'],280)
+            subprocess.run(command+['set','matrix.brightness','0.5'],env=env,check=True,capture_output=True,timeout=5)
+            value=json.loads(subprocess.check_output(command+['settings'],env=env,text=True))['settings']
+            self.assertEqual(value['matrix']['brightness'],0.5)
+            self.assertEqual(value['dvd']['brightness'],1)
+
+    def test_legacy_layering_and_new_speed_set(self):
+        binary=ROOT/'native/foundation/target/debug/desktop-foundationctl'
+        for reverse in (False, True):
+            with tempfile.TemporaryDirectory(prefix='df-saver-layer-') as tmp:
+                directory=Path(tmp)/'desktop-foundation';(directory/'screensaver.d').mkdir(parents=True)
+                a='[dvd]\nspeed=300.0\n';b='[general]\nspeed=2.0\n'
+                (directory/'screensaver.d/10-old.toml').write_text(b if reverse else a)
+                (directory/'screensaver.toml').write_text(a if reverse else b)
+                env=dict(os.environ,XDG_CONFIG_HOME=tmp)
+                cmd=[str(binary),'--root',str(ROOT),'screensaver']
+                def settings(): return json.loads(subprocess.check_output(cmd+['settings'],env=env,text=True))['settings']
+                self.assertEqual(settings()['dvd']['speed'],600)
+                subprocess.run(cmd+['set','dvd.speed','180'],env=env,check=True,capture_output=True,timeout=5)
+                self.assertEqual(settings()['dvd']['speed'],180)
+                self.assertEqual(settings()['matrix']['speed'],2)
 
     def test_steam_identity_is_bounded_and_does_not_return_environment(self):
         binary = ROOT/'native/foundation/target/debug/desktop-foundationctl'
@@ -153,6 +192,10 @@ ShellRoot {
    if (!outputs || outputs.length!==Quickshell.screens.length) { console.error("Missing output surfaces");Qt.exit(1);return; }
    const item=outputs[0].contentItem;
    driver.parent=item;
+   driver.mouseMove(item,20,20);
+   driver.mouseMove(item,30,30);
+   driver.wait(30);
+   console.log("DF_SAVER_MOTION_RETAINED");
    '''+('driver.keyClick(Qt.Key_Escape);' if action=='key' else 'driver.mouseClick(item,10,10);')+'''
   }
  }
@@ -163,6 +206,7 @@ ShellRoot {
                     log=(base/('dismiss-'+action+'.log')).read_text()
                     self.assertEqual(app.returncode,0,log)
                     self.assertIn('DF_SAVER_DISMISS_PASS',log)
+                    self.assertIn('DF_SAVER_MOTION_RETAINED',log)
                     self.assertNotRegex(log,r'ERROR|ReferenceError|TypeError')
 
 

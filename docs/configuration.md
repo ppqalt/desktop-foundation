@@ -99,5 +99,5 @@ equivalent: `falloffPower`, `inactiveDim`, `opacity.inactive`,
 fullscreen remains opaque; popup blur rules remain explicit in the Niri template.
 
 Screensaver selection, idle policy, OLED brightness and renderer controls use
-`config/screensaver.toml` with matching partial user overrides. Control Center →
-Screensaver edits the same TOML. See [native screensavers](screensavers.md).
+`config/screensaver.toml` with matching partial user overrides. Matrix and DVD use independent tables;
+AltGr+S starts the selected saver. Configuration is TOML only. See [native screensavers](screensavers.md).

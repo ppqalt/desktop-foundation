@@ -15,8 +15,6 @@ trap cleanup EXIT
 mkdir -p "$base/shell/surfaces" "$base/native/foundation/target/release" "$base/scripts"
 for leaf in home runtime config state cache data; do mkdir -m 700 "$base/$leaf"; done
 ln -s "$root/shell/components" "$base/shell/components"
-ln -s "$root/shell/screensavers" "$base/shell/screensavers"
-ln -s "$root/shell/assets" "$base/shell/assets"
 ln -s "$root/shell/theme" "$base/shell/theme"
 if [[ -n ${DF_CONTROL_STATE_SOURCE:-} ]]; then
 	cp -r "$root/shell/services" "$base/shell/services"

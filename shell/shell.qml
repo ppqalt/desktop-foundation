@@ -97,7 +97,6 @@ ShellRoot {
         ControlCenter {
             rememberedState: controlCenterState
             recording: recordingState
-            screensaver: screensaverState
             handoff: root.handoffSurface === "controlCenter"
             sidebarStyle: root.controlCenterStyle
             targetScreen: root.launcherScreen

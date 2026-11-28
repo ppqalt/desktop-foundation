@@ -8,7 +8,6 @@ import Quickshell.Io
 import Quickshell.Wayland
 import "../theme"
 import "../components"
-import "../screensavers"
 
 // qmllint disable uncreatable-type
 PanelWindow {
@@ -26,7 +25,6 @@ PanelWindow {
     visible: !superseded
     property bool closing: false
     property string nextSurface: ""
-    property var screensaver: null
     property string page: "overview"
     property var returnFocus: null
     property int pageFocusReason: Qt.OtherFocusReason
@@ -538,8 +536,7 @@ PanelWindow {
                                     overview: "",
                                     audio: "Audio",
                                     network: "Network",
-                                    replay: "Save Replay",
-                                    screensaver: "Screensaver"
+                                    replay: "Save Replay"
                                 })[root.page]
                             color: Material.colors.on_surface
                             font.family: Theme.typography.family
@@ -795,26 +792,6 @@ PanelWindow {
                                         root.navigate("replay", replayControl.saveButton);
                                         replayEditor.open();
                                     }
-                                }
-                            }
-                            ControlGroup {
-                                Layout.fillWidth: true
-                                visible: root.page === "overview"
-                                ControlAction {
-                                    Layout.fillWidth: true
-                                    objectName: "screensaverSettingsAction"
-                                    text: "Screensaver"
-                                    symbol: "blur_on"
-                                    onClicked: root.navigate("screensaver", this)
-                                }
-                            }
-                            Loader {
-                                Layout.fillWidth: true
-                                active: root.page === "screensaver"
-                                visible: active
-                                sourceComponent: SaverSettings {
-                                    previewActive: !root.closing
-                                    controller: root.screensaver
                                 }
                             }
                             ReplayEditor {

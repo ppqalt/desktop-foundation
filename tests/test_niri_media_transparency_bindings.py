@@ -18,6 +18,7 @@ class NiriMediaTransparencyBindings(unittest.TestCase):
         commands = {}
         for key, command in found:
             commands.setdefault(key, []).append(command.replace(r'\"', '"'))
+        self.assertEqual(commands.get("Mod5+S"), ['exec "$DF_FOUNDATION_ROOT/scripts/foundation" screensaver start'])
         self.assertEqual(commands.get("Insert"), ['exec "$DF_FOUNDATION_ROOT/scripts/foundation" shell call nextMedia'])
         self.assertEqual(commands.get("Delete"), ['exec "$DF_FOUNDATION_ROOT/scripts/foundation" shell call previousMedia'])
         self.assertEqual(commands.get("Home"), ['exec "$DF_FOUNDATION_ROOT/scripts/foundation" shell call toggleOtherMedia'])
@@ -39,6 +40,8 @@ class NiriMediaTransparencyBindings(unittest.TestCase):
         self.assertIsNotNone(match)
         self.assertRegex(match.group(1), r'\[\s*Pause\s*,\s*Break\s*\]')
         self.assertIn('PC_CONTROL_LEVEL2', match.group(1))
+        self.assertRegex(result.stdout, r'key <RALT>\s*\{[^}]*ISO_Level3_Shift')
+        self.assertIn('modifier_map Mod5', result.stdout)
 
 
     def test_pause_keysym_remains_pause_with_shift(self):

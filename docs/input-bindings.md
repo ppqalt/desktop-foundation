@@ -30,6 +30,7 @@ new configuration is published.
 | Super+B | Bluetooth |
 | Super+X | System monitor |
 | Super+Z | Control Center |
+| AltGr+S | Start the selected screensaver |
 | Super+Y | Local AI |
 | Insert / Delete | Next / previous track in Spotify, falling back to End's media player |
 | Pause/Break | Toggle full Transparency Mode with playback ducking |

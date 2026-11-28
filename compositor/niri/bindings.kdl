@@ -1,5 +1,6 @@
 // Finnish keysyms: slash = Shift+7. Only one binding consumes that chord.
 binds {
+    "Mod5+S" repeat=false { spawn-sh "exec \"$DF_FOUNDATION_ROOT/scripts/foundation\" screensaver start"; }
     "Insert" repeat=false { spawn-sh "exec \"$DF_FOUNDATION_ROOT/scripts/foundation\" shell call nextMedia"; }
     "Delete" repeat=false { spawn-sh "exec \"$DF_FOUNDATION_ROOT/scripts/foundation\" shell call previousMedia"; }
     "Pause" repeat=false { spawn-sh "exec \"$DF_FOUNDATION_ROOT/scripts/transparency\" toggle"; }

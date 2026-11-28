@@ -15,7 +15,8 @@ QtObject {
     property bool manual: false
     property bool lockChecked: false
     property bool sessionLocked: true
-    property bool dismissedUntilActivity: false
+    property bool automatic: false
+    property bool pendingAutomatic: false
     property var gamePids: []
     property string checkedPids: ""
     readonly property var visibleWindows: (compositor?.rawWindows ?? []).filter(w => (compositor?.rawWorkspaces ?? []).some(s => s.id === w.workspace_id && s.is_active))
@@ -24,7 +25,16 @@ QtObject {
     // Native inhibitors handle browser video. Audio-only MPRIS sessions must not
     // be guessed to be video from their client name (VLC and browsers do both).
     readonly property bool videoPlaying: mediaPlayers.some(p => p.isPlaying && /\.(mp4|mkv|webm|mov|avi|m4v|mpeg|mpg)(?:[?#]|$)/i.test(p.metadata?.["xesam:url"] ?? ""))
-    readonly property bool active: settings !== null && lockChecked && !sessionLocked && !dismissedUntilActivity && (manual || (settings.general.enabled && compositor?.ready && idle.isIdle && visiblePids === checkedPids && !gameVisible && !videoPlaying && !captureActive))
+    readonly property bool eligible: settings !== null && settings.general.enabled && compositor?.ready && idle.isIdle && visiblePids === checkedPids && !gameVisible && !videoPlaying && !captureActive
+    readonly property bool active: settings !== null && lockChecked && !sessionLocked && (manual || automatic)
+    onEligibleChanged: {
+        if (eligible && !active && !lockCheck.running)
+            checkLock(true);
+    }
+    onSettingsChanged: {
+        if (settings && !settings.general.enabled)
+            automatic = false;
+    }
     onVisiblePidsChanged: gameCheck.restart()
     function refresh(): void {
         if (!read.running)
@@ -32,12 +42,12 @@ QtObject {
     }
     function start(): void {
         if (settings) {
-            dismissedUntilActivity = false;
             manual = true;
             checkLock();
         }
     }
-    function checkLock(): void {
+    function checkLock(automaticRequest = false): void {
+        pendingAutomatic = automaticRequest;
         lockChecked = false;
         if (!lockCheck.running)
             lockCheck.running = true;
@@ -47,19 +57,17 @@ QtObject {
         onFinished: code => {
             root.sessionLocked = code !== 0 || response.locked !== false;
             root.lockChecked = true;
+            if (root.pendingAutomatic && root.eligible && !root.sessionLocked)
+                root.automatic = true;
+            root.pendingAutomatic = false;
             if (code !== 0)
                 root.error = failure;
         }
     }
     function dismiss(): void {
+        pendingAutomatic = false;
         manual = false;
-        dismissedUntilActivity = true;
-    }
-    function save(key, value): void {
-        if (write.running)
-            return;
-        write.command = [root.backend, "screensaver", "set", key, String(value)];
-        write.running = true;
+        automatic = false;
     }
     property ControlRequest read: ControlRequest {
         command: [root.backend, "screensaver", "settings"]
@@ -72,37 +80,13 @@ QtObject {
                 root.error = failure;
         }
     }
-    property ControlRequest write: ControlRequest {
-        onFinished: code => {
-            if (code === 0) {
-                root.settings = response.settings;
-                root.error = "";
-            } else
-                root.error = failure;
-        }
-    }
-    readonly property bool saving: write.running
-    property IdleMonitor inputActivity: IdleMonitor {
-        enabled: true
-        timeout: 0.01
-        respectInhibitors: false
-        onIsIdleChanged: {
-            if (!isIdle && root.active)
-                root.dismiss();
-        }
-    }
     property IdleMonitor idle: IdleMonitor {
         enabled: root.settings !== null
         timeout: root.settings?.general.idle_seconds ?? 120
         respectInhibitors: true
         onIsIdleChanged: {
-            if (isIdle)
-                root.checkLock();
-            else {
-                root.lockChecked = false;
-                root.manual = false;
-                root.dismissedUntilActivity = false;
-            }
+            if (isIdle && root.eligible && !root.active)
+                root.checkLock(true);
         }
     }
     property Timer gameCheck: Timer {
