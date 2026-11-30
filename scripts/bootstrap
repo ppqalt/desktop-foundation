@@ -63,6 +63,8 @@ for option in "$@"; do
 	--personal) add_manifest personal ;;
 	--standard) add_manifest standard ;;
 	--cachyos-host) add_manifest cachyos-host ;;
+	--cachyos-host-focused) add_manifest cachyos-host-focused ;;
+	--wallpaper) add_manifest wallpaper ;;
 	--recording) add_manifest recording ;;
 	--niri-build) add_manifest niri-build ;;
 	--firmware) install_firmware=true ;;

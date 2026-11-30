@@ -57,8 +57,8 @@ ShellRoot {
     readonly property bool popupBackdropRequested: (root.launcherEnabled && !root.launcher?.superseded && !root.launcher?.closing) || (root.clipboardEnabled && !root.clipboard?.superseded && !root.clipboard?.closing) || (root.bluetoothEnabled && !bluetoothLoader.item?.superseded && !bluetoothLoader.item?.closing) || (root.powerEnabled && !powerLoader.item?.superseded && !powerLoader.item?.closing) || ["launcher", "clipboard", "bluetooth", "power"].includes(surfaceRouter.pending)
     ClockVisibility {
         id: clockVisibility
-        enabled: !root.widgetPerformance && Quickshell.env("DF_CLOCK_AT_LOGIN") === "1"
-        autoReveal: !root.widgetPerformance
+        enabled: desktopSettings.settings.widgets?.clock_at_login_allowed === true && !root.widgetPerformance && Quickshell.env("DF_CLOCK_AT_LOGIN") === "1"
+        autoReveal: desktopSettings.settings.widgets?.recording !== false && !root.widgetPerformance
         recordingPhase: recordingState.phase
     }
     property alias clockEnabled: clockVisibility.enabled
@@ -76,7 +76,7 @@ ShellRoot {
     property bool controlCenterEnabled: false
     Services.ControlCenterState {
         id: controlCenterState
-        live: !root.widgetPerformance || root.controlCenterEnabled
+        live: desktopSettings.settings.widgets?.wallpaper_only !== true && (!root.widgetPerformance || root.controlCenterEnabled)
     }
     property var controlCenterStyle: ({
             width: 720,
@@ -90,6 +90,8 @@ ShellRoot {
         id: controlCenterLoader
         active: root.controlCenterEnabled
         ControlCenter {
+            wallpaperOnly: desktopSettings.settings.widgets?.wallpaper_only === true
+            recordingEnabled: desktopSettings.settings.widgets?.recording !== false
             rememberedState: controlCenterState
             recording: recordingState
             handoff: root.handoffSurface === "controlCenter"

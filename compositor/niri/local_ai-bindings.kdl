@@ -1,0 +1,3 @@
+binds {
+    "Super+Y" repeat=false { spawn-sh "exec \"$DF_FOUNDATION_ROOT/scripts/local-ai\" start"; }
+}

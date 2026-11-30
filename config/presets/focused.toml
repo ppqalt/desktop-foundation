@@ -1,0 +1,7 @@
+[widgets]
+wallpaper_only = true
+clock_at_login_allowed = false
+recording = false
+transparency = false
+local_ai = false
+monitor = false

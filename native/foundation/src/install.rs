@@ -8,6 +8,7 @@ use std::{fs, path::Path, process::Command, time::Duration};
 pub struct Options {
     pub personal: bool,
     pub standard: bool,
+    pub focused: bool,
     pub extras: Vec<String>,
     pub greeter: bool,
     pub auto_greeter: bool,
@@ -28,6 +29,7 @@ impl Options {
         let mut o = Self {
             personal: false,
             standard: false,
+            focused: false,
             extras: Vec::new(),
             greeter: true,
             auto_greeter: true,
@@ -50,12 +52,15 @@ impl Options {
                 arg if arg.starts_with("--profile=") || arg.starts_with("--hardware-profile=") => {
                     o.profile = arg.split_once('=').expect("matched option").1.into();
                 }
-                "--core" | "--minimal" | "--personal" | "--everything" | "--standard" => {
+                "--core" | "--minimal" | "--personal" | "--everything" | "--standard"
+                | "--focused" => {
                     let personal = matches!(args[i].as_str(), "--personal" | "--everything");
                     let selected = if personal {
                         "personal"
                     } else if args[i] == "--standard" {
                         "standard"
+                    } else if args[i] == "--focused" {
+                        "focused"
                     } else {
                         "minimal"
                     };
@@ -65,6 +70,7 @@ impl Options {
                     layer = Some(selected);
                     o.personal = personal;
                     o.standard = selected == "standard";
+                    o.focused = selected == "focused";
                 }
                 "--extra" => {
                     i += 1;
@@ -640,6 +646,12 @@ pub fn execute(
     }
     let o = &resolved;
     let host_defaults = o.host_defaults && r.cachyos();
+    let bundled_apps = o.standard || o.focused;
+    let host_group = if o.focused {
+        "cachyos-host-focused"
+    } else {
+        crate::install_host::GROUP
+    };
     let recording_selected = o.personal || o.standard || o.extras.iter().any(|e| e == "recording");
     if (o.check || !o.packages) && recording_selected {
         check_recording_tools(r)?;
@@ -650,9 +662,9 @@ pub fn execute(
     }
     if o.check {
         doctor(r, root, o)?;
-        if o.standard {
+        if bundled_apps {
             if !r.executable("paru") {
-                return Err(invalid("Standard requires paru"));
+                return Err(invalid("The selected app bundle requires paru"));
             }
             let roles = application_roles::roles(root, false)?;
             let apps: Value = crate::theme_render::read(&root.join("apps/personal.json"))?;
@@ -686,7 +698,7 @@ pub fn execute(
     } else {
         Vec::new()
     };
-    let personal: Value = if o.personal || o.standard || !o.extras.is_empty() {
+    let personal: Value = if o.personal || bundled_apps || !o.extras.is_empty() {
         crate::theme_render::read(&root.join("apps/personal.json"))?
     } else {
         Value::Null
@@ -701,7 +713,7 @@ pub fn execute(
             app_record(name, app)?;
         }
     }
-    if o.standard {
+    if bundled_apps {
         for (name, app) in [
             ("browser", &roles["browser"]),
             ("chatgpt", &personal["chatgpt"]),
@@ -719,10 +731,11 @@ pub fn execute(
         (o.patched_niri && o.packages).then_some("niri-build"),
         o.greeter.then_some("greeter"),
         o.personal.then_some("personal"),
-        o.standard.then_some("standard"),
+        bundled_apps.then_some("standard"),
+        o.focused.then_some("wallpaper"),
         (o.personal || o.standard || o.clean_boot).then_some("firmware"),
         recording_selected.then_some("recording"),
-        host_defaults.then_some(crate::install_host::GROUP),
+        host_defaults.then_some(host_group),
     ]
     .into_iter()
     .flatten()
@@ -745,6 +758,8 @@ pub fn execute(
             "Layer: {}",
             if o.personal {
                 "core + personal"
+            } else if o.focused {
+                "focused"
             } else if o.standard {
                 "standard"
             } else {
@@ -888,9 +903,11 @@ pub fn execute(
                 missing.join(", ")
             )));
         }
-        if o.standard {
+        if bundled_apps {
             if !r.executable("paru") {
-                return Err(invalid("Standard requires paru when --no-packages is used"));
+                return Err(invalid(
+                    "The selected app bundle requires paru when --no-packages is used",
+                ));
             }
             for (name, app) in [
                 ("browser", &roles["browser"]),
@@ -918,8 +935,11 @@ pub fn execute(
         if o.personal || o.standard || o.clean_boot {
             bootstrap.push("--firmware");
         }
-        if o.standard {
+        if bundled_apps {
             bootstrap.push("--standard");
+        }
+        if o.focused {
+            bootstrap.push("--wallpaper");
         }
         if recording_selected {
             bootstrap.push("--recording");
@@ -928,7 +948,11 @@ pub fn execute(
             bootstrap.push("--niri-build");
         }
         if host_defaults {
-            bootstrap.push("--cachyos-host");
+            bootstrap.push(if o.focused {
+                "--cachyos-host-focused"
+            } else {
+                "--cachyos-host"
+            });
         }
         call(r, root, "bootstrap", &bootstrap)?;
     }
@@ -1033,7 +1057,7 @@ pub fn execute(
         sudo_script(r, root, "browser-policy-setup")?;
         call(r, root, "theme-apply", &[])?;
     }
-    if o.standard && o.packages {
+    if bundled_apps && o.packages {
         if !r.executable("paru") {
             call(r, root, "paru-bootstrap", &[])?;
         }
@@ -1042,11 +1066,11 @@ pub fn execute(
             provision(r, root, name, &personal[name], true)?;
         }
     }
-    if o.standard {
+    if bundled_apps {
         sudo_script(r, root, "browser-policy-setup")?;
         call(r, root, "theme-apply", &[])?;
     }
-    if o.standard {
+    if bundled_apps {
         if r.checkpoint_command(&script(root, "brave-config", &["migrate"]))? {
             call(
                 r,
@@ -1161,6 +1185,12 @@ struct SavedSelection {
     #[serde(default = "default_enabled")]
     host_defaults: bool,
 }
+pub(crate) fn focused_preset(dir: &Path) -> bool {
+    fs::read_to_string(dir.join("installation.toml"))
+        .ok()
+        .and_then(|document| toml::from_str::<SavedSelection>(&document).ok())
+        .is_some_and(|saved| saved.version == 1 && saved.layer == "focused")
+}
 fn existing_boot_profile() -> String {
     "existing".into()
 }
@@ -1203,7 +1233,9 @@ fn selection(root: &Path, state_dir: &Path, args: &[String]) -> Result<Options> 
     }
     let saved: SavedSelection = toml::from_str(&text)
         .map_err(|e| invalid(format!("Invalid saved installation selection: {e}")))?;
-    if saved.version != 1 || !["minimal", "standard", "personal"].contains(&saved.layer.as_str()) {
+    if saved.version != 1
+        || !["minimal", "standard", "personal", "focused"].contains(&saved.layer.as_str())
+    {
         return Err(invalid("Unsupported saved installation selection"));
     }
     let mut effective = Vec::new();
@@ -1225,6 +1257,7 @@ fn selection(root: &Path, state_dir: &Path, args: &[String]) -> Result<Options> 
             "--minimal",
             "--core",
             "--standard",
+            "--focused",
             "--personal",
             "--everything",
         ]
@@ -1270,6 +1303,8 @@ fn selection(root: &Path, state_dir: &Path, args: &[String]) -> Result<Options> 
 fn save_selection(dir: &Path, o: &Options) -> Result<()> {
     let layer = if o.personal {
         "personal"
+    } else if o.focused {
+        "focused"
     } else if o.standard {
         "standard"
     } else {

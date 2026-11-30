@@ -344,7 +344,19 @@ pub fn niri(root: &Path, profile: &str, semantic: Option<&Value>) -> Result<Stri
     if !overview.is_empty() {
         text.push_str(&format!("overview {{ {overview}}}\n"));
     }
-    text.push_str(&crate::recording::bindings(root)?);
+    let desktop = crate::config_layers::desktop(root)?;
+    let widgets = &desktop.settings["widgets"];
+    for feature in ["transparency", "local_ai", "monitor"] {
+        if widgets[feature] != false {
+            let path = root
+                .join("compositor/niri")
+                .join(format!("{feature}-bindings.kdl"));
+            text.push_str(&format!("include {}\n", quoted(&path.to_string_lossy())));
+        }
+    }
+    if widgets["recording"] != false {
+        text.push_str(&crate::recording::bindings(root)?);
+    }
     let host = root.join("profiles").join(profile).join("niri.kdl");
     if host.is_file() {
         text.push_str(&format!("include {}\n", quoted(&host.to_string_lossy())));

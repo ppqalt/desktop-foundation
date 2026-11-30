@@ -40,6 +40,10 @@ ColumnLayout {
             previewTimer.stop();
         }
     }
+    function firstTile(): Item {
+        return tiles.itemAt(0);
+    }
+
     function refresh(): void {
         if (active && !inventory.running && !busy)
             inventory.running = true;

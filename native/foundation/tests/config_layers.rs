@@ -212,3 +212,49 @@ fn appearance_and_desktop_commands_validate_preferences_and_stock_recovery() {
         assert!(!run(&["config", "desktop"]).status.success());
     }
 }
+
+#[test]
+fn focused_install_selects_wallpaper_only_defaults_and_filters_shortcuts() {
+    let dir = Directory::new();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let state = dir.path().join("desktop-foundation");
+    fs::create_dir_all(&state).unwrap();
+    fs::write(
+        state.join("installation.toml"),
+        "version=1\nlayer=\"focused\"\nextras=[]\nhardware_profile=\"default\"\ngreeter=true\n",
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_desktop-foundationctl"))
+            .arg("--root")
+            .arg(&root)
+            .args(args)
+            .env("HOME", dir.path())
+            .env("XDG_CONFIG_HOME", dir.path())
+            .env("XDG_STATE_HOME", dir.path())
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let config: serde_json::Value = serde_json::from_str(&run(&["config", "desktop"])).unwrap();
+    assert_eq!(config["settings"]["widgets"]["wallpaper_only"], true);
+    assert_eq!(
+        config["settings"]["widgets"]["clock_at_login_allowed"],
+        false
+    );
+    assert_eq!(config["settings"]["appearance"]["oled"], false);
+    let rendered = run(&["render", "niri", "default"]);
+    assert!(!rendered.contains("Ctrl+Shift+F12"));
+    assert!(!rendered.contains("transparency-bindings.kdl"));
+    assert!(!rendered.contains("monitor-bindings.kdl"));
+    let core = fs::read_to_string(root.join("compositor/niri/bindings.kdl")).unwrap();
+    assert!(core.contains("bluetooth-popup"));
+    assert!(core.contains("control-center"));
+    fs::write(state.join("desktop.toml"), "[widgets]\nrecording=true\n").unwrap();
+    assert!(run(&["render", "niri", "default"]).contains("Ctrl+Shift+F12"));
+}

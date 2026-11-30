@@ -1,0 +1,12 @@
+packages = [
+    "cachyos-settings",
+    "cachyos-ananicy-rules",
+    "cachyos-gaming-meta",
+    "cachyos-rate-mirrors",
+    "profile-sync-daemon",
+    "ananicy-cpp",
+    "bpftune-git",
+    "dmemcg-booster",
+    "niri-focused-booster",
+    "ufw",
+]

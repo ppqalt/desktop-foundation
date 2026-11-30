@@ -342,3 +342,18 @@ initial Niri session after a verified supported LUKS2 root unlock, without savin
 or reusing the passphrase. Existing display managers remain conventional.
 See [authentication and recovery](authentication.md) for the trust policy, keyring
 behavior, configuration and hardware acceptance limits.
+
+## Focused
+
+`scripts/install --focused --dry-run` previews the Focused profile.
+`scripts/install --focused` installs the standard app bundle and extra wallpaper
+image support, with the CachyOS host defaults and gaming support libraries.
+Steam and the recording bundle are excluded by default. Focused keeps the
+existing boot profile unless another is selected explicitly.
+
+The Focused settings keep the clock hidden at login, limit Control Center to
+wallpapers, and omit recording, Transparency Mode, local AI and btop shortcuts.
+Bluetooth remains available through its popup. Appearance follows standard
+defaults and user settings. To use the settings without the install profile,
+copy `config/presets/focused.toml` to
+`~/.config/desktop-foundation/desktop.d/focused.toml` and reload Foundation.

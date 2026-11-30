@@ -16,3 +16,11 @@ enabled = true
 radius = 28
 # Disable only when preferring fullscreen direct scanout over visible corners.
 cover_fullscreen = true
+
+[widgets]
+wallpaper_only = false
+clock_at_login_allowed = true
+recording = true
+transparency = true
+local_ai = true
+monitor = true

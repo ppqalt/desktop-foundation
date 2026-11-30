@@ -546,7 +546,10 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         ["serve"] => runtime::serve(root),
         ["autostart"] => {
             let (config, _) = settings(root)?;
-            if config.replay_auto_start && apps::executable("gpu-screen-recorder") {
+            if config.replay_auto_start
+                && crate::config_layers::desktop(root)?.settings["widgets"]["recording"] != false
+                && apps::executable("gpu-screen-recorder")
+            {
                 runtime::replay_set(true)?;
             }
             Ok(())
