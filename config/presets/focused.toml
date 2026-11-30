@@ -1,3 +1,6 @@
+[screen_corners]
+enabled = false
+
 [widgets]
 wallpaper_only = true
 clock_at_login_allowed = false

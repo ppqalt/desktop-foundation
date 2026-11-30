@@ -353,7 +353,14 @@ existing boot profile unless another is selected explicitly.
 
 The Focused settings keep the clock hidden at login, limit Control Center to
 wallpapers, and omit recording, Transparency Mode, local AI and btop shortcuts.
-Bluetooth remains available through its popup. Appearance follows standard
-defaults and user settings. To use the settings without the install profile,
-copy `config/presets/focused.toml` to
-`~/.config/desktop-foundation/desktop.d/focused.toml` and reload Foundation.
+Bluetooth remains available through its popup. Focused disables screen corner
+masks and uses square app windows. The overview keeps its standard rounding,
+and animations and opacity use the standard defaults. User overrides still
+apply.
+
+To use the settings without the install profile, copy
+`config/presets/focused.toml` to
+`~/.config/desktop-foundation/desktop.d/focused.toml` and
+`config/presets/focused-window-appearance.toml` to
+`~/.config/desktop-foundation/window-appearance.d/focused.toml`, then reload
+Foundation.

@@ -73,10 +73,17 @@ pub fn load_at(root: &Path, name: &str, profile: Option<&str>, config: &Path) ->
         sources: vec![base],
     };
     let mut paths = Vec::new();
-    if name == "desktop"
-        && crate::install::focused_preset(&crate::deploy::Paths::environment()?.state)
+    if matches!(name, "desktop" | "window-appearance")
+        && crate::install::focused_preset(
+            &state::xdg("XDG_STATE_HOME", ".local/state")?.join("desktop-foundation"),
+        )
     {
-        paths.push(root.join("config/presets/focused.toml"));
+        let preset = if name == "desktop" {
+            "focused.toml"
+        } else {
+            "focused-window-appearance.toml"
+        };
+        paths.push(root.join("config/presets").join(preset));
     }
     if let Some(profile) = profile {
         if profile.is_empty()

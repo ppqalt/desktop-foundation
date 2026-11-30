@@ -248,7 +248,15 @@ fn focused_install_selects_wallpaper_only_defaults_and_filters_shortcuts() {
         false
     );
     assert_eq!(config["settings"]["appearance"]["oled"], false);
+    assert_eq!(config["settings"]["screen_corners"]["enabled"], false);
+    assert_eq!(config["settings"]["motion"]["animations"], true);
+    let appearance: serde_json::Value =
+        serde_json::from_str(&run(&["config", "appearance"])).unwrap();
+    assert_eq!(appearance["settings"]["rounding"], 0);
+    assert_eq!(appearance["settings"]["overview"]["corner_radius"], 24);
+    assert_eq!(appearance["settings"]["opacity"]["active"], 0.94);
     let rendered = run(&["render", "niri", "default"]);
+    assert!(rendered.contains("geometry-corner-radius 0\n"));
     assert!(!rendered.contains("Ctrl+Shift+F12"));
     assert!(!rendered.contains("transparency-bindings.kdl"));
     assert!(!rendered.contains("monitor-bindings.kdl"));
@@ -257,4 +265,6 @@ fn focused_install_selects_wallpaper_only_defaults_and_filters_shortcuts() {
     assert!(core.contains("control-center"));
     fs::write(state.join("desktop.toml"), "[widgets]\nrecording=true\n").unwrap();
     assert!(run(&["render", "niri", "default"]).contains("Ctrl+Shift+F12"));
+    fs::write(state.join("window-appearance.toml"), "rounding=8\n").unwrap();
+    assert!(run(&["render", "niri", "default"]).contains("geometry-corner-radius 8\n"));
 }
