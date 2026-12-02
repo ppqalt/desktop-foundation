@@ -32,7 +32,7 @@ disabled because it mounts and copies browser profiles at login. To opt in, run
 `systemctl --user enable psd.service` and sign out before starting it in a new
 session. Existing PSD enablement, settings and browser profiles are preserved.
 
-The host profile applies [AdGuard over strict DNS-over-TLS](dns.md) to the
+The host profile applies [Quad9 over strict DNS-over-TLS](dns.md) to the
 discovered NetworkManager default connection when systemd-resolved is in use.
 It enables UFW with the package defaults on an unconfigured host (deny incoming
 and forwarded traffic, allow outgoing), preserving existing UFW rules and other

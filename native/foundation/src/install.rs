@@ -753,7 +753,7 @@ pub fn execute(
     if o.dry_run {
         if host_defaults {
             println!(
-                "CachyOS host defaults: gaming packages, Hello tweaks, VRAM tools, ranked mirrors, UFW, configured DNS (default AdGuard DoT) and on-demand local AI."
+                "CachyOS host defaults: gaming packages, Hello tweaks, VRAM tools, ranked mirrors, UFW, configured DNS (default Quad9 DoT) and on-demand local AI."
             );
         }
         println!(

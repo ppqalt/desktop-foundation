@@ -1,6 +1,6 @@
 # DNS configuration
 
-The CachyOS installer host profile applies AdGuard with strict DNS-over-TLS
+The CachyOS installer host profile applies Quad9 with strict DNS-over-TLS
 when NetworkManager and the systemd-resolved stub are in use. Use
 `--no-host-defaults` to skip this installer action. DNS changes are transactional
 and use the settings below, including any explicit user overrides.
@@ -34,9 +34,14 @@ that cannot be confirmed.
 `plan` reads `config/dns.toml`, followed by alphabetically sorted
 `$XDG_CONFIG_HOME/desktop-foundation/dns.d/*.toml` and finally
 `$XDG_CONFIG_HOME/desktop-foundation/dns.toml` (defaulting to `~/.config`).
-The available providers are `adguard`, `quad9` and `custom`. AdGuard's default
-service filters advertisements and trackers. Configuring this computer does not
-configure other devices on the network.
+The available providers are `quad9`, `adguard` and `custom`. Quad9's preset uses
+`9.9.9.9`, `149.112.112.112`, `2620:fe::fe` and `2620:fe::9` with TLS
+authentication for `dns.quad9.net`. To keep AdGuard, set `provider = "adguard"`
+in your user settings. Its preset filters advertisements and trackers.
+
+`scripts/dns apply` can move a connection with a journaled legacy AdGuard or
+IPv4-only Quad9 preset to dual-stack Quad9 while retaining the original backup.
+It refuses to overwrite a connection with different external DNS settings.
 
 ```toml
 provider = "custom"
