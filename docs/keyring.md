@@ -4,7 +4,9 @@ Desktop-foundation uses the packaged `oo7` Secret Service provider. Applications
 reach it through `org.freedesktop.secrets`; the package supplies the D-Bus
 activation alias and the hardened `oo7-daemon.service`. User deployment enables
 that service for normal login and suppresses redundant GNOME Keyring autostart
-entries. GNOME Keyring is not an installer dependency.
+entries. The CachyOS `gcr` package provides the graphical password prompt.
+A pre-existing user-selected Secret Service activation descriptor and login
+integration remain user-owned.
 
 Managed greetd uses conventional PAM login and leaves the application keyring
 locked until you unlock it. The oo7 PAM transport checks the listener's ownership
@@ -35,3 +37,65 @@ its packaged `dbus-org.freedesktop.secrets.service` alias. Profile changes retar
 managed links through the existing ownership journal without rebasing originals.
 
 Managed greetd uses regular PAM login after disk unlock. See [authentication](authentication.md).
+
+## Initialize or unlock
+
+Open a terminal from the Niri desktop and run:
+
+```sh
+scripts/foundation keyring unlock
+scripts/foundation keyring status
+```
+
+On first use, enter a strong, nonempty keyring password in the graphical dialog.
+oo7 persists the encrypted Login collection when the first application saves a
+credential. On later logins, enter that same keyring password. The terminal
+command checks that GCR can start, bounds the wait and checks that the default
+collection unlocked. Applications can also request the same dialog through
+Secret Service. Reopen an application after a failed or cancelled unlock.
+
+## Repair an existing installation
+
+On CachyOS, the `gcr` package supplies the graphical SystemPrompter that oo7
+uses. Install it via the normal installer or install just that dependency with
+`sudo pacman -S --needed gcr`. If you ran experimental foreground oo7 daemons,
+close the applications using the keyring, then stop those experiment instances
+from the terminals that started them. Start the regular user service with
+`systemctl --user start oo7-daemon.service` and run the unlock command above.
+Use the original keyring password. A login password can differ from it. Avoid
+passing either password on the command line.
+
+If the original keyring password is unavailable, the old credentials will
+remain encrypted. To use a fresh encrypted Login collection while keeping the
+old file available for future recovery, close the applications that use it, then
+run the following as your regular user:
+
+```sh
+systemctl --user mask --runtime --now oo7-daemon.service
+scripts/foundation keyring preserve-locked-login
+systemctl --user unmask --runtime oo7-daemon.service
+systemctl --user start oo7-daemon.service
+scripts/foundation keyring unlock
+```
+
+The recovery command preserves the current v1 Login file byte-for-byte as
+`keyrings/recovery/login.keyring` under the same XDG data directory. oo7's
+discovery skips this subdirectory, so locked items from the archive cannot
+intercept an application's search in the new session. The command refuses to
+overwrite an archive or touch a legacy Login file.
+
+Recovering archived entries still requires the original keyring password.
+You can inspect their labels with
+`oo7-cli list --keyring PATH_TO_ARCHIVE --secret -` and enter the original
+keyring password at the prompt. An application may need a new sign-in if its
+profile used a key from the archived collection. The procedure leaves
+application profiles in place. If preserving the Login file fails, unmask and
+start oo7 before trying to unlock the original collection.
+
+## Regression check
+
+On a test system with oo7, gcr, libsecret, Xvfb, xdotool and Electron, build the
+backend and run `tests/test-keyring-runtime --electron /usr/bin/electron`. The
+test uses a private D-Bus server, display and XDG directories. It checks encrypted
+first use, unlock after daemon restart, preservation after a wrong password and
+Electron safeStorage using libsecret.

@@ -41,6 +41,7 @@ packages = [
     "xdg-desktop-portal-gnome",
     "xdg-desktop-portal-gtk",
     "oo7",
+    "gcr",
     "hyprpolkitagent",
     "python",
     "python-pillow",

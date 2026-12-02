@@ -611,53 +611,41 @@ pub fn installation(root: &Path, paths: &deploy::Paths, o: &Options, r: &impl Ru
         "No failed system services",
         false,
     );
-    for path in ["/usr/lib/oo7-daemon", "/usr/lib/security/pam_oo7.so"] {
-        out.check(r.exists(Path::new(path)), path, false);
-    }
-    let oo7 = query(
-        r,
-        &["systemctl", "--user", "is-enabled", "oo7-daemon.service"],
-    );
-    out.check(
-        oo7.ok(),
-        "oo7 login activation",
-        o.installation && r.env("XDG_RUNTIME_DIR").is_none(),
-    );
-    for unit in [
-        "gnome-keyring-daemon.service",
-        "gnome-keyring-daemon.socket",
-    ] {
-        let v = query(
-            r,
-            &[
-                "systemctl",
-                "--user",
-                "show",
-                unit,
-                "--property=LoadState",
-                "--value",
-            ],
-        );
-        out.check(
-            v.ok() && ["masked", "not-found"].contains(&v.text.as_str()),
-            format!("{unit}: inactive provider"),
-            o.installation && !v.ok(),
-        );
-    }
-    let activation = paths
+    let user_activation = paths
         .data
         .join("dbus-1/services/org.freedesktop.secrets.service");
-    let activation = if r.exists(&activation) {
-        activation
+    let owned_activation = fs::read_link(&user_activation).ok()
+        == Some(root.join("session/keyring/org.freedesktop.secrets.service"));
+    let activation = if r.exists(&user_activation) {
+        user_activation
     } else {
         PathBuf::from("/usr/share/dbus-1/services/org.freedesktop.secrets.service")
     };
     if let Some(bytes) = out.result(r.read(&activation), "Secret Service activation unreadable") {
-        out.check(
-            secret_service(&bytes),
-            "Secret Service uses packaged oo7 alias",
-            false,
-        );
+        if secret_service(&bytes) {
+            for path in ["/usr/lib/oo7-daemon", crate::keyring::GRAPHICAL_PROMPTER] {
+                out.check(r.exists(Path::new(path)), path, false);
+            }
+            let oo7 = query(
+                r,
+                &["systemctl", "--user", "is-enabled", "oo7-daemon.service"],
+            );
+            out.check(
+                oo7.ok(),
+                "oo7 login activation",
+                o.installation && r.env("XDG_RUNTIME_DIR").is_none(),
+            );
+        } else {
+            let configured = std::str::from_utf8(&bytes).is_ok_and(|text| {
+                text.lines()
+                    .any(|line| line.trim() == "Name=org.freedesktop.secrets")
+            });
+            out.check(
+                configured && !owned_activation,
+                "Existing Secret Service provider selected",
+                false,
+            );
+        }
     }
     if !o.no_greeter {
         pam(&mut out, r);
