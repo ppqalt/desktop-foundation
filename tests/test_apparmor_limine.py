@@ -76,6 +76,23 @@ class LimineAppArmor(unittest.TestCase):
         self.assertEqual(limine.plan_restore(upgraded, MACHINE, originals, replacements),
                          MENU.replace('vmlinuz#hash', 'vmlinuz#upgrade'))
 
+    def test_cachyos_installer_marks_the_os_above_the_first_heading(self):
+        menu = MENU.replace('/CachyOS\n  comment: machine-id=' + MACHINE + ' order-priority=50\n',
+                            'comment: machine-id=' + MACHINE + '\n/+CachyOS\n')
+        updated, _, originals, replacements, _ = self.plan(menu)
+        self.assertIn('comment: machine-id=' + MACHINE + '\n/+CachyOS\n', updated)
+        self.assertIn(entry('linux-cachyos', SNAPSHOT, '///'), updated)
+        self.assertIn('/Other OS\n' + entry('linux-cachyos', 'root=UUID=foreign', '//'), updated)
+        self.assertEqual(len(replacements), 3)
+        self.assertEqual(limine.plan_restore(updated, MACHINE, originals, replacements), menu)
+
+    def test_global_identity_cannot_claim_an_explicitly_foreign_first_entry(self):
+        menu = MENU.replace('/CachyOS\n  comment: machine-id=' + MACHINE + ' order-priority=50\n',
+                            'comment: machine-id=' + MACHINE + '\n/+Foreign\n'
+                            '  comment: machine-id=' + 'cd' * 16 + '\n')
+        with self.assertRaisesRegex(ValueError, 'Cannot identify the installed OS menu'):
+            self.plan(menu)
+
     def test_refuses_missing_encryption_and_root_even_if_source_matches_menu(self):
         for lost in ('rd.luks.uuid=111 ', 'rootflags=subvol=/@ ', 'root=/dev/mapper/encrypted '):
             modified = NORMAL.replace(lost, '')

@@ -62,12 +62,22 @@ def enable(line, kernel_lsms):
     return result
 
 
+def machine_ids(lines):
+    return {machine for line in lines if line.lstrip().startswith('comment:')
+            for machine in re.findall(r'(?<!\S)machine-id=([a-f0-9]{32})(?!\S)', line)}
+
+
 def entries(lines, machine, kernels):
     headings = [(i, len(match[1])) for i, line in enumerate(lines) if (match := ENTRY.match(line))]
-    hosts = [i for i, (start, depth) in enumerate(headings) if depth == 1 and
-             any(machine in re.findall(r'(?<!\S)machine-id=([a-f0-9]{32})(?!\S)', line)
-                 for line in lines[start + 1:headings[i + 1][0] if i + 1 < len(headings) else len(lines)]
-                 if line.lstrip().startswith('comment:'))]
+    owners = {
+        i: machine_ids(lines[start + 1:headings[i + 1][0] if i + 1 < len(headings) else len(lines)])
+        for i, (start, depth) in enumerate(headings) if depth == 1
+    }
+    hosts = [i for i, ids in owners.items() if ids == {machine}]
+    # CachyOS Calamares writes the ownership comment immediately above its
+    # first OS heading. That header applies only to the initial untagged group.
+    if not hosts and owners.get(0) == set() and machine_ids(lines[:headings[0][0]]) == {machine}:
+        hosts = [0]
     if len(hosts) != 1:
         raise ValueError('Cannot identify the installed OS menu in Limine')
     found = {}
