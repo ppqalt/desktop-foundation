@@ -370,3 +370,7 @@ To use the settings without the install profile, copy
 `config/presets/focused-window-appearance.toml` to
 `~/.config/desktop-foundation/window-appearance.d/focused.toml`, then reload
 Foundation.
+
+Installation, `df-update`, and Niri login select the highest advertised refresh
+rate at each active display's current resolution. The change is applied through
+Niri IPC. Disabled displays and saved output configuration are preserved.

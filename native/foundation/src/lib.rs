@@ -37,6 +37,7 @@ pub mod process;
 pub mod profiler;
 pub mod qt_theme;
 pub mod recording;
+pub mod refresh_rate;
 pub mod screenshot;
 pub mod session;
 pub mod shell;

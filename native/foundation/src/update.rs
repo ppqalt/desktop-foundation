@@ -1046,6 +1046,22 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
                 SHORT,
             )?;
         }
+        if env::var_os("NIRI_SOCKET").is_some_and(|value| !value.is_empty())
+            && let Err(error) = step(
+                &log,
+                "Selecting display refresh rates…",
+                &[
+                    root.join("scripts/foundation")
+                        .to_string_lossy()
+                        .into_owned(),
+                    "refresh-rate".into(),
+                    "--apply".into(),
+                ],
+                Duration::from_secs(90),
+            )
+        {
+            eprintln!("Display refresh-rate selection pending: {error}");
+        }
         fs::remove_file(home.join("update.json"))?;
         println!(
             "Updated {branch} to {}; local work preserved.",

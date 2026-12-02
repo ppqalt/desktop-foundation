@@ -23,3 +23,6 @@ systemctl --user start --no-block desktop-foundation-session.target
 if ! "$DF_FOUNDATION_ROOT/scripts/niri-package" activate; then
 	printf '%s\n' 'Niri package activation deferred; journal and desktop settings preserved.' >&2
 fi
+if ! "$DF_FOUNDATION_ROOT/scripts/foundation" refresh-rate --apply; then
+	printf '%s\n' 'Display refresh-rate selection deferred.' >&2
+fi

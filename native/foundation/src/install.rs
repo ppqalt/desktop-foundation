@@ -1165,6 +1165,11 @@ pub fn execute(
             .as_slice(),
         )?;
     }
+    if std::env::var_os("NIRI_SOCKET").is_some_and(|value| !value.is_empty())
+        && let Err(error) = call(r, root, "foundation", &["refresh-rate", "--apply"])
+    {
+        eprintln!("Display refresh-rate selection pending: {error}");
+    }
     doctor(r, root, o)?;
     if o.personal || o.extras.iter().any(|e| e == "spicetify" || e == "geode") {
         println!(
