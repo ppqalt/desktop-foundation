@@ -236,11 +236,14 @@ impl Options {
 }
 pub fn shell_instance_count(reply: &str) -> Result<usize> {
     let lines: Vec<_> = reply.trim().lines().collect();
+    // A successful Quickshell process may print Qt diagnostics before its
+    // normal two-line empty result, even when called with --json.
     if lines.is_empty()
-        || lines.len() == 2
-            && lines[0].starts_with("No running instances for \"")
-            && lines[0].ends_with('"')
-            && lines[1] == "Use --all to list all instances."
+        || matches!(
+            lines.as_slice(),
+            [.., message, "Use --all to list all instances."]
+                if message.starts_with("No running instances for \"") && message.ends_with('"')
+        )
     {
         return Ok(0);
     }
@@ -917,10 +920,32 @@ pub fn installation(root: &Path, paths: &deploy::Paths, o: &Options, r: &impl Ru
         r,
         &["systemctl", "--user", "--failed", "--no-legend", "--plain"],
     );
+    let portal_pending = o.installation
+        && failed.ok()
+        && !failed.text.is_empty()
+        && failed.text.lines().all(|line| {
+            matches!(
+                line.split_whitespace().next(),
+                Some("xdg-desktop-portal-gtk.service" | "xdg-desktop-portal-gnome.service")
+            )
+        })
+        && {
+            let manager = query(r, &["systemctl", "--user", "show-environment"]);
+            manager.ok()
+                && !manager.text.lines().any(|line| {
+                    line.split_once('=').is_some_and(|(key, value)| {
+                        matches!(key, "DISPLAY" | "WAYLAND_DISPLAY") && !value.is_empty()
+                    })
+                })
+        };
     out.check(
         failed.ok() && failed.text.is_empty(),
-        "No failed user services",
-        o.installation && !failed.ok(),
+        if portal_pending {
+            "Desktop portal activation pending until the next graphical login"
+        } else {
+            "No failed user services"
+        },
+        portal_pending || (o.installation && !failed.ok()),
     );
     for unit in [
         "pipewire.socket",

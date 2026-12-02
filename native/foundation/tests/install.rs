@@ -566,7 +566,11 @@ fn personal_without_packages_validates_first_and_uses_shared_modification_checks
         )
     );
     assert!(r.named("browser-policy-setup"));
-    assert!(r.named("theme-apply"));
+    assert!(
+        r.commands
+            .iter()
+            .any(|c| c[0].ends_with("/theme-apply") && c[1..] == ["--installation"])
+    );
     assert!(
         !r.commands
             .iter()

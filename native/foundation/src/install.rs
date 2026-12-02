@@ -1064,7 +1064,7 @@ pub fn execute(
         )?;
         call(r, root, "applications", &["apply", "--personal"])?;
         sudo_script(r, root, "browser-policy-setup")?;
-        call(r, root, "theme-apply", &[])?;
+        call(r, root, "theme-apply", &["--installation"])?;
     }
     if bundled_apps && o.packages {
         if !r.executable("paru") {
@@ -1077,7 +1077,7 @@ pub fn execute(
     }
     if bundled_apps {
         sudo_script(r, root, "browser-policy-setup")?;
-        call(r, root, "theme-apply", &[])?;
+        call(r, root, "theme-apply", &["--installation"])?;
     }
     if bundled_apps {
         if r.checkpoint_command(&script(root, "brave-config", &["migrate"]))? {

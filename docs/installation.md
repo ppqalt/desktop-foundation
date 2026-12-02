@@ -125,7 +125,9 @@ with tuigreet and a plain background. An existing configured manager (including
 SDDM, GDM, LightDM or greetd) is preserved automatically. An explicit
 `--greeter` cannot replace another manager and is rejected before native package
 or deployment actions. `--no-greeter` always preserves the login setup. The keyring
-uses oo7 and unlocks separately from greetd. Choose Niri at login. `scripts/doctor` remains available for later
+uses oo7 and unlocks separately from greetd. Choose Niri at login. If the
+Foundation session is inactive during installation, it loads the installed theme
+at the next graphical login. `scripts/doctor` remains available for later
 troubleshooting. See [keyring setup](keyring.md).
 
 Standard adds paru, stable Brave Origin from the CachyOS pacman repository, ChatGPT, Vesktop, Nautilus, Papers, Loupe, GNOME Text Editor, GPU Screen Recorder/FFmpeg and firmware. Browser MIME defaults migrate only from unset/Nightly entries; unrelated defaults are preserved:
