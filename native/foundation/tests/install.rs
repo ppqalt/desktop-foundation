@@ -106,6 +106,7 @@ impl Fixture {
             "recording",
             "niri-build",
             "cachyos-host",
+            "wallpaper",
         ] {
             fs::write(
                 root.join(format!("packages/{group}.toml")),
@@ -1086,6 +1087,9 @@ fn apparmor_activation_is_detected_before_any_mutation_and_rechecked_by_writer()
     };
     install::execute(&f.root, &f.paths, &options, &mut supported).unwrap();
     assert_eq!(supported.commands[0].last().unwrap(), "check");
+    assert_eq!(supported.commands[1], ["sudo", "-v"]);
+    assert_eq!(supported.commands[2].first().unwrap(), "sudo");
+    assert_eq!(supported.commands[2].last().unwrap(), "check");
     assert!(
         supported
             .commands
@@ -1324,4 +1328,25 @@ fn plymouth_cleanup_is_shared_by_package_profiles_and_failure_cannot_report_succ
         assert!(r.named("plymouth-setup"), "{profile}");
         assert!(!r.named("doctor"), "{profile}");
     }
+}
+
+#[test]
+fn focused_preserves_plymouth_and_validates_the_focused_profile() {
+    let f = Fixture::new();
+    let mut r = Fake {
+        installed: true,
+        ..Fake::default()
+    };
+    install::execute(
+        &f.root,
+        &f.paths,
+        &f.options(&["--focused", "--no-greeter"]),
+        &mut r,
+    )
+    .unwrap();
+    assert!(!r.named("plymouth-setup"));
+    assert!(!r.named("boot-integrate"));
+    assert!(r.commands.iter().any(|command| {
+        command[0].ends_with("/doctor") && command.iter().any(|arg| arg == "--focused")
+    }));
 }

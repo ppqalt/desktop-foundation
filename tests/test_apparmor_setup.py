@@ -39,6 +39,7 @@ class AppArmorDetection(unittest.TestCase):
                 p.write_text(text)
             before = sorted(str(p.relative_to(root)) for p in root.rglob('*'))
             with patch.object(setup, 'Path', side_effect=lambda p: root / p.lstrip('/')), \
+                    patch.object(setup.apparmor_limine, 'running_loader', return_value=''), \
                     patch.object(setup, 'installed_lsms', return_value='landlock,apparmor,bpf') as lsms, \
                     patch.object(setup.os, 'geteuid', side_effect=AssertionError('no privilege check')), \
                     patch.object(setup.subprocess, 'run', side_effect=AssertionError('no subprocess')), \
@@ -63,6 +64,7 @@ class AppArmorDetection(unittest.TestCase):
                     p.parent.mkdir(parents=True)
                     p.write_text('existing')
                 with patch.object(setup, 'Path', side_effect=lambda p: root / p.lstrip('/')), \
+                        patch.object(setup.apparmor_limine, 'running_loader', return_value=''), \
                         patch.object(setup, 'STATE', root / 'state'), \
                         patch.object(setup, 'installed_lsms', side_effect=ValueError('kernel metadata unavailable')), \
                         patch.object(setup.os, 'geteuid', return_value=0), \
@@ -71,3 +73,15 @@ class AppArmorDetection(unittest.TestCase):
                     with self.assertRaises((RuntimeError, ValueError)):
                         setup.main()
                 self.assertFalse((root / 'state').exists())
+
+    def test_running_limine_takes_precedence_over_grub(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'sys/module/apparmor').mkdir(parents=True)
+            with patch.object(setup, 'Path', side_effect=lambda p: root / p.lstrip('/')), \
+                    patch.object(setup.apparmor_limine, 'running_loader', return_value='Limine 12.11.1'), \
+                    patch.object(setup.apparmor_limine, 'check') as check, \
+                    patch.object(setup, 'limine_lsms', return_value={'linux': 'landlock,apparmor,bpf'}) as lsms:
+                self.assertEqual(setup.activation_plan(), ('limine', {'linux': 'landlock,apparmor,bpf'}))
+            check.assert_called_once_with(setup.STATE, {'linux': 'landlock,apparmor,bpf'})
+            lsms.assert_called_once_with()

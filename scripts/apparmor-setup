@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install an owned GRUB drop-in; never edit live boot entries by guesswork."""
+"""Activate AppArmor through the installed, supported boot stack."""
 import argparse
 import hashlib
 import json
@@ -8,7 +8,8 @@ from pathlib import Path
 import shutil
 import subprocess
 import shlex
-from boot_policy import installed_lsms, eac_running
+import apparmor_limine
+from boot_policy import eac_running, installed_lsms, limine_lsms
 
 ROOT = Path(__file__).resolve().parent.parent
 TARGET = Path('/etc/default/grub.d/60-desktop-foundation.cfg')
@@ -19,16 +20,27 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def activation_plan(*, check_lsms=True):
+def activation_plan():
     """Read-only prerequisites shared by preflight and the privileged writer."""
-    if check_lsms and not Path('/sys/module/apparmor').exists():
+    if not Path('/sys/module/apparmor').exists():
         raise RuntimeError('Running kernel lacks AppArmor capability; install a supported kernel first. No boot files changed.')
+    loader = apparmor_limine.running_loader()
+    if loader.startswith('Limine '):
+        lsms = limine_lsms()
+        apparmor_limine.check(STATE, lsms)
+        return 'limine', lsms
+    if loader not in ('', 'n/a') and not loader.lower().startswith('grub'):
+        raise RuntimeError('Automatic AppArmor boot configuration requires supported Limine or GRUB integration.')
+    grub_prerequisites()
+    return 'grub', installed_lsms()
+
+
+def grub_prerequisites():
     generator = Path('/usr/bin/grub-mkconfig')
     if not generator.is_file() or 'default/grub.d/' not in generator.read_text():
-        raise RuntimeError('Automatic AppArmor boot configuration requires GRUB with drop-in support. See docs/APPARMOR.md; no boot files changed.')
+        raise RuntimeError('Automatic AppArmor boot configuration requires supported Limine or GRUB integration. See docs/APPARMOR.md; no boot files changed.')
     if not Path('/boot/grub/grub.cfg').is_file():
         raise RuntimeError('GRUB output path missing; mount the installed boot filesystem first. No boot files changed.')
-    return installed_lsms() if check_lsms else None
 
 
 def main():
@@ -49,7 +61,21 @@ def main():
     if os.geteuid() != 0:
         parser.error('Run with sudo')
     # Recheck immediately before mutation; a prior check is not authorization.
-    lsms = activation_plan(check_lsms=args.action == 'install')
+    if args.action == 'restore' and (STATE / 'limine.json').exists():
+        apparmor_limine.manage('restore', STATE, None)
+        return
+    if args.action == 'restore':
+        if not (STATE / 'manifest.json').exists():
+            return
+        grub_prerequisites()
+        loader, lsms = 'grub', None
+    else:
+        loader, lsms = activation_plan()
+    if loader == 'limine':
+        apparmor_limine.manage(args.action, STATE, lsms)
+        subprocess.run(['/usr/bin/systemctl', 'enable', 'apparmor.service'], check=True)
+        print('AppArmor boot configuration installed. Enforcement must be checked after reboot with scripts/doctor.')
+        return
     STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
     journal = STATE / 'manifest.json'
     entry = json.loads(journal.read_text()) if journal.exists() else None

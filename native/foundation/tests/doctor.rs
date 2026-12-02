@@ -81,6 +81,7 @@ impl Runtime for Fake {
 fn options_preserve_modes_and_reject_ambiguous_requests() {
     for args in [
         vec!["--installation", "--personal"],
+        vec!["--installation", "--focused"],
         vec!["--json"],
         vec!["--startup", "--save=before"],
         vec!["--startup", "--benchmark"],
@@ -89,6 +90,7 @@ fn options_preserve_modes_and_reject_ambiguous_requests() {
     }
     for args in [
         vec!["--core", "--personal"],
+        vec!["--focused", "--standard"],
         vec!["--json", "--installation"],
         vec!["--benchmark"],
         vec!["--save"],
@@ -322,4 +324,51 @@ fn installation_reports_corrupt_journal_and_theme_hash_mismatch_without_session_
             .any(|line| line.contains("EAC LSM policy"))
     );
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn focused_doctor_validates_bundled_apps_and_wallpaper_without_firmware_or_recording() {
+    let runtime = Fake::default();
+    let paths = deploy::Paths {
+        config: "/fixture/config".into(),
+        state: "/fixture/state".into(),
+        data: "/fixture/data".into(),
+        home: "/fixture".into(),
+    };
+    let report = doctor::installation(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .as_path(),
+        &paths,
+        &Options::parse(&doctor::words(&[
+            "--installation",
+            "--focused",
+            "--no-greeter",
+        ]))
+        .unwrap(),
+        &runtime,
+    );
+    let calls = runtime.calls.borrow();
+    for package in [
+        "qt6-imageformats",
+        "brave-origin-bin",
+        "chatgpt-desktop-bin",
+        "vesktop-bin",
+    ] {
+        assert!(
+            calls.iter().any(|c| c == &["pacman", "-T", package]),
+            "{package}"
+        );
+    }
+    assert!(
+        report
+            .lines
+            .iter()
+            .any(|line| line.ends_with("Browser executable brave-origin"))
+    );
+    assert!(
+        !calls
+            .iter()
+            .any(|c| c == &["pacman", "-T", "gpu-screen-recorder"])
+    );
 }

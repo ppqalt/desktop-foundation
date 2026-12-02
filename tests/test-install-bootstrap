@@ -59,6 +59,14 @@ done
 if DF_FIXTURE_UID=0 "$base/repo/scripts/install" --core >"$base/root-error" 2>&1; then exit 1; fi
 rg -q 'normal login user' "$base/root-error"
 [[ ! -e $base/log ]]
+"$base/repo/scripts/install" --focused
+[[ ! -e $base/boot-log ]]
+[[ $(cat "$base/log") == $'bootstrap\nbuild\nfoundation install --focused' ]]
+rm "$base/repo/native/foundation/target/release/desktop-foundationctl" "$base/log"
+if DF_TEST_BOOT_BLOCK=1 "$base/repo/scripts/install" --focused --boot-profile eac >"$base/blocked" 2>&1; then exit 1; fi
+rg -q 'preflight --admin --summary' "$base/boot-log"
+[[ ! -e $base/log ]]
+rm "$base/boot-log"
 if DF_TEST_BOOT_BLOCK=1 "$base/repo/scripts/install" --core >"$base/blocked" 2>&1; then exit 1; fi
 [[ ! -e $base/log ]]
 "$base/repo/scripts/install" --core

@@ -179,6 +179,7 @@ pub struct Options {
     pub personal: bool,
     pub core: bool,
     pub standard: bool,
+    pub focused: bool,
     pub eac_profile: bool,
     pub no_greeter: bool,
     pub json: bool,
@@ -197,6 +198,7 @@ impl Options {
                 "--personal" => o.personal = true,
                 "--core" => o.core = true,
                 "--standard" => o.standard = true,
+                "--focused" => o.focused = true,
                 "--eac-profile" => o.eac_profile = true,
                 "--no-greeter" => o.no_greeter = true,
                 "--json" => o.json = true,
@@ -216,8 +218,10 @@ impl Options {
             }
             i += 1;
         }
-        if (o.personal as u8 + o.core as u8 + o.standard as u8) > 1 {
-            return Err(invalid("Choose --personal, --standard or --core"));
+        if (o.personal as u8 + o.core as u8 + o.standard as u8 + o.focused as u8) > 1 {
+            return Err(invalid(
+                "Choose --personal, --standard, --focused or --core",
+            ));
         }
         if o.json && args != ["--json"] {
             return Err(invalid("--json must be used alone"));
@@ -529,11 +533,13 @@ fn secret_service(bytes: &[u8]) -> bool {
 }
 pub fn installation(root: &Path, paths: &deploy::Paths, o: &Options, r: &impl Runtime) -> Report {
     let mut out = Report::default();
+    let bundled_apps = o.standard || o.focused;
     for group in [
         Some("core"),
         (!o.no_greeter).then_some("greeter"),
         o.personal.then_some("personal"),
-        o.standard.then_some("standard"),
+        bundled_apps.then_some("standard"),
+        o.focused.then_some("wallpaper"),
         (o.personal || o.standard).then_some("firmware"),
         (o.personal || o.standard).then_some("recording"),
     ]
@@ -708,7 +714,7 @@ pub fn installation(root: &Path, paths: &deploy::Paths, o: &Options, r: &impl Ru
             false,
         );
     }
-    if o.personal || o.standard {
+    if o.personal || bundled_apps {
         let v = r.query(&[
             root.join("scripts/foundation")
                 .to_string_lossy()
@@ -721,7 +727,7 @@ pub fn installation(root: &Path, paths: &deploy::Paths, o: &Options, r: &impl Ru
             "Brave managed theme policy adapter",
             false,
         );
-        let executable = if o.standard {
+        let executable = if bundled_apps {
             "brave-origin"
         } else {
             "brave-origin-nightly"
@@ -770,33 +776,38 @@ pub fn installation(root: &Path, paths: &deploy::Paths, o: &Options, r: &impl Ru
                 false,
             );
         }
-        if let Some(personal) = out.result(
+    }
+    if (o.personal || o.focused)
+        && let Some(personal) = out.result(
             json_file(r, &root.join("apps/personal.json")),
             "Personal application manifest",
-        ) {
-            for name in ["chatgpt", "vesktop", "steam"] {
-                let result = r.validate_role(name, &personal[name]);
-                out.check(
-                    result.is_ok(),
-                    format!(
-                        "Application {name}: {}",
-                        result
-                            .err()
-                            .map(|e| e.to_string())
-                            .unwrap_or_else(|| "valid".into())
-                    ),
-                    false,
-                );
-                if name != "steam" {
-                    if let Some(package) = personal[name]["package"].as_str() {
-                        out.check(
-                            query(r, &["pacman", "-Q", package]).ok(),
-                            format!("Package {package}"),
-                            false,
-                        );
-                    } else {
-                        out.check(false, format!("Missing package for {name}"), false);
-                    }
+        )
+    {
+        for name in ["chatgpt", "vesktop"]
+            .into_iter()
+            .chain(o.personal.then_some("steam"))
+        {
+            let result = r.validate_role(name, &personal[name]);
+            out.check(
+                result.is_ok(),
+                format!(
+                    "Application {name}: {}",
+                    result
+                        .err()
+                        .map(|e| e.to_string())
+                        .unwrap_or_else(|| "valid".into())
+                ),
+                false,
+            );
+            if name != "steam" {
+                if let Some(package) = personal[name]["package"].as_str() {
+                    out.check(
+                        query(r, &["pacman", "-Q", package]).ok(),
+                        format!("Package {package}"),
+                        false,
+                    );
+                } else {
+                    out.check(false, format!("Missing package for {name}"), false);
                 }
             }
         }
@@ -808,9 +819,9 @@ pub fn installation(root: &Path, paths: &deploy::Paths, o: &Options, r: &impl Ru
     } else {
         o.personal
     };
-    if (o.personal || o.standard || r.exists(&journal))
+    if (o.personal || bundled_apps || r.exists(&journal))
         && let Some(roles) = out.result(
-            if o.standard {
+            if bundled_apps {
                 r.standard_role_check(root)
             } else {
                 r.role_check(root, selected_personal)
@@ -945,7 +956,7 @@ pub fn installation(root: &Path, paths: &deploy::Paths, o: &Options, r: &impl Ru
 pub fn run(root: &Path, args: &[String]) -> Result<()> {
     if args == ["--help"] || args == ["-h"] {
         println!(
-            "Usage: doctor [--installation] [--personal|--core] [--no-greeter]\n       doctor --json\n       doctor --startup [--benchmark] [--save LABEL] [--compare]"
+            "Usage: doctor [--installation] [--personal|--standard|--focused|--core] [--no-greeter]\n       doctor --json\n       doctor --startup [--benchmark] [--save LABEL] [--compare]"
         );
         return Ok(());
     }

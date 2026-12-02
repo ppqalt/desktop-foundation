@@ -227,8 +227,8 @@ installation and the later configuration steps have separate recovery paths.
 ## Boot and login integration
 
 Conventional-kernel AppArmor requires kernel activation as well as profile loading. EAC intentionally uses the upstream LSM policy instead. If activation is
-needed, the installer uses the supported GRUB helper. Other bootloaders require
-their native kernel-command-line tools; see [AppArmor](APPARMOR.md).
+needed, the installer configures the supported Limine or GRUB setup. See
+[AppArmor](APPARMOR.md) for boot prerequisites and post-reboot validation.
 
 `--clean-boot` requires an existing GRUB setup with drop-in support, mkinitcpio
 presets and the CachyOS main-kernel menu policy required by `boot-optimize`.
@@ -256,8 +256,10 @@ Privileged boot helpers have separate restore commands. Follow
 
 ## EAC boot profile
 
-Fresh installations and the first explicit Standard installation select the
-resumable EAC/systemd-boot + Limine/LTS recovery profile. Older saved selections preserve their existing stack. Use
+Fresh installations other than Focused and the first explicit Standard
+installation select the resumable EAC/systemd-boot + Limine/LTS recovery profile.
+Focused defaults to the existing stack. Saved boot choices carry across profile
+changes. Use
 `--boot-profile eac` or `--boot-profile existing` explicitly. See
 [Secure Boot and recovery](secure-boot.md) for firmware checkpoints, driver
 limitations, update hooks and recovery acceptance. `--clean-boot` remains a
@@ -316,6 +318,7 @@ Package-enabled installations (Minimal, Standard and Everything/Personal) remove
 Plymouth and the two CachyOS Plymouth themes through `scripts/plymouth-setup`.
 This is independent of `--clean-boot` and does not change the kernel LSM policy,
 root/encryption identifiers, firmware boot order or the selected display manager.
+Focused preserves the existing Plymouth and initramfs setup by default.
 `--no-packages`, dry-run and inspection do not remove packages.
 
 The helper keeps the original mkinitcpio configuration and installs a final hook
@@ -348,8 +351,9 @@ behavior, configuration and hardware acceptance limits.
 `scripts/install --focused --dry-run` previews the Focused profile.
 `scripts/install --focused` installs the standard app bundle and extra wallpaper
 image support, with the CachyOS host defaults and gaming support libraries.
-Steam and the recording bundle are excluded by default. Focused keeps the
-existing boot profile unless another is selected explicitly.
+Steam and the recording bundle are excluded by default. Focused reuses saved
+boot choices and keeps the existing boot stack on a fresh install. An explicit
+`--boot-profile` overrides that selection.
 
 The Focused settings keep the clock hidden at login, limit Control Center to
 wallpapers, and omit recording, Transparency Mode, local AI and btop shortcuts.

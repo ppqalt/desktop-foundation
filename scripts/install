@@ -107,7 +107,7 @@ if $help; then
 		'  --greeter            Configure greetd when no other manager owns login' \
 		'  --no-greeter         Preserve the existing login manager' \
 		'  Default: keep a configured login manager; otherwise install greetd' \
-		'  --boot-profile eac|existing  Fresh/first Standard installs use EAC; saved boot choices persist' \
+		'  --boot-profile eac|existing  Focused keeps the existing boot stack by default; saved choices persist' \
 		'  --allow-recovery-only-dkms  Retain unsupported DKMS modules only for conventional kernels' \
 		'  --clean-boot         Apply the selected supported boot cleanup' \
 		'  --dry-run|--check    Inspect without package or build changes' \
@@ -168,9 +168,7 @@ if ! $dry && ! $check && [[ -t 0 ]]; then
 	trap 'kill "$sudo_keepalive" 2>/dev/null || true; wait "$sudo_keepalive" 2>/dev/null || true' EXIT
 fi
 # Boot preflight follows discovery-tool bootstrap and precedes desktop/compiler
-# provisioning. Fresh installs and
-# first explicit Standard installs select EAC; saved boot choices persist.
-# The native installer repeats this selection.
+# provisioning. Match the native selection for fresh, legacy and saved installs.
 if ! $dry && ! $check; then
 	state_base=${XDG_STATE_HOME:-$HOME/.local/state}
 	boot_settings=$(
@@ -186,7 +184,9 @@ if not value:
     if selection.exists():
         value = saved.get('boot_profile', 'existing')
     else:
-        value = 'existing' if (state / 'manifest.json').exists() and sys.argv[4] != 'standard' else 'eac'
+        layer = sys.argv[4]
+        default_eac = layer == 'standard' or (layer != 'focused' and not (state / 'manifest.json').exists())
+        value = 'eac' if default_eac else 'existing'
 if value not in ('eac', 'existing'):
     raise SystemExit('Invalid saved boot profile')
 print(value, 'allow' if sys.argv[3] or saved.get('recovery_only_dkms', False) else 'no')

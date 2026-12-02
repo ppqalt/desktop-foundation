@@ -37,22 +37,35 @@ def kernel_lsms(configs):
     return ','.join(names)
 
 
-def installed_lsms():
+def installed_kernel_configs(*, exclude_eac=False):
     reject_eac_boot()
-    configs = []
     for modules in Path('/usr/lib/modules').iterdir():
-        if not (modules / 'pkgbase').is_file():
+        pkgbase = modules / 'pkgbase'
+        if not pkgbase.is_file():
+            continue
+        name = pkgbase.read_text().strip()
+        if exclude_eac and name == 'linux-cachyos-eac':
             continue
         candidates = [modules / 'build/.config', Path('/boot') / ('config-' + modules.name)]
         candidate = next((p for p in candidates if p.is_file()), None)
         if candidate:
-            configs.append(candidate.read_text())
+            yield name, candidate.read_text()
         elif modules.name == __import__('os').uname().release and Path('/proc/config.gz').exists():
             with gzip.open('/proc/config.gz', 'rt') as handle:
-                configs.append(handle.read())
+                yield name, handle.read()
         else:
             raise ValueError('Kernel config missing for ' + modules.name + '; install matching headers or provide /boot/config-' + modules.name)
-    return kernel_lsms(configs)
+
+
+def installed_lsms():
+    return kernel_lsms(config for _, config in installed_kernel_configs())
+
+
+def limine_lsms():
+    configs = {}
+    for package, config in installed_kernel_configs(exclude_eac=True):
+        configs.setdefault(package, []).append(config)
+    return {package: kernel_lsms(versions) for package, versions in configs.items()}
 
 
 def fallback_preset(text):

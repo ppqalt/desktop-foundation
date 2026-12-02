@@ -4,7 +4,8 @@ A barless CachyOS and Niri desktop with Material-inspired widgets, wallpaper col
 
 ## Install
 
-Fresh installs prepare the EAC kernel with independent Limine/LTS snapshot recovery.
+Fresh Standard installs prepare the EAC kernel with independent Limine/LTS snapshot recovery.
+Focused keeps the existing boot stack by default.
 CachyOS installations use [host defaults](docs/installation.md#cachyos-host-defaults)
 for gaming, performance and networking.
 Saved installation choices preserve their boot setup. Firmware steps may require a
