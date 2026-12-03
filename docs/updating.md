@@ -103,7 +103,7 @@ changed (or cannot be compared), the active shell
 and active btop sidebar. It does not start inactive desktop components or restart
 the compositor, login manager or applications.
 
-Managed patched Niri is the scoped package exception: after source/build checks,
+The managed `niri-foundation` package is the scoped package exception: after source/build checks,
 the updater verifies the retained stock recovery signature and the installed
 package. It rebuilds only when the pinned recipe changes and requests real
 administrator authentication before replacing the package. An unrecognized

@@ -5,4 +5,6 @@ packages = [
     "rustup",
     "pkgconf",
     "libarchive",
+    "shaderc",
+    "vulkan-icd-loader",
 ]

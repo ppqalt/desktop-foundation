@@ -2,12 +2,55 @@
 # Isolated builder contract; never builds or installs a system package.
 set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-patch_hash=$(sha256sum "$root/patches/niri/overview-ctrl-scroll.patch")
-patch_hash=${patch_hash%% *}
-rg -Fq "$patch_hash" "$root/patches/niri/PKGBUILD"
-rg -Fq "conflicts=('niri')" "$root/patches/niri/PKGBUILD"
+(
+	# Verify the recipe presents both locked paths to makepkg and checks them
+	# before patching or invoking Cargo.
+	source "$root/patches/niri/PKGBUILD"
+	[[ $pkgname == niri-foundation && ${conflicts[0]} == niri ]]
+	[[ $_nirirev =~ ^[0-9a-f]{40}$ && $_smithayrev =~ ^[0-9a-f]{40}$ ]]
+	[[ ${source[0]} == "niri::git+https://github.com/losnoco/niri.git#commit=$_nirirev" ]]
+	[[ ${source[1]} == "smithay::git+https://github.com/losnoco/smithay.git#commit=$_smithayrev" ]]
+	for ((i = 2; i < ${#source[@]}; i++)); do
+		patch_hash=$(sha256sum "$root/patches/niri/${source[i]}")
+		[[ ${patch_hash%% *} == "${sha256sums[i]}" ]]
+	done
+	srcdir=/not-used
+	git() {
+		case $2 in
+		"$srcdir/niri") printf '%s\n' "${niri_checkout:-$_nirirev}" ;;
+		"$srcdir/smithay") printf '%s\n' "${smithay_checkout:-$_smithayrev}" ;;
+		*) return 9 ;;
+		esac
+	}
+	for source_tree in niri smithay; do
+		if failure=$(
+			export "${source_tree}_checkout=wrong-commit"
+			prepare 2>&1
+		); then
+			exit 1
+		fi
+		[[ $failure == 'Niri-spicy or Smithay source differs from the pinned revision.' ]]
+	done
+)
 base=$(mktemp -d /tmp/df-niri-builder-test.XXXXXXXX)
 trap 'rm -r -- "$base"' EXIT
+(
+	source "$root/patches/niri/PKGBUILD"
+	srcdir="$base/source files"
+	export CARGO_HOME="$base/cargo cache"
+	mkdir -p "$srcdir/niri" "$CARGO_HOME"
+	cargo() {
+		[[ "$*" == '+1.98.1 build --frozen --release --bin niri' ]]
+		IFS=$'\x1f' read -r -a flags <<< "$CARGO_ENCODED_RUSTFLAGS"
+		[[ ${#flags[@]} == 4 ]]
+		[[ ${flags[0]} == -C && ${flags[1]} == opt-level=2 ]]
+		[[ ${flags[2]} == "--remap-path-prefix=$srcdir=/usr/src/debug/niri-foundation" ]]
+		[[ ${flags[3]} == "--remap-path-prefix=$CARGO_HOME=/usr/src/debug/cargo" ]]
+	}
+	unset CARGO_ENCODED_RUSTFLAGS
+	RUSTFLAGS='-C opt-level=2' build
+	CARGO_ENCODED_RUSTFLAGS=$'-C\x1fopt-level=2' RUSTFLAGS=ignored build
+)
 mkdir -m 700 "$base/bin" "$base/state" "$base/home"
 cat >"$base/bin/makepkg" <<'SH'
 #!/bin/sh
@@ -47,4 +90,4 @@ reused=$(FAIL_BUILD=1 "$root/scripts/build-niri-package" --print-path)
 if BAD_IDENTITY=1 FAIL_BUILD=1 "$root/scripts/build-niri-package" --print-path >/dev/null 2>&1; then exit 1; fi
 export RECIPE_HASH=wrong-recipe
 if FAIL_BUILD=1 "$root/scripts/build-niri-package" --print-path >/dev/null 2>&1; then exit 1; fi
-printf '%s\n' 'PASS isolated Niri build, verified reuse, changed recipe, failure, identity and cleanup'
+printf '%s\n' 'PASS pinned sources, patch checksums, stable build paths, isolated Niri build, verified reuse, changed recipe, failure, identity and cleanup'

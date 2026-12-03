@@ -1,9 +1,9 @@
-# Overview-only Ctrl+wheel
+# Niri-spicy for Desktop Foundation
 
 ## Rounded workspace previews and fullscreen feather
 
 `overview-feather.patch` is applied after the input and shadow-stacking patches
-in managed package 26.04-8. Every workspace preview has rounded corners (default
+in the managed package. Every workspace preview has rounded corners (default
 24 overview logical pixels). Only confirmed fullscreen content also receives a
 16px feather from that rounded boundary into the cached overview backdrop when
 enabled. DF's generated config uses a subtle 4px feather; disable or adjust it through
@@ -30,8 +30,8 @@ opaque core keeps rounded corners instead of becoming square as the fade widens.
 The blend follows overview progress (including reversal and reduced motion),
 uses each output/capture target's own backdrop and damages the previous fade
 extent on close. It adds no blur pass or full-workspace offscreen buffer. Shader
-failure falls back to existing rendering. The package check stage runs actual
-software EGL pixel tests; see [workspace rendering](../../docs/niri-shadows.md)
+failure falls back to existing rendering. The package check stage tests pixels
+on software EGL and an available Vulkan device; see [workspace rendering](../../docs/niri-shadows.md)
 for the test and activation limits. A fresh normal login activates a newly
 installed compositor; configuration reload cannot replace its code.
 
@@ -48,9 +48,8 @@ keep their existing behavior. See [shadow boundaries](../../docs/niri-shadows.md
 ## Ctrl+wheel input
 
 `overview-ctrl-scroll.patch` adds an opt-in setting to Niri's native overview
-wheel handler. It was prepared against upstream commit `8ed0da4`, the source
-revision reported by Niri 26.04. The corrected zoom behavior requires the
-corresponding rebuilt compositor package.
+wheel handler. The rebuilt compositor retains the same configuration key and
+input behavior.
 
 The patch adds this compositor configuration:
 
@@ -83,10 +82,19 @@ input grabs, replayed events, IPC listeners or background processes.
 `scripts/build-niri-package` builds a pinned, separate `niri-foundation` pacman
 package without installing it. It provides `niri=26.04` and conflicts with stock
 `niri`, so an unattended repository upgrade cannot silently replace this package
-with stock Niri. The build checks the patch checksum, builds the exact source
-commit with the lockfile and runs Niri configuration tests. The package is retained
-in a private per-build state directory. It does not automatically follow Niri
-security updates: maintainers must review and rebuild the pinned revision.
+with stock Niri. The executable and IPC command remain `niri`. Both source
+commits are pinned in the PKGBUILD. Niri-spicy resolves Smithay and its DRM helpers
+from the sibling Smithay source checkout, and Cargo uses the checked-in lockfile.
+The build verifies all three patch checksums, normalizes paths in Rust diagnostics,
+runs Niri's configuration and compositor library tests, and retains the archive in
+private state.
+
+Niri-spicy provides HDR, color management, tearing controls, explicit sync and
+an opt-in Vulkan renderer. Existing configurations keep their settings. To use
+Vulkan, install the ICD for your GPU and add `vulkan-renderer` to Niri's `debug`
+block. Set `NIRI_TEST_REQUIRE_GPU=1` when building with working EGL and Vulkan drivers
+to require both renderer suites to run. The default package check reports Vulkan
+skips when the host has no usable Vulkan device.
 
 The normal installer now builds and installs this package in every installation
 profile, including Minimal and Everything (`install-all`). There is no second
@@ -117,8 +125,7 @@ administrator authentication. A changed pinned recipe rebuilds and verifies the
 package before installation; authentication is required for package changes.
 A foreign replacement or modified recovery artifact stops safely. The package's
 `niri` provider/conflict prevents routine stock upgrades from silently removing
-the patch. This is not automatic upstream security tracking: the pinned source
-and any relevant CachyOS patches must be reviewed when updating the recipe.
+the patch. Maintainers should review the two source revisions together when updating the recipe.
 
 Recovery commands, run as the desktop user from the owning checkout:
 
@@ -153,6 +160,7 @@ wheel events. Ordinary touchpad overview gestures remain native.
 
 ## Source and license
 
-The patch modifies [Niri's native input handler](https://github.com/niri-wm/niri/blob/8ed0da4/src/input/mod.rs)
-and its configuration parser. Niri is licensed under GPL-3.0-or-later; upstream
-copyright and license notices apply to the patched source.
+The sources are [Niri-spicy](https://github.com/losnoco/niri/tree/spicy-main)
+and [its Smithay fork](https://github.com/losnoco/smithay/tree/spicy-master).
+Niri is licensed under GPL-3.0-or-later. Upstream copyright and license notices
+apply to the patched source.

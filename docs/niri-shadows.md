@@ -49,7 +49,7 @@ Damage covers the maximum feather perimeter, including the previous wider mask
 when the animation closes. Missing shader/cache preparation falls back to the
 existing sharp-edge rendering with the compositor's error log.
 
-The package is 26.04-8. Its build checks include software EGL pixel tests at 100%,
+The package build checks include GLES and Vulkan pixel tests at 100%,
 150% and 200% scale with an asymmetric backdrop, window content reaching an edge,
 rounded corners, sharp ordinary edges, feathered fullscreen edges and an unchanged
 center. The complete compositor library suite runs during packaging. Layout checks
@@ -67,13 +67,13 @@ bottom of a window and dropping near a workspace's top put most of that window
 above the visible workspace. The app remained alive but appeared chopped off.
 Lucky38's affected CS2 window was observed at y=-538 before changing state.
 
-The 26.04-8 patch clamps floating overview drops with Niri's existing
+The compositor patch clamps floating overview drops with Niri's existing
 top-left-preferring working-area placement policy before storing the position.
 It does not alter ordinary desktop dragging, capture geometry, workspace crops,
 window size or fullscreen state. Oversized windows retain an accessible top-left
 corner rather than being shrunk. A regression fails before the fix (y=-210 at
-20% zoom) and passes at 20%, 50% and 85% zoom afterward. The complete 205-test
-compositor library suite passes, including existing rendering/shadow tests.
+20% zoom) and passes at 20%, 50% and 85% zoom afterward. The workspace-drop regression runs alongside
+the rendering and shadow tests during packaging.
 
 The fix prevents future bad drops once the new compositor starts. It does not
 silently move arbitrary existing windows. Physical screen corners are a separate
@@ -110,17 +110,17 @@ content; clicking reverses which window receives that halo. Equal shadow colours
 alone cannot prevent this.
 
 `patches/niri/shadow-stacking.patch` defers static shadow elements until all
-content in the corresponding tiled/floating space has been emitted. Elements
+content in the corresponding tiled/floating render pass has been emitted. Elements
 are front-to-back, so this places the shadow plane below that space's windows.
 Floating windows still remain above tiled windows, and focus/hit testing still
 uses the original window order. Opening/closing snapshots keep their existing
 atomic animation path; this change does not split those animations or remove
 shadows from individual-window captures.
 
-The package recipe applies this independently of the Ctrl+Scroll overview patch.
-Both patches are checksum-verified and contribute to the managed recipe identity.
-The stacking correction first shipped in 26.04-3 and remains in 26.04-8. Existing
-signed stock recovery is retained.
+The package recipe verifies all three patch checksums. The input and rendering
+patches contribute to the managed recipe identity.
+The stacking correction first shipped in 26.04-3 and retains Niri-spicy’s
+separate render passes for windows moving between workspaces.
 
 ## Evidence and activation
 
@@ -130,9 +130,8 @@ afterward. Fixed regression cases also cover translucent tiled windows and
 adjacent floating windows. The external-shadow pixel count stays 77,193 before
 and after; the fix does not obtain equality by deleting shadows.
 
-All 199 Niri library tests and 18 configuration tests passed in isolation. The
-three EGL pixel tests also run from the package's check stage using software
-rendering, without connecting to the live display or importing session state.
+The shadow pixel tests run during the package check stage using software EGL,
+without connecting to the live display or importing session state.
 
 Updating a package cannot replace the code inside the running compositor. A
 normal fresh Niri login activates the rendering correction. Do not terminate

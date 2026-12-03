@@ -1,17 +1,17 @@
 diff --git a/src/layout/floating.rs b/src/layout/floating.rs
-index d102f40d..3524c4ac 100644
+index e37ee84..05be204 100644
 --- a/src/layout/floating.rs
 +++ b/src/layout/floating.rs
-@@ -1074,15 +1074,25 @@ impl<W: LayoutElement> FloatingSpace<W> {
+@@ -1117,6 +1117,8 @@ impl<W: LayoutElement> FloatingSpace<W> {
          }
  
          let active = self.active_window_id.clone();
-+        // Like tiled windows, static floating shadows form one plane below
-+        // floating content. Keep the floating plane above the tiled plane.
++        // Keep static shadows behind floating content in this render layer.
 +        let mut shadows = Vec::new();
          for (tile, tile_pos) in self.tiles_with_render_positions() {
-             // For the active tile, draw the focus ring.
-             let focus_ring = focus_ring && Some(tile.window().id()) == active.as_ref();
+             // Skip tiles belonging to a different render layer.
+             if layer.is_normal() == tile.is_moving_between_workspaces() {
+@@ -1128,9 +1130,16 @@ impl<W: LayoutElement> FloatingSpace<W> {
  
              let xray_pos = xray_pos.offset(tile_pos);
              tile.render(ctx.r(), tile_pos, xray_pos, focus_ring, &mut |elem| {
@@ -30,21 +30,20 @@ index d102f40d..3524c4ac 100644
  
      pub fn interactive_resize_begin(&mut self, window: W::Id, edges: ResizeEdge) -> bool {
 diff --git a/src/layout/scrolling.rs b/src/layout/scrolling.rs
-index 007bcaf5..efb1e776 100644
+index 36e0db9..47f7106 100644
 --- a/src/layout/scrolling.rs
 +++ b/src/layout/scrolling.rs
-@@ -2919,6 +2919,10 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+@@ -3004,6 +3004,9 @@ impl<W: LayoutElement> ScrollingSpace<W> {
          }
  
          let mut first = true;
-+        // Renderer elements are front-to-back. Keep static shadows behind all
-+        // tiled content so focus order cannot move a halo onto its neighbour.
-+        // Opening/closing snapshots retain their existing atomic animations.
++        // Renderer elements are front-to-back. Keep static shadows below all
++        // tiled content in this layer while preserving atomic animations.
 +        let mut shadows = Vec::new();
  
-         // This matches self.tiles_in_render_order().
-         let view_off = Point::from((-self.view_pos(), 0.));
-@@ -2958,10 +2962,17 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+         // This matches self.tiles_with_render_positions().
+         for (col, col_pos) in self.columns_with_render_positions() {
+@@ -3043,10 +3046,17 @@ impl<W: LayoutElement> ScrollingSpace<W> {
  
                  let xray_pos = xray_pos.offset(tile_pos);
                  tile.render(ctx.r(), tile_pos, xray_pos, focus_ring, &mut |elem| {
@@ -64,7 +63,7 @@ index 007bcaf5..efb1e776 100644
  
      pub fn window_under(&self, pos: Point<f64, Logical>) -> Option<(&W, HitType)> {
 diff --git a/src/layout/tests.rs b/src/layout/tests.rs
-index 31265dd9..626b59d3 100644
+index cbd801c..1a5e13e 100644
 --- a/src/layout/tests.rs
 +++ b/src/layout/tests.rs
 @@ -15,6 +15,7 @@ use super::*;
@@ -75,7 +74,7 @@ index 31265dd9..626b59d3 100644
  
  impl<W: LayoutElement> Default for Layout<W> {
      fn default() -> Self {
-@@ -168,6 +169,21 @@ impl LayoutElement for TestWindow {
+@@ -170,6 +171,28 @@ impl LayoutElement for TestWindow {
          false
      }
  
@@ -89,9 +88,16 @@ index 31265dd9..626b59d3 100644
 +    ) {
 +        use crate::render_helpers::solid_color::{SolidColorBuffer, SolidColorRenderElement};
 +        use smithay::backend::renderer::element::Kind;
-+        let color = if self.0.id % 2 == 0 { [0.35, 0.65, 0.45, 1.] } else { [0.65, 0.35, 0.45, 1.] };
++        let color = if self.0.id % 2 == 0 {
++            [0.35, 0.65, 0.45, 1.]
++        } else {
++            [0.65, 0.35, 0.45, 1.]
++        };
 +        let buffer = SolidColorBuffer::new(self.size().to_f64(), color);
-+        push(SolidColorRenderElement::from_buffer(&buffer, location, alpha, Kind::Unspecified).into());
++        push(
++            SolidColorRenderElement::from_buffer(&buffer, location, alpha, Kind::Unspecified)
++                .into(),
++        );
 +    }
 +
      fn request_size(
@@ -99,15 +105,15 @@ index 31265dd9..626b59d3 100644
          size: Size<i32, Logical>,
 diff --git a/src/layout/tests/shadows.rs b/src/layout/tests/shadows.rs
 new file mode 100644
-index 00000000..f3a470fb
+index 0000000..cb7f05f
 --- /dev/null
 +++ b/src/layout/tests/shadows.rs
-@@ -0,0 +1,141 @@
+@@ -0,0 +1,239 @@
 +//! Real offscreen EGL rendering. No host Wayland socket, session or output.
 +use super::*;
-+use crate::render_helpers::{render_to_vec, resources, shaders, RenderTarget};
++use crate::render_helpers::{render_to_vec, RenderTarget};
++use crate::tests::gpu;
 +use smithay::backend::allocator::Fourcc;
-+use smithay::backend::egl::{native::EGLSurfacelessDisplay, EGLContext, EGLDisplay};
 +use smithay::backend::renderer::gles::GlesRenderer;
 +
 +fn frame(layout: &mut Layout<TestWindow>, renderer: &mut GlesRenderer) -> Vec<u8> {
@@ -128,8 +134,8 @@ index 00000000..f3a470fb
 +        );
 +    render_to_vec(
 +        renderer,
-+        (1920, 1080).into(),
-+        1.0.into(),
++        output.current_mode().unwrap().size,
++        output.current_scale().fractional_scale().into(),
 +        Transform::Normal,
 +        Fourcc::Abgr8888,
 +        elements.iter().rev(),
@@ -209,13 +215,7 @@ index 00000000..f3a470fb
 +    }
 +    layout.clock.set_unadjusted(Duration::from_secs(10));
 +    layout.advance_animations();
-+    let mut renderer = unsafe {
-+        let display = EGLDisplay::new(EGLSurfacelessDisplay).unwrap();
-+        let context = EGLContext::new(&display).unwrap();
-+        GlesRenderer::new(context).unwrap()
-+    };
-+    resources::init(&mut renderer);
-+    shaders::init(&mut renderer);
++    let mut renderer = gpu::gles_renderer().unwrap();
 +    layout.activate_window(&1);
 +    let left = frame(&mut layout, &mut renderer);
 +    layout.activate_window(&2);
@@ -243,4 +243,108 @@ index 00000000..f3a470fb
 +#[test]
 +fn egl_shadow_pixels_do_not_change_between_adjacent_floating_windows() {
 +    run_case(true, 1.);
++}
++
++#[test]
++fn egl_shadow_pixels_stay_inside_overview_wallpaper_without_hiding_window_content() {
++    let mut renderer = gpu::gles_renderer().unwrap();
++    for scale in [1., 1.5, 2.] {
++        for zoom in [0.2, 0.5, 0.75] {
++            let mut config = Config::parse_mem(r##"
++                layout {
++                    focus-ring { off; }
++                    border { off; }
++                    shadow { on; softness 24; spread 8; color "#000000b3"; inactive-color "#000000b3"; }
++                }
++                animations { off; }
++            "##).unwrap();
++            config.overview.zoom = zoom;
++            let mut clock = Clock::with_time(Duration::ZERO);
++            clock.set_complete_instantly(true);
++            let mut layout = Layout::new(clock, &config);
++            check_ops_on_layout(
++                &mut layout,
++                [
++                    Op::AddScaledOutput {
++                        id: 1,
++                        scale,
++                        layout_config: None,
++                    },
++                    Op::AddWindow {
++                        params: TestWindowParams {
++                            is_floating: true,
++                            bbox: Rectangle::from_size((200, 120).into()),
++                            ..TestWindowParams::new(1)
++                        },
++                    },
++                    Op::Communicate(1),
++                    Op::AddWindow {
++                        params: TestWindowParams {
++                            is_floating: true,
++                            bbox: Rectangle::from_size((200, 120).into()),
++                            ..TestWindowParams::new(2)
++                        },
++                    },
++                    Op::Communicate(2),
++                ],
++            );
++            let output = layout.outputs().next().unwrap().clone();
++            let width = layout.monitor_for_output(&output).unwrap().view_size().w;
++            layout.move_floating_window(
++                Some(&1),
++                PositionChange::SetFixed(-25.),
++                PositionChange::SetFixed(50.),
++                false,
++            );
++            layout.move_floating_window(
++                Some(&2),
++                PositionChange::SetFixed(width - 100.),
++                PositionChange::SetFixed(50.),
++                false,
++            );
++            layout.open_overview();
++            layout.advance_animations();
++            let bounds = layout
++                .monitor_for_output(&output)
++                .unwrap()
++                .workspaces_with_render_geo()
++                .find(|(workspace, _)| workspace.has_windows())
++                .unwrap()
++                .1
++                .to_physical_precise_round(scale);
++            let with_shadow = frame(&mut layout, &mut renderer);
++            config.layout.shadow.on = false;
++            layout.update_config(&config);
++            let without_shadow = frame(&mut layout, &mut renderer);
++            let output_width = output.current_mode().unwrap().size.w as usize;
++            let mut interior_shadow = 0;
++            let mut outside_content = 0;
++            for (index, (before, after)) in with_shadow
++                .chunks_exact(4)
++                .zip(without_shadow.chunks_exact(4))
++                .enumerate()
++            {
++                let point =
++                    Point::from(((index % output_width) as i32, (index / output_width) as i32));
++                if bounds.contains(point) {
++                    if before != after {
++                        interior_shadow += 1;
++                    }
++                } else {
++                    assert_eq!(
++                        before, after,
++                        "Shadow escaped wallpaper at scale {scale}, zoom {zoom}, {point:?}"
++                    );
++                    if after[3] != 0 {
++                        outside_content += 1;
++                    }
++                }
++            }
++            assert!(interior_shadow > 0, "Interior shadows were removed");
++            assert!(
++                outside_content > 0,
++                "Horizontal window content was clipped along with shadows"
++            );
++        }
++    }
 +}

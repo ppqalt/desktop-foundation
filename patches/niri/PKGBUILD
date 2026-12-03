@@ -3,30 +3,41 @@
 # replace the compositor with a build that rejects the Foundation config.
 pkgname=niri-foundation
 pkgver=26.04
-pkgrel=8
-pkgdesc='Niri with Desktop Foundation overview input, workspace edges and shadow fixes'
+pkgrel=9
+pkgdesc='Niri-spicy with Desktop Foundation overview input, workspace edges and shadow fixes'
 arch=('x86_64' 'x86_64_v3')
-url='https://github.com/niri-wm/niri'
+url='https://github.com/losnoco/niri'
 license=('GPL-3.0-or-later')
 # GCC C LTO objects in libspa-sys are not readable by Rust's LLD linker.
 # Niri's own Cargo release profile still enables Rust thin LTO.
 options=('!lto' '!debug')
 provides=("niri=$pkgver" 'wayland-compositor')
 conflicts=('niri')
-depends=('cairo' 'glib2' 'glibc' 'libdisplay-info' 'libgcc' 'libinput'
+depends=('cairo' 'glib2' 'glibc' 'libdisplay-info>=0.3.0' 'libdrm' 'libgcc' 'libglvnd' 'libinput'
          'libpipewire' 'libxkbcommon' 'mesa' 'pango' 'pixman' 'seatd'
-         'systemd-libs' 'xdg-desktop-portal-impl')
+         'shaderc' 'systemd-libs' 'vulkan-icd-loader' 'wayland' 'xdg-desktop-portal-impl')
+optdepends=('vulkan-driver: Vulkan renderer (use the ICD for your GPU)')
 makedepends=('git' 'rustup' 'pkgconf' 'clang')
-source=('niri::git+https://github.com/niri-wm/niri.git#commit=8ed0da44d974c32c6877d2f4630c314da0717ecb'
+# Niri-spicy's checked-in Cargo.lock resolves both Smithay crates through
+# the sibling path patch in Cargo.toml. Pin both source trees in makepkg.
+_nirirev=1bfaa833dce073d53d9db72c2c12a77f452864eb
+_smithayrev=dba9452b7a75896f69a12f961096e8d70c3b1020
+source=("niri::git+https://github.com/losnoco/niri.git#commit=$_nirirev"
+        "smithay::git+https://github.com/losnoco/smithay.git#commit=$_smithayrev"
         'overview-ctrl-scroll.patch'
         'shadow-stacking.patch'
         'overview-feather.patch')
-sha256sums=('SKIP'
-            '31262c362bdc02c8d6e2f9d16efa50732d40ae0dc5ea39f24e85a9a6de25b17f'
-            '644d5767d76c79334065da9960c185d90c7f2827b52f87f86703ee5bdce6e256'
-            '1e20f2691aa9bbb5b1bacfe1d9cebeaa687837003b09c04bdf6c12a28834ee48')
+sha256sums=('SKIP' 'SKIP'
+            'be8e7244374577a0d8c08b732e986ec7de7a794c3234938899dbb58f50fc1c9a'
+            '22fdd60623bb2e198704961908092510b51394a5988c909e83c3cd58da06f320'
+            'b3982a334e4bb309636bb2d7906639f712957db4174d5c7c2ce6f98b7ce6a996')
 
 prepare() {
+  if [[ $(git -C "$srcdir/niri" rev-parse --verify HEAD) != "$_nirirev" ||
+        $(git -C "$srcdir/smithay" rev-parse --verify HEAD) != "$_smithayrev" ]]; then
+    printf '%s\n' 'Niri-spicy or Smithay source differs from the pinned revision.' >&2
+    return 1
+  fi
   cd "$srcdir/niri"
   git apply --check "$srcdir/overview-ctrl-scroll.patch"
   git apply "$srcdir/overview-ctrl-scroll.patch"
@@ -34,22 +45,53 @@ prepare() {
   git apply "$srcdir/shadow-stacking.patch"
   git apply --check "$srcdir/overview-feather.patch"
   git apply "$srcdir/overview-feather.patch"
+  cargo +1.98.1 fetch --locked
 }
 
 build() {
   cd "$srcdir/niri"
-  cargo +1.98.1 build --locked --release --bin niri
+  # Smithay is a sibling path dependency. Rust includes its source paths in
+  # release diagnostics, even after stripping. Keep those paths independent
+  # of the builder's directory, including when it contains spaces.
+  local -a rust_flags=()
+  local encoded_flags cargo_home system_flags=${RUSTFLAGS:-}
+  if [[ -v CARGO_ENCODED_RUSTFLAGS ]]; then
+    IFS=$'\x1f' read -r -a rust_flags <<< "$CARGO_ENCODED_RUSTFLAGS"
+  else
+    read -r -a rust_flags <<< "${system_flags//$'\n'/ }"
+  fi
+  cargo_home=$(realpath -m -- "${CARGO_HOME:-$HOME/.cargo}")
+  rust_flags+=("--remap-path-prefix=$srcdir=/usr/src/debug/$pkgname"
+               "--remap-path-prefix=$cargo_home=/usr/src/debug/cargo")
+  printf -v encoded_flags '%s\x1f' "${rust_flags[@]}"
+  CARGO_ENCODED_RUSTFLAGS=${encoded_flags%$'\x1f'} \
+    cargo +1.98.1 build --frozen --release --bin niri
 }
 
 check() {
   cd "$srcdir/niri"
-  cargo +1.98.1 test --locked -p niri-config --lib
+  cargo +1.98.1 test --frozen -p niri-config --lib
   # The entire library suite includes overview lifecycle/fullscreen policy,
   # real workspace-edge shader pixels and the window-shadow regressions.
+  # GLES uses Mesa software rendering. Vulkan uses the available ICD, or the
+  # upstream test harness reports a skip unless NIRI_TEST_REQUIRE_GPU is set.
   LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless \
     __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json \
-    cargo +1.98.1 test --locked --lib
-  printf 'overview { ctrl-scroll-workspaces true; workspace-corner-radius 24; workspace-feather 16; }\n' > "$srcdir/check.kdl"
+    cargo +1.98.1 test --frozen --lib
+  cat > "$srcdir/check.kdl" <<'KDL'
+overview {
+  ctrl-scroll-workspaces true
+  workspace-corner-radius 24
+  workspace-feather 16
+}
+output "DP-1" {
+  hdr
+  allow-tearing "fullscreen"
+}
+debug {
+  vulkan-renderer
+}
+KDL
   target/release/niri validate -c "$srcdir/check.kdl"
 }
 

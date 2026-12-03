@@ -199,9 +199,9 @@ The default profile uses automatic outputs and Finnish input. Shared input lives
 in `config/input.toml`; Niri output overrides belong in `profiles/NAME/niri.kdl`.
 The `dual-display-example` profile shows an explicit output layout.
 
-The running graphical session is never restarted to activate a package. The next
-normal login enables Ctrl+wheel overview zoom only after verifying the patched
-Niri IPC peer. See [Niri package integration and recovery](../patches/niri/README.md).
+The default `niri-foundation` package uses Niri-spicy. At the next normal login,
+Foundation enables Ctrl+wheel overview zoom after verifying the patched Niri IPC
+peer. See [Niri package integration and recovery](../patches/niri/README.md).
 
 ## Reinstall and update
 

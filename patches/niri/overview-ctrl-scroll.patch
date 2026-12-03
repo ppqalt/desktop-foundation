@@ -1,8 +1,8 @@
 diff --git a/niri-config/src/lib.rs b/niri-config/src/lib.rs
-index 329b7669..6856bfcd 100644
+index c4d3772..2ec3fb4 100644
 --- a/niri-config/src/lib.rs
 +++ b/niri-config/src/lib.rs
-@@ -1663,6 +1663,7 @@ mod tests {
+@@ -1726,6 +1726,7 @@ mod tests {
                  },
              },
              overview: Overview {
@@ -11,7 +11,7 @@ index 329b7669..6856bfcd 100644
                  backdrop_color: Color {
                      r: 0.15,
 diff --git a/niri-config/src/misc.rs b/niri-config/src/misc.rs
-index 66a200ca..368422d5 100644
+index ab2a043..af19b83 100644
 --- a/niri-config/src/misc.rs
 +++ b/niri-config/src/misc.rs
 @@ -120,6 +120,7 @@ impl MergeWith<ClipboardPart> for Clipboard {
@@ -50,10 +50,10 @@ index 66a200ca..368422d5 100644
          merge_clone!((self, part), backdrop_color);
      }
 diff --git a/src/input/mod.rs b/src/input/mod.rs
-index f1ad4932..84155f8c 100644
+index bb30a98..59833b5 100644
 --- a/src/input/mod.rs
 +++ b/src/input/mod.rs
-@@ -3106,6 +3106,28 @@ impl State {
+@@ -3245,6 +3245,28 @@ impl State {
              let should_handle = should_handle_in_overview
                  || is_mru_open
                  || self.niri.mods_with_wheel_binds.contains(&modifiers);
@@ -83,7 +83,7 @@ index f1ad4932..84155f8c 100644
                  let horizontal = horizontal_amount_v120.unwrap_or(0.);
                  let ticks = self.niri.horizontal_wheel_tracker.accumulate(horizontal);
 diff --git a/src/layout/mod.rs b/src/layout/mod.rs
-index 5c4dd639..d95657cd 100644
+index 9f7beb7..3db5735 100644
 --- a/src/layout/mod.rs
 +++ b/src/layout/mod.rs
 @@ -31,6 +31,7 @@
@@ -94,7 +94,7 @@ index 5c4dd639..d95657cd 100644
  use std::collections::HashMap;
  use std::mem;
  use std::rc::Rc;
-@@ -364,6 +365,7 @@ pub struct Layout<W: LayoutElement> {
+@@ -385,6 +386,7 @@ pub struct Layout<W: LayoutElement> {
      overview_open: bool,
      /// The overview zoom progress.
      overview_progress: Option<OverviewProgress>,
@@ -102,7 +102,7 @@ index 5c4dd639..d95657cd 100644
      /// Configurable properties of the layout.
      options: Rc<Options>,
  }
-@@ -392,6 +394,7 @@ pub struct Options {
+@@ -413,6 +415,7 @@ pub struct Options {
      pub animations: niri_config::Animations,
      pub gestures: niri_config::Gestures,
      pub overview: niri_config::Overview,
@@ -110,7 +110,7 @@ index 5c4dd639..d95657cd 100644
      pub blur: niri_config::Blur,
      // Debug flags.
      pub disable_resize_throttling: bool,
-@@ -653,6 +656,7 @@ impl Options {
+@@ -700,6 +703,7 @@ impl Options {
              animations: config.animations.clone(),
              gestures: config.gestures,
              overview: config.overview,
@@ -118,7 +118,7 @@ index 5c4dd639..d95657cd 100644
              blur: config.blur,
              disable_resize_throttling: config.debug.disable_resize_throttling,
              disable_transactions: config.debug.disable_transactions,
-@@ -703,6 +707,7 @@ impl<W: LayoutElement> Layout<W> {
+@@ -761,6 +765,7 @@ impl<W: LayoutElement> Layout<W> {
              update_render_elements_time: Duration::ZERO,
              overview_open: false,
              overview_progress: None,
@@ -126,7 +126,7 @@ index 5c4dd639..d95657cd 100644
              options: Rc::new(options),
          }
      }
-@@ -728,6 +733,7 @@ impl<W: LayoutElement> Layout<W> {
+@@ -787,6 +792,7 @@ impl<W: LayoutElement> Layout<W> {
              update_render_elements_time: Duration::ZERO,
              overview_open: false,
              overview_progress: None,
@@ -134,7 +134,7 @@ index 5c4dd639..d95657cd 100644
              options: opts,
          }
      }
-@@ -2580,8 +2586,44 @@ impl<W: LayoutElement> Layout<W> {
+@@ -2907,8 +2913,44 @@ impl<W: LayoutElement> Layout<W> {
          }
      }
  
@@ -179,7 +179,7 @@ index 5c4dd639..d95657cd 100644
  
          let mut dnd_scroll = None;
          let mut is_dnd = false;
-@@ -2725,6 +2767,9 @@ impl<W: LayoutElement> Layout<W> {
+@@ -3046,6 +3088,9 @@ impl<W: LayoutElement> Layout<W> {
      }
  
      pub fn are_animations_ongoing(&self, output: Option<&Output>) -> bool {
@@ -189,7 +189,7 @@ index 5c4dd639..d95657cd 100644
          // Keep advancing animations if we might need to scroll the view.
          if let Some(dnd) = &self.dnd {
              if output.is_none_or(|output| *output == dnd.output) {
-@@ -2946,6 +2991,7 @@ impl<W: LayoutElement> Layout<W> {
+@@ -3267,6 +3312,7 @@ impl<W: LayoutElement> Layout<W> {
      }
  
      pub fn update_config(&mut self, config: &Config) {
@@ -197,7 +197,7 @@ index 5c4dd639..d95657cd 100644
          // Update workspace-specific config for all named workspaces.
          for ws in self.workspaces_mut() {
              let Some(name) = ws.name() else { continue };
-@@ -5013,7 +5059,11 @@ impl<W: LayoutElement> Default for MonitorSet<W> {
+@@ -5362,7 +5408,11 @@ impl<W: LayoutElement> Default for MonitorSet<W> {
  
  fn compute_overview_zoom(options: &Options, overview_progress: Option<f64>) -> f64 {
      // Clamp to some sane values.
@@ -211,7 +211,7 @@ index 5c4dd639..d95657cd 100644
      if let Some(p) = overview_progress {
          (1. - p * (1. - zoom)).max(0.0001)
 diff --git a/src/layout/tests/animations.rs b/src/layout/tests/animations.rs
-index 85df548c..b29e0b18 100644
+index 85df548..b29e0b1 100644
 --- a/src/layout/tests/animations.rs
 +++ b/src/layout/tests/animations.rs
 @@ -1097,3 +1097,36 @@ fn width_resize_and_cancel_of_column_to_the_left() {
@@ -252,10 +252,10 @@ index 85df548c..b29e0b18 100644
 +    assert_eq!(layout.overview_zoom(), 1.);
 +}
 diff --git a/src/niri.rs b/src/niri.rs
-index ec40e01c..b41b80b1 100644
+index 5d37073..afa55d2 100644
 --- a/src/niri.rs
 +++ b/src/niri.rs
-@@ -372,6 +372,7 @@ pub struct Niri {
+@@ -423,6 +423,7 @@ pub struct Niri {
      pub gesture_swipe_3f_cumulative: Option<(f64, f64)>,
      pub overview_scroll_swipe_gesture: ScrollSwipeGesture,
      pub vertical_wheel_tracker: ScrollTracker,
@@ -263,7 +263,7 @@ index ec40e01c..b41b80b1 100644
      pub horizontal_wheel_tracker: ScrollTracker,
      pub mods_with_mouse_binds: HashSet<Modifiers>,
      pub mods_with_wheel_binds: HashSet<Modifiers>,
-@@ -2583,6 +2584,7 @@ impl Niri {
+@@ -3311,6 +3312,7 @@ impl Niri {
              gesture_swipe_3f_cumulative: None,
              overview_scroll_swipe_gesture: ScrollSwipeGesture::new(),
              vertical_wheel_tracker: ScrollTracker::new(120),
@@ -271,7 +271,7 @@ index ec40e01c..b41b80b1 100644
              horizontal_wheel_tracker: ScrollTracker::new(120),
              mods_with_mouse_binds,
              mods_with_wheel_binds,
-@@ -3417,7 +3419,9 @@ impl Niri {
+@@ -4159,7 +4161,9 @@ impl Niri {
                  .or_else(|| layer_toplevel_under(Layer::Bottom))
                  .or_else(|| layer_toplevel_under(Layer::Background));
          } else {

@@ -1,8 +1,8 @@
 diff --git a/niri-config/src/lib.rs b/niri-config/src/lib.rs
-index 6856bfcd..a3c85feb 100644
+index 2ec3fb4..5b51792 100644
 --- a/niri-config/src/lib.rs
 +++ b/niri-config/src/lib.rs
-@@ -1663,6 +1663,8 @@ mod tests {
+@@ -1726,6 +1726,8 @@ mod tests {
                  },
              },
              overview: Overview {
@@ -12,7 +12,7 @@ index 6856bfcd..a3c85feb 100644
                  zoom: 0.5,
                  backdrop_color: Color {
 diff --git a/niri-config/src/misc.rs b/niri-config/src/misc.rs
-index 368422d5..31055db8 100644
+index af19b83..a735c86 100644
 --- a/niri-config/src/misc.rs
 +++ b/niri-config/src/misc.rs
 @@ -120,6 +120,10 @@ impl MergeWith<ClipboardPart> for Clipboard {
@@ -62,10 +62,10 @@ index 368422d5..31055db8 100644
      }
  }
 diff --git a/src/layout/mod.rs b/src/layout/mod.rs
-index d95657cd..8f92571c 100644
+index 3db5735..a060840 100644
 --- a/src/layout/mod.rs
 +++ b/src/layout/mod.rs
-@@ -4317,6 +4317,21 @@ impl<W: LayoutElement> Layout<W> {
+@@ -4633,6 +4633,21 @@ impl<W: LayoutElement> Layout<W> {
                              InsertWorkspace::Existing(_) => {
                                  if let Some(offset) = offset {
                                      let pos = (tile_render_loc - offset).downscale(zoom);
@@ -88,10 +88,10 @@ index d95657cd..8f92571c 100644
                                          mon.workspaces[ws_idx].floating_logical_to_size_frac(pos);
                                      tile.floating_pos = Some(pos);
 diff --git a/src/layout/monitor.rs b/src/layout/monitor.rs
-index 53c06069..8d8773d1 100644
+index 563debb..20a9587 100644
 --- a/src/layout/monitor.rs
 +++ b/src/layout/monitor.rs
-@@ -1370,6 +1370,20 @@ impl<W: LayoutElement> Monitor<W> {
+@@ -1387,6 +1387,20 @@ impl<W: LayoutElement> Monitor<W> {
          self.workspace_size(zoom) + Size::from((0., gap))
      }
  
@@ -112,63 +112,89 @@ index 53c06069..8d8773d1 100644
      pub fn overview_zoom(&self) -> f64 {
          let progress = self.overview_progress.as_ref().map(|p| p.value());
          compute_overview_zoom(&self.options, progress)
-@@ -1702,6 +1716,18 @@ impl<W: LayoutElement> Monitor<W> {
-             )
-         };
- 
-+        // Keep ordinary content horizontally scrollable in overview, but
-+        // contain static window shadows within the workspace wallpaper plane.
+@@ -1732,6 +1746,7 @@ impl<W: LayoutElement> Monitor<W> {
+         // - normal floating windows
+         // - scrolling windows moving between workspaces
+         // - normal scrolling windows
 +        let shadow_bounds = Rectangle::from_size(self.view_size.to_physical_precise_round(scale));
-+        let workspace_bounds = |elem: &WorkspaceRenderElement<R>| {
-+            if self.overview_progress.is_some() && elem.is_window_shadow() {
-+                shadow_bounds
-+            } else {
-+                crop_bounds
-+            }
-+        };
-+        let hint_bounds = |_: &InsertHintRenderElement| crop_bounds;
-+
-         let zoom = self.overview_zoom();
+         for pass in 0..4 {
+             // Don't cull when drawing windows moving between workspaces so that windows moving to
+             // workspaces off-screen will still render.
+@@ -1766,12 +1781,22 @@ impl<W: LayoutElement> Monitor<W> {
+                     )
+                 };
  
-         let insert_hint_render_loc = self
-@@ -1723,9 +1749,10 @@ impl<W: LayoutElement> Monitor<W> {
-         for (ws, geo) in self.workspaces_with_render_geo() {
-             // Macro instead of closure because ws and insert hint have different elem types.
-             macro_rules! push {
--                () => {{
-+                ($bounds:expr) => {{
-                     &mut |elem| {
--                        let elem = CropRenderElement::from_element(elem, scale, crop_bounds);
-+                        let bounds = $bounds(&elem);
-+                        let elem = CropRenderElement::from_element(elem, scale, bounds);
-                         if let Some(elem) = elem {
-                             let elem = MonitorInnerRenderElement::from(elem);
-                             push(scale_relocate(geo, elem));
-@@ -1736,16 +1763,16 @@ impl<W: LayoutElement> Monitor<W> {
++            // Contain static shadows in the wallpaper plane. Moving windows keep
++            // their native layer and can cross workspace boundaries.
++            let workspace_bounds = |elem: &WorkspaceRenderElement<R>| {
++                if cull && self.overview_progress.is_some() && elem.is_window_shadow() {
++                    shadow_bounds
++                } else {
++                    crop_bounds
++                }
++            };
+             for (ws, geo) in self.workspaces_with_render_geo_cull(cull) {
+                 // Macro instead of closure because ws and insert hint have different elem types.
+                 macro_rules! push {
+-                    () => {{
++                    ($bounds:expr) => {{
+                         &mut |elem| {
+-                            let elem = CropRenderElement::from_element(elem, scale, crop_bounds);
++                            let bounds = $bounds(&elem);
++                            let elem = CropRenderElement::from_element(elem, scale, bounds);
+                             if let Some(elem) = elem {
+                                 let elem = MonitorInnerRenderElement::from(elem);
+                                 push(scale_relocate(geo, elem));
+@@ -1789,7 +1814,7 @@ impl<W: LayoutElement> Monitor<W> {
+                             xray_pos,
+                             focus_ring,
+                             RenderLayer::MovingBetweenWorkspaces,
+-                            push!(),
++                            push!(workspace_bounds),
+                         );
+                     }
+                     1 => {
+@@ -1798,7 +1823,7 @@ impl<W: LayoutElement> Monitor<W> {
+                             xray_pos,
+                             focus_ring,
+                             RenderLayer::Normal,
+-                            push!(),
++                            push!(workspace_bounds),
+                         );
  
-             let xray_pos = XrayPos::new(geo.loc, zoom);
- 
--            ws.render_floating(ctx.r(), xray_pos, focus_ring, push!());
-+            ws.render_floating(ctx.r(), xray_pos, focus_ring, push!(workspace_bounds));
- 
-             if let Some(loc) = insert_hint_render_loc {
-                 if loc.workspace == InsertWorkspace::Existing(ws.id()) {
-                     self.insert_hint_element
--                        .render(ctx.renderer, loc.location, push!());
-+                        .render(ctx.renderer, loc.location, push!(hint_bounds));
+                         if let Some(loc) = insert_hint_render_loc {
+@@ -1806,7 +1831,7 @@ impl<W: LayoutElement> Monitor<W> {
+                                 self.insert_hint_element.render(
+                                     ctx.renderer,
+                                     loc.location,
+-                                    push!(),
++                                    push!(|_| crop_bounds),
+                                 );
+                             }
+                         }
+@@ -1817,7 +1842,7 @@ impl<W: LayoutElement> Monitor<W> {
+                             xray_pos,
+                             focus_ring,
+                             RenderLayer::MovingBetweenWorkspaces,
+-                            push!(),
++                            push!(workspace_bounds),
+                         );
+                     }
+                     _ => {
+@@ -1826,7 +1851,7 @@ impl<W: LayoutElement> Monitor<W> {
+                             xray_pos,
+                             focus_ring,
+                             RenderLayer::Normal,
+-                            push!(),
++                            push!(workspace_bounds),
+                         );
+                     }
                  }
-             }
- 
--            ws.render_scrolling(ctx.r(), xray_pos, focus_ring, push!());
-+            ws.render_scrolling(ctx.r(), xray_pos, focus_ring, push!(workspace_bounds));
-         }
-     }
- 
 diff --git a/src/layout/scrolling.rs b/src/layout/scrolling.rs
-index efb1e776..af2d5365 100644
+index 47f7106..1edb3f9 100644
 --- a/src/layout/scrolling.rs
 +++ b/src/layout/scrolling.rs
-@@ -2883,6 +2883,13 @@ impl<W: LayoutElement> ScrollingSpace<W> {
+@@ -2960,6 +2960,13 @@ impl<W: LayoutElement> ScrollingSpace<W> {
          true
      }
  
@@ -183,7 +209,7 @@ index efb1e776..af2d5365 100644
          // Render above the top layer if we're on a fullscreen window and the view is stationary.
          if self.columns.is_empty() {
 diff --git a/src/layout/tests/animations.rs b/src/layout/tests/animations.rs
-index b29e0b18..4c53575f 100644
+index b29e0b1..4c53575 100644
 --- a/src/layout/tests/animations.rs
 +++ b/src/layout/tests/animations.rs
 @@ -1130,3 +1130,193 @@ fn overview_zoom_retargets_without_delay_or_workspace_movement() {
@@ -380,147 +406,20 @@ index b29e0b18..4c53575f 100644
 +        assert!(pos.x + tile.tile_size().w <= area.loc.x + area.size.w);
 +    }
 +}
-diff --git a/src/layout/tests/shadows.rs b/src/layout/tests/shadows.rs
-index f3a470fb..5b6cc49c 100644
---- a/src/layout/tests/shadows.rs
-+++ b/src/layout/tests/shadows.rs
-@@ -23,8 +23,8 @@ fn frame(layout: &mut Layout<TestWindow>, renderer: &mut GlesRenderer) -> Vec<u8
-         );
-     render_to_vec(
-         renderer,
--        (1920, 1080).into(),
--        1.0.into(),
-+        output.current_mode().unwrap().size,
-+        output.current_scale().fractional_scale().into(),
-         Transform::Normal,
-         Fourcc::Abgr8888,
-         elements.iter().rev(),
-@@ -139,3 +139,111 @@ fn egl_shadow_pixels_stay_stable_for_translucent_tiled_windows() {
- fn egl_shadow_pixels_do_not_change_between_adjacent_floating_windows() {
-     run_case(true, 1.);
- }
-+
-+#[test]
-+fn egl_shadow_pixels_stay_inside_overview_wallpaper_without_hiding_window_content() {
-+    let display = unsafe { EGLDisplay::new(EGLSurfacelessDisplay) }.unwrap();
-+    let context = EGLContext::new(&display).unwrap();
-+    let mut renderer = unsafe { GlesRenderer::new(context) }.unwrap();
-+    resources::init(&mut renderer);
-+    shaders::init(&mut renderer);
-+    for scale in [1., 1.5, 2.] {
-+        for zoom in [0.2, 0.5, 0.75] {
-+            let mut config = Config::parse_mem(r##"
-+                layout {
-+                    focus-ring { off; }
-+                    border { off; }
-+                    shadow { on; softness 24; spread 8; color "#000000b3"; inactive-color "#000000b3"; }
-+                }
-+                animations { off; }
-+            "##).unwrap();
-+            config.overview.zoom = zoom;
-+            let mut clock = Clock::with_time(Duration::ZERO);
-+            clock.set_complete_instantly(true);
-+            let mut layout = Layout::new(clock, &config);
-+            check_ops_on_layout(
-+                &mut layout,
-+                [
-+                    Op::AddScaledOutput {
-+                        id: 1,
-+                        scale,
-+                        layout_config: None,
-+                    },
-+                    Op::AddWindow {
-+                        params: TestWindowParams {
-+                            is_floating: true,
-+                            bbox: Rectangle::from_size((200, 120).into()),
-+                            ..TestWindowParams::new(1)
-+                        },
-+                    },
-+                    Op::Communicate(1),
-+                    Op::AddWindow {
-+                        params: TestWindowParams {
-+                            is_floating: true,
-+                            bbox: Rectangle::from_size((200, 120).into()),
-+                            ..TestWindowParams::new(2)
-+                        },
-+                    },
-+                    Op::Communicate(2),
-+                ],
-+            );
-+            let output = layout.outputs().next().unwrap().clone();
-+            let width = layout.monitor_for_output(&output).unwrap().view_size().w;
-+            layout.move_floating_window(
-+                Some(&1),
-+                PositionChange::SetFixed(-25.),
-+                PositionChange::SetFixed(50.),
-+                false,
-+            );
-+            layout.move_floating_window(
-+                Some(&2),
-+                PositionChange::SetFixed(width - 100.),
-+                PositionChange::SetFixed(50.),
-+                false,
-+            );
-+            layout.open_overview();
-+            layout.advance_animations();
-+            let bounds = layout
-+                .monitor_for_output(&output)
-+                .unwrap()
-+                .workspaces_with_render_geo()
-+                .find(|(workspace, _)| workspace.has_windows())
-+                .unwrap()
-+                .1
-+                .to_physical_precise_round(scale);
-+            let with_shadow = frame(&mut layout, &mut renderer);
-+            config.layout.shadow.on = false;
-+            layout.update_config(&config);
-+            let without_shadow = frame(&mut layout, &mut renderer);
-+            let output_width = output.current_mode().unwrap().size.w as usize;
-+            let mut interior_shadow = 0;
-+            let mut outside_content = 0;
-+            for (index, (before, after)) in with_shadow
-+                .chunks_exact(4)
-+                .zip(without_shadow.chunks_exact(4))
-+                .enumerate()
-+            {
-+                let point =
-+                    Point::from(((index % output_width) as i32, (index / output_width) as i32));
-+                if bounds.contains(point) {
-+                    if before != after {
-+                        interior_shadow += 1;
-+                    }
-+                } else {
-+                    assert_eq!(
-+                        before, after,
-+                        "Shadow escaped wallpaper at scale {scale}, zoom {zoom}, {point:?}"
-+                    );
-+                    if after[3] != 0 {
-+                        outside_content += 1;
-+                    }
-+                }
-+            }
-+            assert!(interior_shadow > 0, "Interior shadows were removed");
-+            assert!(
-+                outside_content > 0,
-+                "Horizontal window content was clipped along with shadows"
-+            );
-+        }
-+    }
-+}
 diff --git a/src/layout/workspace.rs b/src/layout/workspace.rs
-index 49548a83..c9dc3a72 100644
+index 156cae5..14cc980 100644
 --- a/src/layout/workspace.rs
 +++ b/src/layout/workspace.rs
 @@ -7,7 +7,7 @@ use niri_config::{
      CenterFocusedColumn, CornerRadius, OutputName, PresetSize, Workspace as WorkspaceConfig,
  };
  use niri_ipc::{ColumnDisplay, PositionChange, SizeChange, WindowLayout};
--use smithay::backend::renderer::element::Kind;
-+use smithay::backend::renderer::element::{Id, Kind};
- use smithay::backend::renderer::gles::GlesRenderer;
+-use smithay::backend::renderer::element::{Kind, RenderElement};
++use smithay::backend::renderer::element::{Id, Kind, RenderElement};
  use smithay::desktop::{layer_map_for_output, Window};
  use smithay::output::Output;
-@@ -90,6 +90,7 @@ pub struct Workspace<W: LayoutElement> {
+ use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
+@@ -91,6 +91,7 @@ pub struct Workspace<W: LayoutElement> {
  
      /// This workspace's shadow in the overview.
      shadow: Shadow,
@@ -528,7 +427,7 @@ index 49548a83..c9dc3a72 100644
  
      /// This workspace's background.
      background_buffer: SolidColorBuffer,
-@@ -149,6 +150,19 @@ niri_render_elements! {
+@@ -150,6 +151,19 @@ niri_render_elements! {
      }
  }
  
@@ -548,7 +447,7 @@ index 49548a83..c9dc3a72 100644
  #[derive(Debug)]
  pub(super) struct InteractiveResize<W: LayoutElement> {
      pub window: W::Id,
-@@ -263,6 +277,7 @@ impl<W: LayoutElement> Workspace<W> {
+@@ -268,6 +282,7 @@ impl<W: LayoutElement> Workspace<W> {
              view_size,
              working_area,
              shadow: Shadow::new(shadow_config),
@@ -556,7 +455,7 @@ index 49548a83..c9dc3a72 100644
              background_buffer: SolidColorBuffer::new(view_size, options.layout.background_color),
              output: Some(output),
              clock,
-@@ -328,6 +343,7 @@ impl<W: LayoutElement> Workspace<W> {
+@@ -331,6 +346,7 @@ impl<W: LayoutElement> Workspace<W> {
              view_size,
              working_area,
              shadow: Shadow::new(shadow_config),
@@ -564,8 +463,8 @@ index 49548a83..c9dc3a72 100644
              background_buffer: SolidColorBuffer::new(view_size, options.layout.background_color),
              clock,
              base_options,
-@@ -1658,6 +1674,14 @@ impl<W: LayoutElement> Workspace<W> {
-             });
+@@ -1663,6 +1679,14 @@ impl<W: LayoutElement> Workspace<W> {
+         }
      }
  
 +    pub fn overview_has_fullscreen_content(&self) -> bool {
@@ -576,14 +475,14 @@ index 49548a83..c9dc3a72 100644
 +        self.overview_feather_id.clone()
 +    }
 +
-     pub fn render_shadow<R: NiriRenderer>(
+     pub fn render_scrolling<R: NiriRenderer>(
          &self,
-         renderer: &mut R,
+         ctx: RenderCtx<R>,
 diff --git a/src/niri.rs b/src/niri.rs
-index b41b80b1..c1498f86 100644
+index afa55d2..97a1d45 100644
 --- a/src/niri.rs
 +++ b/src/niri.rs
-@@ -4391,6 +4391,31 @@ impl Niri {
+@@ -5228,6 +5228,31 @@ impl Niri {
  
              mon.render_insert_hint_between_workspaces(ctx.renderer, &mut |elem| push(elem.into()));
  
@@ -596,7 +495,7 @@ index b41b80b1..c1498f86 100644
 +                if width > 0. || radius > 0. {
 +                    for (ws, geo) in mon.workspaces_with_render_geo() {
 +                        crate::render_helpers::overview_feather::render(
-+                            ctx.as_gles(),
++                            ctx.r(),
 +                            xray,
 +                            ws.overview_feather_id(),
 +                            geo,
@@ -615,7 +514,7 @@ index b41b80b1..c1498f86 100644
              // Macro instead of closure to avoid borrowing push().
              macro_rules! process {
                  ($geo:expr) => {{
-@@ -6512,6 +6537,7 @@ niri_render_elements! {
+@@ -8020,6 +8045,7 @@ niri_render_elements! {
  
  niri_render_elements! {
      OutputRenderElements<R> => {
@@ -624,10 +523,10 @@ index b41b80b1..c1498f86 100644
          RescaledTile = RescaleRenderElement<TileRenderElement<R>>,
          LayerSurface = LayerSurfaceRenderElement<R>,
 diff --git a/src/render_helpers/mod.rs b/src/render_helpers/mod.rs
-index 474437af..185d8fad 100644
+index 788c1f7..34b0664 100644
 --- a/src/render_helpers/mod.rs
 +++ b/src/render_helpers/mod.rs
-@@ -37,6 +37,7 @@ pub mod framebuffer_effect;
+@@ -38,6 +38,7 @@ pub mod framebuffer_effect;
  pub mod gradient_fade_texture;
  pub mod memory;
  pub mod offscreen;
@@ -637,10 +536,10 @@ index 474437af..185d8fad 100644
  pub mod renderer;
 diff --git a/src/render_helpers/overview_feather.rs b/src/render_helpers/overview_feather.rs
 new file mode 100644
-index 00000000..eac0f5f2
+index 0000000..2e5b022
 --- /dev/null
 +++ b/src/render_helpers/overview_feather.rs
-@@ -0,0 +1,434 @@
+@@ -0,0 +1,578 @@
 +//! Blend the whole workspace perimeter into its existing overview backdrop.
 +//! Compositing B * (1-f) over opaque C equals feathering C over B. Unlike fading
 +//! individual surfaces, overlapping windows keep their original composition.
@@ -648,17 +547,20 @@ index 00000000..eac0f5f2
 +use std::rc::Rc;
 +
 +use smithay::backend::renderer::element::{Element, Id, RenderElement};
-+use smithay::backend::renderer::gles::{
-+    GlesError, GlesFrame, GlesRenderer, GlesTexProgram, Uniform,
-+};
++use smithay::backend::renderer::gles::{GlesError, GlesFrame, GlesRenderer, Uniform};
 +use smithay::backend::renderer::utils::{CommitCounter, DamageSet};
-+use smithay::backend::renderer::Color32F;
++use smithay::backend::renderer::vulkan::{
++    OwnedCustomUniform, VulkanError, VulkanFrame, VulkanRenderer,
++};
++use smithay::backend::renderer::{Color32F, Frame as _};
 +use smithay::utils::user_data::UserDataMap;
 +use smithay::utils::{Buffer, Logical, Physical, Rectangle, Scale, Transform};
 +
++use super::blend::{vulkan_blend_custom_uniforms, ContentColor, FrameBlendState};
 +use super::effect_buffer::EffectBuffer;
-+use super::renderer::AsGlesFrame as _;
-+use super::shaders::Shaders;
++use super::renderer::{AsGlesFrame as _, NiriRenderer};
++use super::shader_element::uniform_to_custom_owned;
++use super::shaders::{NiriTexProgram, Shaders};
 +use super::xray::Xray;
 +use super::RenderCtx;
 +use crate::backend::tty::{TtyFrame, TtyRenderer, TtyRendererError};
@@ -667,7 +569,7 @@ index 00000000..eac0f5f2
 +pub struct OverviewFeatherElement {
 +    id: Id,
 +    buffer: Rc<RefCell<EffectBuffer>>,
-+    program: GlesTexProgram,
++    program: NiriTexProgram,
 +    geometry: Rectangle<f64, Logical>,
 +    width: f64,
 +    radius: f64,
@@ -675,7 +577,7 @@ index 00000000..eac0f5f2
 +}
 +
 +pub fn render(
-+    ctx: RenderCtx<GlesRenderer>,
++    ctx: RenderCtx<impl NiriRenderer>,
 +    xray: &Xray,
 +    id: Id,
 +    geometry: Rectangle<f64, Logical>,
@@ -683,7 +585,9 @@ index 00000000..eac0f5f2
 +    width: f64,
 +    push: &mut dyn FnMut(OverviewFeatherElement),
 +) {
-+    let Some(program) = Shaders::get(ctx.renderer).overview_feather.clone() else {
++    let Some(program) =
++        Shaders::get(ctx.renderer).and_then(|shaders| shaders.overview_feather.clone())
++    else {
 +        return;
 +    };
 +    // Prevent opposite fades from consuming small/strongly zoomed previews.
@@ -751,27 +655,11 @@ index 00000000..eac0f5f2
 +    }
 +}
 +
-+impl RenderElement<GlesRenderer> for OverviewFeatherElement {
-+    fn draw(
-+        &self,
-+        frame: &mut GlesFrame<'_, '_>,
-+        src: Rectangle<f64, Buffer>,
-+        dst: Rectangle<i32, Physical>,
-+        damage: &[Rectangle<i32, Physical>],
-+        _opaque_regions: &[Rectangle<i32, Physical>],
-+        _cache: Option<&UserDataMap>,
-+    ) -> Result<(), GlesError> {
-+        let mut buffer = self.buffer.borrow_mut();
-+        let texture = match buffer.render(frame, false) {
-+            Ok(texture) => texture,
-+            Err(err) => {
-+                warn!("error rendering overview feather backdrop: {err:?}");
-+                return Ok(());
-+            }
-+        };
++impl OverviewFeatherElement {
++    fn uniforms(&self, buffer: &EffectBuffer) -> [Uniform<'static>; 6] {
 +        let size = buffer.logical_size();
 +        let geo = self.geometry;
-+        let uniforms = [
++        [
 +            Uniform::new("output_size", (size.w as f32, size.h as f32)),
 +            Uniform::new(
 +                "workspace",
@@ -786,7 +674,33 @@ index 00000000..eac0f5f2
 +            Uniform::new("corner_radius", self.radius as f32),
 +            Uniform::new("pixel_width", (1. / buffer.scale().x) as f32),
 +            Uniform::new("backdrop_color", self.backdrop_color.components()),
-+        ];
++        ]
++    }
++}
++
++impl RenderElement<GlesRenderer> for OverviewFeatherElement {
++    fn draw(
++        &self,
++        frame: &mut GlesFrame<'_, '_>,
++        src: Rectangle<f64, Buffer>,
++        dst: Rectangle<i32, Physical>,
++        damage: &[Rectangle<i32, Physical>],
++        _opaque_regions: &[Rectangle<i32, Physical>],
++        _cache: Option<&UserDataMap>,
++    ) -> Result<(), GlesError> {
++        let NiriTexProgram::Gles(program) = &self.program else {
++            return Ok(());
++        };
++        let mut buffer = self.buffer.borrow_mut();
++        let texture = match buffer.render_gles(frame, false) {
++            Ok(texture) => texture,
++            Err(err) => {
++                warn!("error rendering overview feather backdrop: {err:?}");
++                return Ok(());
++            }
++        };
++        let mut uniforms = self.uniforms(&buffer).to_vec();
++        uniforms.extend(FrameBlendState::uniforms(frame));
 +        frame.render_texture_from_to(
 +            &texture,
 +            src,
@@ -795,9 +709,52 @@ index 00000000..eac0f5f2
 +            &[],
 +            Transform::Normal,
 +            1.,
-+            Some(&self.program),
++            Some(program),
 +            &uniforms,
 +        )
++    }
++}
++
++impl RenderElement<VulkanRenderer> for OverviewFeatherElement {
++    fn draw(
++        &self,
++        frame: &mut VulkanFrame<'_, '_>,
++        src: Rectangle<f64, Buffer>,
++        dst: Rectangle<i32, Physical>,
++        damage: &[Rectangle<i32, Physical>],
++        _opaque_regions: &[Rectangle<i32, Physical>],
++        _cache: Option<&UserDataMap>,
++    ) -> Result<(), VulkanError> {
++        let NiriTexProgram::Vulkan(program) = &self.program else {
++            return Ok(());
++        };
++        let mut buffer = self.buffer.borrow_mut();
++        let texture = match buffer.render_vulkan(frame, false) {
++            Ok(texture) => texture,
++            Err(err) => {
++                warn!("error rendering Vulkan overview feather backdrop: {err:?}");
++                return Ok(());
++            }
++        };
++        let mut uniforms: Vec<_> = self
++            .uniforms(&buffer)
++            .iter()
++            .filter_map(uniform_to_custom_owned)
++            .collect();
++        uniforms.extend(
++            vulkan_blend_custom_uniforms(frame, ContentColor::default())
++                .into_iter()
++                .map(|uniform| OwnedCustomUniform {
++                    name: uniform.name.to_owned(),
++                    value: uniform.value,
++                }),
++        );
++        let saved = frame.take_tex_program_override();
++        frame.set_tex_program_override(Some((program.clone(), uniforms)));
++        let result =
++            frame.render_texture_from_to(&texture, src, dst, damage, &[], Transform::Normal, 1.);
++        frame.set_tex_program_override(saved);
++        result
 +    }
 +}
 +
@@ -811,15 +768,24 @@ index 00000000..eac0f5f2
 +        opaque_regions: &[Rectangle<i32, Physical>],
 +        cache: Option<&UserDataMap>,
 +    ) -> Result<(), TtyRendererError<'render>> {
-+        RenderElement::<GlesRenderer>::draw(
-+            self,
-+            frame.as_gles_frame(),
-+            src,
-+            dst,
-+            damage,
-+            opaque_regions,
-+            cache,
-+        )?;
++        if let TtyFrame::Vulkan(multi) = frame {
++            return RenderElement::<VulkanRenderer>::draw(
++                self,
++                multi.as_mut(),
++                src,
++                dst,
++                damage,
++                opaque_regions,
++                cache,
++            )
++            .map_err(|err| {
++                TtyRendererError::Vulkan(smithay::backend::renderer::multigpu::Error::Render(err))
++            });
++        }
++        let Some(frame) = frame.as_gles_frame() else {
++            return Ok(());
++        };
++        RenderElement::<GlesRenderer>::draw(self, frame, src, dst, damage, opaque_regions, cache)?;
 +        Ok(())
 +    }
 +}
@@ -827,21 +793,109 @@ index 00000000..eac0f5f2
 +#[cfg(test)]
 +mod tests {
 +    use super::*;
-+    use crate::niri::OutputRenderElements;
++    use crate::render_helpers::effect_buffer::XrayElementStore;
++    use crate::render_helpers::renderer::NiriCaptureRenderer;
 +    use crate::render_helpers::solid_color::{SolidColorBuffer, SolidColorRenderElement};
-+    use crate::render_helpers::{render_to_vec, resources, shaders, RenderTarget};
++    use crate::render_helpers::{render_to_vec, RenderTarget};
++    use crate::tests::gpu;
 +    use smithay::backend::allocator::Fourcc;
-+    use smithay::backend::egl::{native::EGLSurfacelessDisplay, EGLContext, EGLDisplay};
 +    use smithay::backend::renderer::element::Kind;
 +
++    smithay::render_elements! {
++        TestElements<R, F, S>;
++        Feather = F,
++        Solid = S,
++    }
++
 +    #[test]
-+    fn egl_overview_feather_rounds_normal_and_feathers_fullscreen_at_fractional_scales() {
-+        let display = unsafe { EGLDisplay::new(EGLSurfacelessDisplay) }.unwrap();
-+        let context = EGLContext::new(&display).unwrap();
-+        let mut renderer = unsafe { GlesRenderer::new(context) }.unwrap();
-+        resources::init(&mut renderer);
-+        shaders::init(&mut renderer);
-+        assert!(Shaders::get(&mut renderer).overview_feather.is_some());
++    fn gles_overview_feather_pixels() {
++        let mut renderer = gpu::gles_renderer().unwrap();
++        check_overview_feather_pixels(&mut renderer, "gles");
++        check_hdr_background_match(&mut renderer, super::super::blend::set_frame_blend);
++    }
++
++    #[test]
++    fn vulkan_overview_feather_pixels() {
++        if let Some(mut renderer) = gpu::vulkan_renderer() {
++            check_overview_feather_pixels(&mut renderer, "vulkan");
++            check_hdr_background_match(&mut renderer, super::super::blend::set_frame_blend_vulkan);
++        }
++    }
++
++    fn check_hdr_background_match<R>(
++        renderer: &mut R,
++        set_blend: impl Fn(&mut R, Option<(f64, f64)>),
++    ) where
++        R: NiriCaptureRenderer,
++        R::Error: Send + Sync + 'static,
++        OverviewFeatherElement: RenderElement<R>,
++    {
++        let mut xray = Xray::new();
++        xray.backdrop_color = Color32F::new(0.1, 0.4, 0.8, 1.);
++        {
++            let mut buffer = xray.backdrop[RenderTarget::Output as usize].borrow_mut();
++            buffer.update_size((64, 64).into(), 1.0.into());
++            buffer.clear_elements();
++        }
++        let mut elements: Vec<TestElements<R, OverviewFeatherElement, SolidColorRenderElement>> =
++            Vec::new();
++        render(
++            RenderCtx {
++                renderer,
++                target: RenderTarget::Output,
++                xray: None,
++            },
++            &xray,
++            Id::new(),
++            Rectangle::new((16., 16.).into(), (32., 32.).into()),
++            8.,
++            4.,
++            &mut |elem| elements.push(TestElements::Feather(elem)),
++        );
++        assert_eq!(elements.len(), 1);
++        for (size, color, position) in [
++            ((32., 32.), Color32F::new(1., 1., 1., 1.), (16., 16.)),
++            ((64., 64.), xray.backdrop_color, (0., 0.)),
++        ] {
++            let buffer = SolidColorBuffer::new(size, color);
++            elements.push(TestElements::Solid(SolidColorRenderElement::from_buffer(
++                &buffer,
++                position,
++                1.,
++                Kind::Unspecified,
++            )));
++        }
++        // Like KMS, prepare the backdrop in SDR, then draw the output in HDR.
++        set_blend(renderer, Some((203., 1000.)));
++        let pixels = render_to_vec(
++            renderer,
++            (64, 64).into(),
++            1.0.into(),
++            Transform::Normal,
++            Fourcc::Abgr8888,
++            elements.iter().rev(),
++        )
++        .unwrap();
++        set_blend(renderer, None);
++        let pixel = |x: usize, y: usize| &pixels[(y * 64 + x) * 4..][..4];
++        let outside = pixel(10, 10);
++        let corner = pixel(16, 16);
++        assert!(
++            corner.iter().zip(outside).all(|(a, b)| a.abs_diff(*b) <= 2),
++            "HDR mask {corner:?} does not match the backdrop {outside:?}"
++        );
++        assert_ne!(pixel(32, 32), outside);
++    }
++
++    fn check_overview_feather_pixels<R>(renderer: &mut R, backend: &str)
++    where
++        R: NiriCaptureRenderer + XrayElementStore,
++        R::Error: Send + Sync + 'static,
++        OverviewFeatherElement: RenderElement<R>,
++        SolidColorRenderElement: RenderElement<R>,
++        crate::layer::mapped::LayerSurfaceRenderElement<R>: RenderElement<R>,
++    {
++        assert!(Shaders::get(renderer).unwrap().overview_feather.is_some());
 +        for scale in [1., 1.5, 2.] {
 +            for fullscreen in [false, true] {
 +                let mut xray = Xray::new();
@@ -857,7 +911,7 @@ index 00000000..eac0f5f2
 +                        ((640. * scale) as i32, (360. * scale) as i32).into(),
 +                        scale.into(),
 +                    );
-+                    buffer.elements().push(
++                    buffer.elements::<R>().push(
 +                        SolidColorRenderElement::from_buffer(
 +                            &lower,
 +                            (0., 180.),
@@ -866,7 +920,7 @@ index 00000000..eac0f5f2
 +                        )
 +                        .into(),
 +                    );
-+                    buffer.elements().push(
++                    buffer.elements::<R>().push(
 +                        SolidColorRenderElement::from_buffer(
 +                            &base,
 +                            (0., 0.),
@@ -876,10 +930,12 @@ index 00000000..eac0f5f2
 +                        .into(),
 +                    );
 +                }
-+                let mut elements: Vec<OutputRenderElements<GlesRenderer>> = Vec::new();
++                let mut elements: Vec<
++                    TestElements<R, OverviewFeatherElement, SolidColorRenderElement>,
++                > = Vec::new();
 +                render(
 +                    RenderCtx {
-+                        renderer: &mut renderer,
++                        renderer,
 +                        target: RenderTarget::Output,
 +                        xray: None,
 +                    },
@@ -888,37 +944,24 @@ index 00000000..eac0f5f2
 +                    Rectangle::new((160., 90.).into(), (320., 180.).into()),
 +                    24.,
 +                    if fullscreen { 32. } else { 0. },
-+                    &mut |elem| elements.push(elem.into()),
++                    &mut |elem| elements.push(TestElements::Feather(elem)),
 +                );
 +                assert_eq!(elements.len(), 1);
-+                elements.push(
-+                    SolidColorRenderElement::from_buffer(
-+                        &content,
-+                        (160., 90.),
++                for (buffer, position) in [
++                    (&content, (160., 90.)),
++                    (&workspace, (160., 90.)),
++                    (&lower, (0., 180.)),
++                    (&base, (0., 0.)),
++                ] {
++                    elements.push(TestElements::Solid(SolidColorRenderElement::from_buffer(
++                        buffer,
++                        position,
 +                        1.,
 +                        Kind::Unspecified,
-+                    )
-+                    .into(),
-+                );
-+                elements.push(
-+                    SolidColorRenderElement::from_buffer(
-+                        &workspace,
-+                        (160., 90.),
-+                        1.,
-+                        Kind::Unspecified,
-+                    )
-+                    .into(),
-+                );
-+                elements.push(
-+                    SolidColorRenderElement::from_buffer(&lower, (0., 180.), 1., Kind::Unspecified)
-+                        .into(),
-+                );
-+                elements.push(
-+                    SolidColorRenderElement::from_buffer(&base, (0., 0.), 1., Kind::Unspecified)
-+                        .into(),
-+                );
++                    )));
++                }
 +                let pixels = render_to_vec(
-+                    &mut renderer,
++                    renderer,
 +                    ((640. * scale) as i32, (360. * scale) as i32).into(),
 +                    scale.into(),
 +                    Transform::Normal,
@@ -1008,9 +1051,9 @@ index 00000000..eac0f5f2
 +                if scale == 1. {
 +                    if let Some(path) = std::env::var_os("DF_FEATHER_ARTIFACT") {
 +                        let path = std::path::PathBuf::from(path).with_extension(if fullscreen {
-+                            "fullscreen.png"
++                            format!("{backend}-fullscreen.png")
 +                        } else {
-+                            "rounded.png"
++                            format!("{backend}-rounded.png")
 +                        });
 +                        let mut encoder =
 +                            png::Encoder::new(std::fs::File::create(path).unwrap(), 640, 360);
@@ -1027,7 +1070,7 @@ index 00000000..eac0f5f2
 +                // Zero width creates no mask and leaves ordinary desktop rendering untouched.
 +                render(
 +                    RenderCtx {
-+                        renderer: &mut renderer,
++                        renderer,
 +                        target: RenderTarget::Output,
 +                        xray: None,
 +                    },
@@ -1036,7 +1079,7 @@ index 00000000..eac0f5f2
 +                    Rectangle::new((160., 90.).into(), (320., 180.).into()),
 +                    0.,
 +                    0.,
-+                    &mut |elem| elements.push(elem.into()),
++                    &mut |elem| elements.push(TestElements::Feather(elem)),
 +                );
 +                assert!(elements.is_empty());
 +            }
@@ -1076,53 +1119,91 @@ index 00000000..eac0f5f2
 +    }
 +}
 diff --git a/src/render_helpers/shaders/mod.rs b/src/render_helpers/shaders/mod.rs
-index 7be9b159..31111130 100644
+index b0d455e..d53387f 100644
 --- a/src/render_helpers/shaders/mod.rs
 +++ b/src/render_helpers/shaders/mod.rs
-@@ -17,6 +17,7 @@ pub struct Shaders {
-     pub postprocess_and_clip: Option<GlesTexProgram>,
+@@ -30,6 +30,7 @@ pub struct Shaders {
+     pub postprocess_and_clip: Option<NiriTexProgram>,
      pub resize: Option<ShaderProgram>,
-     pub gradient_fade: Option<GlesTexProgram>,
-+    pub overview_feather: Option<GlesTexProgram>,
+     pub gradient_fade: Option<NiriTexProgram>,
++    pub overview_feather: Option<NiriTexProgram>,
      pub blur: Option<BlurProgram>,
+     pub blur_vulkan: Option<VulkanBlurProgram>,
      pub custom_resize: RefCell<Option<ShaderProgram>>,
-     pub custom_close: RefCell<Option<ShaderProgram>>,
-@@ -142,6 +143,21 @@ impl Shaders {
-             })
-             .ok();
+@@ -57,6 +58,22 @@ fn with_blend_uniform_names(specific: &[UniformName<'static>]) -> Vec<UniformNam
+     names
+ }
+ 
++const OVERVIEW_FEATHER_SOURCE: &str = concat!(
++    include_str!("overview_feather.frag"),
++    include_str!("hdr.frag")
++);
++
++fn overview_feather_uniforms() -> Vec<UniformName<'static>> {
++    with_blend_uniform_names(&[
++        UniformName::new("output_size", UniformType::_2f),
++        UniformName::new("workspace", UniformType::_4f),
++        UniformName::new("feather_width", UniformType::_1f),
++        UniformName::new("corner_radius", UniformType::_1f),
++        UniformName::new("pixel_width", UniformType::_1f),
++        UniformName::new("backdrop_color", UniformType::_4f),
++    ])
++}
++
+ impl Shaders {
+     fn compile(renderer: &mut GlesRenderer) -> Self {
+         let _span = tracy_client::span!("Shaders::compile");
+@@ -192,6 +209,12 @@ impl Shaders {
+             .ok()
+             .map(NiriTexProgram::Gles);
  
 +        let overview_feather = renderer
-+            .compile_custom_texture_shader(
-+                include_str!("overview_feather.frag"),
-+                &[
-+                    UniformName::new("output_size", UniformType::_2f),
-+                    UniformName::new("workspace", UniformType::_4f),
-+                    UniformName::new("feather_width", UniformType::_1f),
-+                    UniformName::new("corner_radius", UniformType::_1f),
-+                    UniformName::new("pixel_width", UniformType::_1f),
-+                    UniformName::new("backdrop_color", UniformType::_4f),
-+                ],
-+            )
++            .compile_custom_texture_shader(OVERVIEW_FEATHER_SOURCE, &overview_feather_uniforms())
 +            .map_err(|err| warn!("error compiling overview feather shader: {err:?}"))
-+            .ok();
++            .ok()
++            .map(NiriTexProgram::Gles);
 +
          let blur = BlurProgram::compile(renderer)
              .map_err(|err| {
                  warn!("error compiling blur shaders: {err:?}");
-@@ -155,6 +171,7 @@ impl Shaders {
+@@ -207,6 +230,7 @@ impl Shaders {
              postprocess_and_clip,
              resize,
              gradient_fade,
 +            overview_feather,
              blur,
+             blur_vulkan: None,
              custom_resize: RefCell::new(None),
-             custom_close: RefCell::new(None),
+@@ -467,6 +491,15 @@ impl Shaders {
+                 .map(NiriTexProgram::Vulkan)
+         };
+ 
++        let overview_feather = {
++            let mut uniforms = overview_feather_uniforms();
++            uniforms.push(UniformName::new("alpha", UniformType::_1f));
++            compile_vulkan_program(renderer, OVERVIEW_FEATHER_SOURCE, &uniforms, &["tex"])
++                .map_err(|err| warn!("error compiling Vulkan overview feather shader: {err:?}"))
++                .ok()
++                .map(NiriTexProgram::Vulkan)
++        };
++
+         let resize = {
+             let program = assemble_resize_program(include_str!("resize.frag"));
+             ShaderProgram::compile_vulkan(renderer, &program, &resize_uniforms(), RESIZE_TEXTURES)
+@@ -540,6 +573,7 @@ impl Shaders {
+             postprocess_and_clip,
+             resize,
+             gradient_fade,
++            overview_feather,
+             blur: None,
+             blur_vulkan,
+             custom_resize: RefCell::new(None),
 diff --git a/src/render_helpers/shaders/overview_feather.frag b/src/render_helpers/shaders/overview_feather.frag
 new file mode 100644
-index 00000000..be459cff
+index 0000000..1044beb
 --- /dev/null
 +++ b/src/render_helpers/shaders/overview_feather.frag
-@@ -0,0 +1,46 @@
+@@ -0,0 +1,48 @@
 +#version 100
 +//_DEFINES_
 +#if defined(EXTERNAL)
@@ -1145,6 +1226,8 @@ index 00000000..be459cff
 +uniform float corner_radius;
 +uniform float pixel_width;
 +uniform vec4 backdrop_color;
++vec4 niri_blend(vec4 color);
++
 +void main() {
 +    vec2 point = v_coords * output_size - workspace.xy;
 +    // Signed distance to the rounded workspace rectangle (negative inside).
@@ -1167,5 +1250,18 @@ index 00000000..be459cff
 +#endif
 +    // Match Niri's backdrop composition, including the no-wallpaper fallback.
 +    color += backdrop_color * (1.0 - color.a);
-+    gl_FragColor = color * coverage * alpha;
++    gl_FragColor = niri_blend(color * coverage * alpha);
 +}
+diff --git a/src/tests/mod.rs b/src/tests/mod.rs
+index 619b530..bd59a48 100644
+--- a/src/tests/mod.rs
++++ b/src/tests/mod.rs
+@@ -2,7 +2,7 @@ use fixture::Fixture;
+ 
+ mod client;
+ mod fixture;
+-mod gpu;
++pub(crate) mod gpu;
+ mod server;
+ 
+ mod animations;
