@@ -1,4 +1,16 @@
-# Overview-only Ctrl+wheel
+# Managed Niri patches
+
+## Automatic refresh rate
+
+`highest-refresh.patch` selects the highest non-interlaced refresh rate at the
+monitor's preferred resolution, rather than accepting a 60 Hz preferred timing.
+If there is no preferred mode, it uses the largest advertised resolution. The
+same compositor selection path handles login, hotplug and automatic mode resets.
+Explicit `output` modes, custom modes and modelines retain priority. No polling
+or extra process is involved. Package 26.04-9 includes this policy; an older
+running compositor needs a new session after package installation.
+
+## Overview-only Ctrl+wheel
 
 ## Rounded workspace previews and fullscreen feather
 

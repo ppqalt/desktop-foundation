@@ -1,0 +1,152 @@
+diff --git a/src/backend/tty.rs b/src/backend/tty.rs
+index 5368c7ec..27927241 100644
+--- a/src/backend/tty.rs
++++ b/src/backend/tty.rs
+@@ -3139,6 +3139,13 @@ fn modeinfo_name_slice_from_string(mode_name: &str) -> [core::ffi::c_char; 32] {
+ fn pick_mode(
+     connector: &connector::Info,
+     target: Option<niri_config::output::Mode>,
++) -> Option<(control::Mode, bool)> {
++    pick_mode_from_modes(connector.modes(), target)
++}
++
++fn pick_mode_from_modes(
++    modes: &[control::Mode],
++    target: Option<niri_config::output::Mode>,
+ ) -> Option<(control::Mode, bool)> {
+     let mut mode = None;
+     let mut fallback = false;
+@@ -3157,7 +3164,7 @@ fn pick_mode(
+         }
+ 
+         let refresh = target_mode.refresh.map(|r| (r * 1000.).round() as i32);
+-        for m in connector.modes() {
++        for m in modes {
+             if m.size() != (target.mode.width, target.mode.height) {
+                 continue;
+             }
+@@ -3175,7 +3182,7 @@ fn pick_mode(
+                 }
+             } else if let Some(curr) = mode {
+                 // If refresh isn't set, pick the mode with the highest refresh.
+-                if curr.vrefresh() < m.vrefresh() {
++                if Mode::from(*curr).refresh < Mode::from(*m).refresh {
+                     mode = Some(m);
+                 }
+             } else {
+@@ -3189,27 +3196,26 @@ fn pick_mode(
+     }
+ 
+     if mode.is_none() {
+-        // Pick a preferred mode.
+-        for m in connector.modes() {
+-            if !m.mode_type().contains(ModeTypeFlags::PREFERRED) {
+-                continue;
+-            }
+-
+-            if let Some(curr) = mode {
+-                if curr.vrefresh() < m.vrefresh() {
+-                    mode = Some(m);
+-                }
+-            } else {
+-                mode = Some(m);
+-            }
++        let usable = |m: &&control::Mode| !m.flags().contains(ModeFlags::INTERLACE);
++        let resolution_key = |m: &&control::Mode| {
++            let (width, height) = m.size();
++            (u32::from(width) * u32::from(height), width, height)
++        };
++        let native = modes
++            .iter()
++            .filter(usable)
++            .filter(|m| m.mode_type().contains(ModeTypeFlags::PREFERRED))
++            .max_by_key(resolution_key)
++            .or_else(|| modes.iter().filter(usable).max_by_key(resolution_key));
++        if let Some(native) = native {
++            mode = modes
++                .iter()
++                .filter(usable)
++                .filter(|m| m.size() == native.size())
++                .max_by_key(|m| Mode::from(**m).refresh);
+         }
+     }
+ 
+-    if mode.is_none() {
+-        // Last attempt.
+-        mode = connector.modes().first();
+-    }
+-
+     mode.map(|m| (*m, fallback))
+ }
+ 
+@@ -3437,6 +3443,70 @@ mod tests {
+ 
+     use crate::backend::tty::{calculate_drm_mode_from_modeline, calculate_mode_cvt};
+ 
++    #[test]
++    fn default_mode_uses_native_resolution_at_highest_refresh() {
++        use super::{pick_mode_from_modes, Mode, ModeFlags, ModeTypeFlags};
++        use drm_ffi::drm_mode_modeinfo;
++        use niri_config::output;
++        use niri_ipc::ConfiguredMode;
++        let make = |width, height, refresh, preferred, interlaced| {
++            let mut raw: drm_mode_modeinfo = calculate_mode_cvt(width, height, refresh).into();
++            if preferred {
++                raw.type_ |= ModeTypeFlags::PREFERRED.bits();
++            }
++            if interlaced {
++                raw.flags |= ModeFlags::INTERLACE.bits();
++            }
++            raw.into()
++        };
++        let modes = [
++            make(2560, 1440, 60., true, false),
++            make(2560, 1440, 280., false, false),
++            make(1920, 1080, 360., false, false),
++            make(2560, 1440, 500., false, true),
++        ];
++        let (chosen, fallback) = pick_mode_from_modes(&modes, None).unwrap();
++        assert_eq!(chosen, modes[1]);
++        assert!(!fallback);
++        let target = |width, height, refresh| {
++            Some(output::Mode {
++                custom: false,
++                mode: ConfiguredMode {
++                    width,
++                    height,
++                    refresh,
++                },
++            })
++        };
++        assert_eq!(
++            pick_mode_from_modes(
++                &modes,
++                target(
++                    2560,
++                    1440,
++                    Some(f64::from(Mode::from(modes[0]).refresh) / 1000.)
++                )
++            )
++            .unwrap()
++            .0,
++            modes[0]
++        );
++        assert_eq!(
++            pick_mode_from_modes(&modes, target(1920, 1080, None))
++                .unwrap()
++                .0,
++            modes[2]
++        );
++        assert_eq!(
++            pick_mode_from_modes(&modes, target(800, 600, Some(60.))).unwrap(),
++            (modes[1], true)
++        );
++        let unmarked = [modes[2], modes[1]];
++        assert_eq!(pick_mode_from_modes(&unmarked, None).unwrap().0, modes[1]);
++        assert!(pick_mode_from_modes(&[], None).is_none());
++        assert!(pick_mode_from_modes(&[modes[3]], None).is_none());
++    }
++
+     #[test]
+     fn test_calculate_drmmode_from_modeline() {
+         let modeline1 = Modeline {

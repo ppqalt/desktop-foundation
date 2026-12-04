@@ -187,6 +187,10 @@ fn recipe(root: &Path) -> Result<String> {
     if feather.try_exists()? {
         data.extend(bytes(&feather, 1024 * 1024)?);
     }
+    let refresh = root.join("patches/niri/highest-refresh.patch");
+    if refresh.try_exists()? {
+        data.extend(bytes(&refresh, 1024 * 1024)?);
+    }
     Ok(digest(&data))
 }
 fn identity(e: &mut impl Effects, path: &Path) -> Result<(String, String)> {
