@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""Exercise packaged oo7, the GCR dialog and Electron on a private D-Bus/X server."""
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import select
+import tempfile
+import time
+from contextlib import contextmanager, ExitStack
+from xml.sax.saxutils import escape
+
+ROOT = Path(__file__).resolve().parents[1]
+SECRET = "Desktop-Foundation-fixture-only-7eb5"
+VALUE = b"df-fixture-value"
+SERVICE = "org.freedesktop.secrets"
+ALIAS = "/org/freedesktop/secrets/aliases/default"
+
+
+@contextmanager
+def worker(args, env, log, **kwargs):
+    with log.open("ab") as output, subprocess.Popen(
+        args, env=env, stdout=kwargs.pop("stdout", output), stderr=output, **kwargs
+    ) as child:
+        try:
+            yield child
+        finally:
+            if child.poll() is None:
+                child.terminate()
+                try:
+                    child.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait()
+
+
+def ready_line(child, name):
+    if select.select([child.stdout], [], [], 8)[0]:
+        line = child.stdout.readline().decode().strip()
+        if line:
+            return line
+    raise RuntimeError(f"{name} did not become ready")
+
+
+def call(args, env, data=None, check=True):
+    return subprocess.run(args, env=env, input=data, capture_output=True, timeout=8, check=check)
+
+
+def until(probe, message):
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline:
+        value = probe()
+        if value:
+            return value
+        time.sleep(0.05)
+    raise RuntimeError(message)
+
+
+def locked(env):
+    return call(
+        ["busctl", "--user", "--timeout=1s", "get-property", SERVICE, ALIAS,
+         "org.freedesktop.Secret.Collection", "Locked"], env, check=False,
+    ).stdout.strip()
+
+
+def unlock(env, log):
+    command = [str(ROOT / "scripts/foundation"), "keyring", "unlock"]
+    with worker(command, env, log) as client:
+        def password_dialog():
+            if client.poll() is not None:
+                raise RuntimeError("Unlock client exited before its password dialog appeared")
+            return call(["xdotool", "search", "--onlyvisible", "--name", "Unlock Keyring"],
+                        env, check=False).stdout.split()
+
+        window = until(password_dialog, "GCR did not open a password dialog")[0].decode()
+        call(["xdotool", "windowfocus", window], env)
+        call(["xdotool", "type", SECRET], env)
+        call(["xdotool", "key", "Return"], env)
+        assert client.wait(timeout=8) == 0
+    assert locked(env) == b"b false"
+
+
+def electron(args, env, base, phase):
+    command = [args.electron, "--ozone-platform=headless", "--disable-gpu",
+               "--password-store=gnome-libsecret", f"--user-data-dir={base / 'electron'}"]
+    if args.no_electron_sandbox:
+        command.append("--no-sandbox")
+    command.append(str(ROOT / "tests/electron-keyring.cjs"))
+    result = call(command, dict(env, DF_FIXTURE_PHASE=phase, DF_FIXTURE_CIPHERTEXT=str(base / "ciphertext")))
+    assert b"gnome_libsecret" in result.stdout, result.stderr.decode()
+
+
+def test(args, base, stack):
+    env = dict(os.environ, HOME=str(base / "home"), XDG_RUNTIME_DIR=str(base / "run"),
+               XDG_CONFIG_HOME=str(base / "config"), XDG_STATE_HOME=str(base / "state"),
+               XDG_CACHE_HOME=str(base / "cache"), XDG_DATA_HOME=str(base / "data"),
+               OO7_PAM_SOCKET=str(base / "run/pam.sock"), LANG="C.UTF-8", LC_ALL="C.UTF-8",
+               XDG_CURRENT_DESKTOP="GNOME", GDK_BACKEND="x11")
+    for key in ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "NIRI_SOCKET", "DBUS_SESSION_BUS_ADDRESS",
+                "CREDENTIALS_DIRECTORY", "ELECTRON_RUN_AS_NODE"):
+        env.pop(key, None)
+    for name in ("home", "run", "config", "state", "cache", "data", "services"):
+        (base / name).mkdir(mode=0o700)
+
+    log = base / "processes.log"
+    xserver = stack.enter_context(worker(
+        ["Xvfb", "-displayfd", "1", "-nolisten", "tcp", "-screen", "0", "800x600x24"],
+        env, log, stdout=subprocess.PIPE,
+    ))
+    env["DISPLAY"] = f":{ready_line(xserver, 'Xvfb')}"
+    bus_config = base / "bus.conf"
+    bus_config.write_text(f"""<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type><listen>unix:tmpdir={escape(str(base / 'run'))}</listen>
+  <servicedir>{escape(str(base / 'services'))}</servicedir>
+  <policy context="default"><allow send_destination="*"/><allow receive_sender="*"/><allow own="*"/></policy>
+</busconfig>""")
+    prompter_name = "org.gnome.keyring.SystemPrompter"
+    descriptor = base / "services" / (prompter_name + ".service")
+    bus = stack.enter_context(worker(
+        ["dbus-daemon", f"--config-file={bus_config}", "--nofork", "--print-address"],
+        env, log, stdout=subprocess.PIPE,
+    ))
+    env["DBUS_SESSION_BUS_ADDRESS"] = ready_line(bus, "D-Bus")
+    keyring = base / "data/keyrings/v1/login.keyring"
+
+    with worker(["/usr/lib/oo7-daemon"], env, log):
+        until(lambda: locked(env) == b"b true", "Fresh Login collection was not published locked")
+        missing = call([str(ROOT / "scripts/foundation"), "keyring", "unlock"], env, check=False)
+        assert missing.returncode != 0
+        assert b"Cannot start the keyring password dialog" in missing.stderr
+        descriptor.write_text(f'[D-BUS Service]\nName={prompter_name}\nExec="{args.prompter}"\n')
+        call(["busctl", "--user", "call", "org.freedesktop.DBus", "/org/freedesktop/DBus",
+              "org.freedesktop.DBus", "ReloadConfig"], env)
+        unlock(env, log)
+        call(["secret-tool", "store", "--label", "DF fixture", "test", "df-keyring"], env, VALUE)
+        assert keyring.is_file()
+        assert keyring.stat().st_mode & 0o077 == 0
+        assert VALUE not in keyring.read_bytes()
+        electron(args, env, base, "write")
+    original = keyring.read_bytes()
+
+    with worker(["/usr/lib/oo7-daemon", "--login"], env, log, stdin=subprocess.PIPE) as daemon:
+        daemon.stdin.write(b"incorrect-fixture-password")
+        daemon.stdin.close()
+        until(lambda: locked(env) == b"b true", "Wrong password did not leave the collection locked")
+        assert keyring.read_bytes() == original
+        unlock(env, log)
+        assert call(["secret-tool", "lookup", "test", "df-keyring"], env).stdout.rstrip() == VALUE
+        electron(args, env, base, "read")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--electron", required=True)
+    parser.add_argument("--prompter", default="/usr/lib/gcr-prompter")
+    parser.add_argument("--no-electron-sandbox", action="store_true", help="For an externally isolated fixture only")
+    args = parser.parse_args()
+    args.electron = str(Path(args.electron).resolve())
+    args.prompter = str(Path(args.prompter).resolve())
+    with tempfile.TemporaryDirectory(prefix="df-oo7-") as directory:
+        base = Path(directory)
+        try:
+            with ExitStack() as stack:
+                test(args, base, stack)
+        except Exception:
+            log = base / "processes.log"
+            if log.is_file():
+                print(log.read_text(errors="replace"))
+            raise
+    print("PASS encrypted first use, graphical unlock, wrong-password preservation and Electron safeStorage")
+
+
+if __name__ == "__main__":
+    main()

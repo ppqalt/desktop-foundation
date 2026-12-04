@@ -282,18 +282,65 @@ fn refresh_browser_theme(root: &Path, palette: &Value) -> Result<Value> {
     Ok(status)
 }
 
-fn reload(root: &Path, home: &Path, wallpaper: bool) -> Result<()> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Activation {
+    FilesOnly,
+    Live,
+    Installation,
+}
+
+fn installation_session_inactive(
+    root: &Path,
+    mut query: impl FnMut(&[String]) -> Result<String>,
+) -> Result<bool> {
+    let states = query(&[
+        "systemctl".into(),
+        "--user".into(),
+        "show".into(),
+        "--property=ActiveState".into(),
+        "--value".into(),
+        "desktop-foundation-session.target".into(),
+        "desktop-foundation-shell.service".into(),
+    ])?;
+    if !states.split_whitespace().eq(["inactive", "inactive"]) {
+        return Ok(false);
+    }
+    let instances = query(&[
+        "quickshell".into(),
+        "list".into(),
+        "--json".into(),
+        "--path".into(),
+        root.join("shell").to_string_lossy().into_owned(),
+    ])?;
+    Ok(crate::doctor::shell_instance_count(&instances)? == 0)
+}
+
+fn graphical_reload_deferred(root: &Path, activation: Activation) -> Result<bool> {
+    if activation != Activation::Installation {
+        return Ok(false);
+    }
+    installation_session_inactive(root, |args| {
+        let output = process::checked(args, None, Duration::from_secs(3), true)?;
+        String::from_utf8(output.stdout).map_err(|error| invalid(error.to_string()))
+    })
+}
+
+fn reload(root: &Path, home: &Path, wallpaper: bool, activation: Activation) -> Result<()> {
     let p = render::read(&home.join("current/semantic.json"))?;
     let policy = refresh_browser_theme(root, &p)?;
     if env::var_os("NIRI_SOCKET").is_some_and(|v| !v.is_empty()) {
-        if wallpaper {
-            restart_wallpaper()?;
+        if graphical_reload_deferred(root, activation)? {
+            println!("The Foundation session will load the installed theme at the next login.");
+        } else {
+            if wallpaper {
+                restart_wallpaper()?;
+            }
+            command(&["niri", "msg", "action", "load-config-file"])?;
+            if !crate::widget_performance::suspended() {
+                shell::call(root, &["reloadTheme".into()])?;
+            }
+            monitor::refresh(root)?;
         }
-        command(&["niri", "msg", "action", "load-config-file"])?;
-        if !crate::widget_performance::suspended() {
-            shell::call(root, &["reloadTheme".into()])?;
-        }
-        monitor::refresh(root)?;
     }
     if crate::apps::executable("makoctl")
         && let Err(e) = command(&["makoctl", "reload"])
@@ -379,7 +426,13 @@ pub fn publish_with(
     }
     Ok(())
 }
-fn publish(root: &Path, home: &Path, target: &Path, wallpaper: bool, live: bool) -> Result<()> {
+fn publish(
+    root: &Path,
+    home: &Path,
+    target: &Path,
+    wallpaper: bool,
+    activation: Activation,
+) -> Result<()> {
     check_owner(root, target)?;
     if let Some(active) = current(home)? {
         check_owner(root, &active)?;
@@ -387,8 +440,8 @@ fn publish(root: &Path, home: &Path, target: &Path, wallpaper: bool, live: bool)
     let palette = render::read(&target.join("semantic.json"))?;
     crate::qt_theme::with_assets(&crate::deploy::Paths::environment()?, &palette, || {
         publish_with(root, home, target, || {
-            if live {
-                reload(root, home, wallpaper)
+            if activation != Activation::FilesOnly {
+                reload(root, home, wallpaper, activation)
             } else {
                 Ok(())
             }
@@ -402,7 +455,7 @@ fn retention(root: &Path) {
         eprintln!("Theme cache maintenance deferred: {error}");
     }
 }
-fn configure(root: &Path, selected: &str, live: bool) -> Result<()> {
+fn configure(root: &Path, selected: &str, activation: Activation) -> Result<()> {
     // Reject bad shell settings before staging or publishing any theme files.
     crate::config_layers::desktop(root)?;
     let home = directory()?;
@@ -425,18 +478,18 @@ fn configure(root: &Path, selected: &str, live: bool) -> Result<()> {
             (render::read(&root.join("theme/generated.json"))?, false)
         };
         let target = stage(root, &home, &p, &c.image, &c.mode, reset, selected)?;
-        publish(root, &home, &target, false, live)?;
+        publish(root, &home, &target, false, activation)?;
         render::write_json(&home.join("profile.json"), &json!({"profile":selected}))?;
     }
     retention(root);
     Ok(())
 }
 pub fn ensure(root: &Path, selected: &str) -> Result<()> {
-    configure(root, selected, false)
+    configure(root, selected, Activation::FilesOnly)
 }
 /// Re-render settings using the active wallpaper/palette, without regenerating colors.
 pub fn reconfigure(root: &Path) -> Result<()> {
-    configure(root, &profile(&directory()?)?, true)
+    configure(root, &profile(&directory()?)?, Activation::Live)
 }
 fn equal_palette(a: &Value, b: &Value) -> bool {
     let mut a = a.clone();
@@ -477,7 +530,11 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     }
     let mut image = None;
     let mut mode = None;
-    let mut index = 1;
+    let (activation, mut index) = if args == ["apply", "--installation"] {
+        (Activation::Installation, args.len())
+    } else {
+        (Activation::Live, 1)
+    };
     while index < args.len() {
         if args[index] == "--mode" {
             index += 1;
@@ -520,7 +577,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
                 .join("previous")
                 .canonicalize()
                 .map_err(|_| invalid("No previous runtime theme exists"))?;
-            return publish(root, &home, &target, true, true);
+            return publish(root, &home, &target, true, Activation::Live);
         }
         if action == "promote" {
             let target = current(&home)?.ok_or_else(|| invalid("No runtime palette"))?;
@@ -622,7 +679,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
                 fs::remove_dir_all(&target)?;
                 return Err(invalid("Wallpaper changed after palette generation"));
             }
-            publish(root, &home, &target, wallpaper, true)?;
+            publish(root, &home, &target, wallpaper, activation)?;
         }
     }
     retention(root);
@@ -631,4 +688,49 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         started.elapsed().as_secs_f64()
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_provably_inactive_foundation_session_can_defer_install_reload() {
+        let root = Path::new("/checkout");
+        for (states, instances, deferred) in [
+            ("inactive\n\ninactive\n", "[]", true),
+            ("inactive\n\ninactive\n", r#"[{"pid":123}]"#, false),
+            ("active\n\ninactive\n", "", false),
+            ("inactive\n\nfailed\n", "", false),
+            ("inactive\n\nactivating\n", "", false),
+        ] {
+            let mut calls = Vec::new();
+            let result = installation_session_inactive(root, |args| {
+                calls.push(args.to_vec());
+                match args[0].as_str() {
+                    "systemctl" => Ok(states.into()),
+                    "quickshell" => Ok(instances.into()),
+                    _ => panic!("unexpected call"),
+                }
+            });
+            assert_eq!(result.unwrap(), deferred, "{states:?} {instances:?}");
+            assert_eq!(
+                calls.len(),
+                if states.split_whitespace().eq(["inactive", "inactive"]) {
+                    2
+                } else {
+                    1
+                }
+            );
+            if let Some(list) = calls.get(1) {
+                assert_eq!(
+                    list,
+                    &["quickshell", "list", "--json", "--path", "/checkout/shell"]
+                );
+            }
+        }
+        assert!(
+            installation_session_inactive(root, |_| Err(invalid("user bus unavailable"))).is_err()
+        );
+    }
 }

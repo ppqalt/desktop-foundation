@@ -264,14 +264,34 @@ def kernel_options(cmdline):
     return ' '.join(kept + list(EAC_OPTIONS))
 
 
-def driver_plan(packages, kernels, compute):
+def nvidia_gpus(devices=Path('/sys/bus/pci/devices')):
+    try:
+        # Match the PCI vendor and base display class (VGA, 3D or other display).
+        return sorted(device.name.lower() for device in devices.iterdir()
+                      if (device / 'vendor').read_text().strip() == '0x10de'
+                      and int((device / 'class').read_text(), 16) >> 16 == 0x03)
+    except (OSError, ValueError):
+        return None
+
+
+def nvidia_capabilities(gpus, compute):
+    caps = {}
+    for line in (compute or '').splitlines():
+        match = re.fullmatch(r'\s*(?:0000)?([0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]),\s*(\d+\.\d+)\s*', line, re.I)
+        if match and match[1].lower() in gpus:
+            device, capability = match[1].lower(), float(match[2])
+            if device in caps and caps[device] != capability:
+                return []
+            caps[device] = capability
+    return list(caps.values()) if len(caps) == len(gpus) else []
+
+
+def driver_plan(packages, kernels, gpus, compute):
     additions, replacements, blockers = [], [], []
-    nvidia = bool(compute) or any(p in packages for p in ('nvidia', 'nvidia-open', 'nvidia-dkms', 'nvidia-open-dkms', 'nvidia-580xx-dkms', 'nvidia-open-lts')) or any(p.endswith(('-nvidia', '-nvidia-open', '-nvidia-580xx')) for p in packages)
-    if nvidia:
-        try:
-            caps = [float(x) for x in compute.splitlines()]
-        except (ValueError, AttributeError):
-            caps = []
+    if gpus is None:
+        blockers.append('PCI inventory unavailable; cannot verify graphics driver requirements')
+    if gpus:
+        caps = nvidia_capabilities(gpus, compute)
         if not caps or min(caps) < 5 or (min(caps) < 7.5 <= max(caps)):
             return [], [], ['NVIDIA architecture is unknown, unsupported or mixed; choose compatible precompiled drivers explicitly']
         family = 'nvidia-open' if min(caps) >= 7.5 else 'nvidia-580xx'
@@ -323,7 +343,8 @@ def scan():
     facts['packages'] = dict(line.split(' ', 1) for line in (optional('/usr/bin/pacman', '-Q') or '').splitlines() if ' ' in line)
     facts['kernels'] = {p.parent.name: read(p) for p in Path('/usr/lib/modules').glob('*/pkgbase') if read(p) in facts['packages']}
     facts['dkms'] = optional('/usr/bin/dkms', 'status') if shutil.which('dkms') else ''
-    facts['compute'] = optional('/usr/bin/nvidia-smi', '--query-gpu=compute_cap', '--format=csv,noheader') if shutil.which('nvidia-smi') else None
+    facts['nvidia_gpus'] = nvidia_gpus()
+    facts['compute'] = optional('/usr/bin/nvidia-smi', '--query-gpu=pci.bus_id,compute_cap', '--format=csv,noheader') if facts['nvidia_gpus'] else None
     facts['gpu'] = optional('/usr/bin/lspci', '-nnk')
     for name, source in [('PK', '/var/lib/sbctl/keys/PK/PK.pem'), ('KEK', '/var/lib/sbctl/keys/KEK/KEK.pem'), ('db', str(OWNER_CERT))]:
         certificates = enrolled(name)
@@ -422,7 +443,7 @@ def plan(facts, allow_dkms=False):
     settings = packages.get('cachyos-settings')
     settings_ok = settings and command('/usr/bin/vercmp', settings, MIN_SETTINGS).stdout.strip() in ('0', '1')
     check('upstream-tools', 'ready' if settings_ok else 'repairable', 'cachyos-settings >= ' + MIN_SETTINGS + ' required; installed upstream enrollment behavior will be inspected')
-    additions, replacements, blockers = driver_plan(packages, list(facts['kernels'].values()), facts['compute'])
+    additions, replacements, blockers = driver_plan(packages, list(facts['kernels'].values()), facts['nvidia_gpus'], facts['compute'])
     for issue in blockers:
         if not (allow_dkms and issue.startswith('DKMS module unavailable')):
             check('drivers', 'explicit-action', issue)
@@ -639,7 +660,9 @@ def signatures(facts):
 
 def validate_modules(facts):
     modules = []
-    if any('nvidia' in p for p in facts['packages']):
+    if facts['nvidia_gpus'] is None:
+        raise Checkpoint('PCI inventory unavailable; cannot verify graphics driver requirements')
+    if facts['nvidia_gpus']:
         modules += ['nvidia', 'nvidia_modeset', 'nvidia_drm', 'nvidia_uvm']
     if 'zfs-utils' in facts['packages']:
         modules.append('zfs')

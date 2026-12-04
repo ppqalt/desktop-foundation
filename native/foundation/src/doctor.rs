@@ -179,6 +179,7 @@ pub struct Options {
     pub personal: bool,
     pub core: bool,
     pub standard: bool,
+    pub focused: bool,
     pub eac_profile: bool,
     pub no_greeter: bool,
     pub json: bool,
@@ -197,6 +198,7 @@ impl Options {
                 "--personal" => o.personal = true,
                 "--core" => o.core = true,
                 "--standard" => o.standard = true,
+                "--focused" => o.focused = true,
                 "--eac-profile" => o.eac_profile = true,
                 "--no-greeter" => o.no_greeter = true,
                 "--json" => o.json = true,
@@ -216,8 +218,10 @@ impl Options {
             }
             i += 1;
         }
-        if (o.personal as u8 + o.core as u8 + o.standard as u8) > 1 {
-            return Err(invalid("Choose --personal, --standard or --core"));
+        if (o.personal as u8 + o.core as u8 + o.standard as u8 + o.focused as u8) > 1 {
+            return Err(invalid(
+                "Choose --personal, --standard, --focused or --core",
+            ));
         }
         if o.json && args != ["--json"] {
             return Err(invalid("--json must be used alone"));
@@ -232,11 +236,14 @@ impl Options {
 }
 pub fn shell_instance_count(reply: &str) -> Result<usize> {
     let lines: Vec<_> = reply.trim().lines().collect();
+    // A successful Quickshell process may print Qt diagnostics before its
+    // normal two-line empty result, even when called with --json.
     if lines.is_empty()
-        || lines.len() == 2
-            && lines[0].starts_with("No running instances for \"")
-            && lines[0].ends_with('"')
-            && lines[1] == "Use --all to list all instances."
+        || matches!(
+            lines.as_slice(),
+            [.., message, "Use --all to list all instances."]
+                if message.starts_with("No running instances for \"") && message.ends_with('"')
+        )
     {
         return Ok(0);
     }
@@ -529,11 +536,13 @@ fn secret_service(bytes: &[u8]) -> bool {
 }
 pub fn installation(root: &Path, paths: &deploy::Paths, o: &Options, r: &impl Runtime) -> Report {
     let mut out = Report::default();
+    let bundled_apps = o.standard || o.focused;
     for group in [
         Some("core"),
         (!o.no_greeter).then_some("greeter"),
         o.personal.then_some("personal"),
-        o.standard.then_some("standard"),
+        bundled_apps.then_some("standard"),
+        o.focused.then_some("wallpaper"),
         (o.personal || o.standard).then_some("firmware"),
         (o.personal || o.standard).then_some("recording"),
     ]
@@ -602,53 +611,41 @@ pub fn installation(root: &Path, paths: &deploy::Paths, o: &Options, r: &impl Ru
         "No failed system services",
         false,
     );
-    for path in ["/usr/lib/oo7-daemon", "/usr/lib/security/pam_oo7.so"] {
-        out.check(r.exists(Path::new(path)), path, false);
-    }
-    let oo7 = query(
-        r,
-        &["systemctl", "--user", "is-enabled", "oo7-daemon.service"],
-    );
-    out.check(
-        oo7.ok(),
-        "oo7 login activation",
-        o.installation && r.env("XDG_RUNTIME_DIR").is_none(),
-    );
-    for unit in [
-        "gnome-keyring-daemon.service",
-        "gnome-keyring-daemon.socket",
-    ] {
-        let v = query(
-            r,
-            &[
-                "systemctl",
-                "--user",
-                "show",
-                unit,
-                "--property=LoadState",
-                "--value",
-            ],
-        );
-        out.check(
-            v.ok() && ["masked", "not-found"].contains(&v.text.as_str()),
-            format!("{unit}: inactive provider"),
-            o.installation && !v.ok(),
-        );
-    }
-    let activation = paths
+    let user_activation = paths
         .data
         .join("dbus-1/services/org.freedesktop.secrets.service");
-    let activation = if r.exists(&activation) {
-        activation
+    let owned_activation = fs::read_link(&user_activation).ok()
+        == Some(root.join("session/keyring/org.freedesktop.secrets.service"));
+    let activation = if r.exists(&user_activation) {
+        user_activation
     } else {
         PathBuf::from("/usr/share/dbus-1/services/org.freedesktop.secrets.service")
     };
     if let Some(bytes) = out.result(r.read(&activation), "Secret Service activation unreadable") {
-        out.check(
-            secret_service(&bytes),
-            "Secret Service uses packaged oo7 alias",
-            false,
-        );
+        if secret_service(&bytes) {
+            for path in ["/usr/lib/oo7-daemon", crate::keyring::GRAPHICAL_PROMPTER] {
+                out.check(r.exists(Path::new(path)), path, false);
+            }
+            let oo7 = query(
+                r,
+                &["systemctl", "--user", "is-enabled", "oo7-daemon.service"],
+            );
+            out.check(
+                oo7.ok(),
+                "oo7 login activation",
+                o.installation && r.env("XDG_RUNTIME_DIR").is_none(),
+            );
+        } else {
+            let configured = std::str::from_utf8(&bytes).is_ok_and(|text| {
+                text.lines()
+                    .any(|line| line.trim() == "Name=org.freedesktop.secrets")
+            });
+            out.check(
+                configured && !owned_activation,
+                "Existing Secret Service provider selected",
+                false,
+            );
+        }
     }
     if !o.no_greeter {
         pam(&mut out, r);
@@ -708,7 +705,7 @@ pub fn installation(root: &Path, paths: &deploy::Paths, o: &Options, r: &impl Ru
             false,
         );
     }
-    if o.personal || o.standard {
+    if o.personal || bundled_apps {
         let v = r.query(&[
             root.join("scripts/foundation")
                 .to_string_lossy()
@@ -721,7 +718,7 @@ pub fn installation(root: &Path, paths: &deploy::Paths, o: &Options, r: &impl Ru
             "Brave managed theme policy adapter",
             false,
         );
-        let executable = if o.standard {
+        let executable = if bundled_apps {
             "brave-origin"
         } else {
             "brave-origin-nightly"
@@ -732,71 +729,75 @@ pub fn installation(root: &Path, paths: &deploy::Paths, o: &Options, r: &impl Ru
             false,
         );
     }
-    if o.personal {
-        if let Some(mods) = out.result(r.mods(root, &paths.config), "Application modifications")
-            && mods.iter().any(|s| s == "spicetify")
-        {
-            for name in ["spotify", "spicetify"] {
-                out.check(
-                    r.exists(&paths.data.join("desktop-foundation/apps").join(name)),
-                    format!("Pinned application {name}"),
-                    false,
-                );
-            }
+    if o.personal
+        && let Some(mods) = out.result(r.mods(root, &paths.config), "Application modifications")
+        && mods.iter().any(|s| s == "spicetify")
+    {
+        for name in ["spotify", "spicetify"] {
             out.check(
-                r.exists(
-                    &paths
-                        .config
-                        .join("spicetify/CustomApps/marketplace/manifest.json"),
-                ),
-                "Marketplace installed",
+                r.exists(&paths.data.join("desktop-foundation/apps").join(name)),
+                format!("Pinned application {name}"),
                 false,
             );
+        }
+        out.check(
+            r.exists(
+                &paths
+                    .config
+                    .join("spicetify/CustomApps/marketplace/manifest.json"),
+            ),
+            "Marketplace installed",
+            false,
+        );
+        out.check(
+            r.exists(&paths.config.join("spotify/prefs")),
+            "Spotify initialized; first login then normal quit/reopen",
+            true,
+        );
+        let check = r.spotify(root);
+        out.check(
+            check.is_ok(),
+            format!(
+                "Spotify/Spicetify configuration: {}",
+                check
+                    .err()
+                    .map(|e| e.to_string())
+                    .unwrap_or_else(|| "valid".into())
+            ),
+            false,
+        );
+    }
+    if (o.personal || o.focused)
+        && let Some(personal) = out.result(
+            json_file(r, &root.join("apps/personal.json")),
+            "Personal application manifest",
+        )
+    {
+        for name in ["chatgpt", "vesktop"]
+            .into_iter()
+            .chain(o.personal.then_some("steam"))
+        {
+            let result = r.validate_role(name, &personal[name]);
             out.check(
-                r.exists(&paths.config.join("spotify/prefs")),
-                "Spotify initialized; first login then normal quit/reopen",
-                true,
-            );
-            let check = r.spotify(root);
-            out.check(
-                check.is_ok(),
+                result.is_ok(),
                 format!(
-                    "Spotify/Spicetify configuration: {}",
-                    check
+                    "Application {name}: {}",
+                    result
                         .err()
                         .map(|e| e.to_string())
                         .unwrap_or_else(|| "valid".into())
                 ),
                 false,
             );
-        }
-        if let Some(personal) = out.result(
-            json_file(r, &root.join("apps/personal.json")),
-            "Personal application manifest",
-        ) {
-            for name in ["chatgpt", "vesktop", "steam"] {
-                let result = r.validate_role(name, &personal[name]);
-                out.check(
-                    result.is_ok(),
-                    format!(
-                        "Application {name}: {}",
-                        result
-                            .err()
-                            .map(|e| e.to_string())
-                            .unwrap_or_else(|| "valid".into())
-                    ),
-                    false,
-                );
-                if name != "steam" {
-                    if let Some(package) = personal[name]["package"].as_str() {
-                        out.check(
-                            query(r, &["pacman", "-Q", package]).ok(),
-                            format!("Package {package}"),
-                            false,
-                        );
-                    } else {
-                        out.check(false, format!("Missing package for {name}"), false);
-                    }
+            if name != "steam" {
+                if let Some(package) = personal[name]["package"].as_str() {
+                    out.check(
+                        query(r, &["pacman", "-Q", package]).ok(),
+                        format!("Package {package}"),
+                        false,
+                    );
+                } else {
+                    out.check(false, format!("Missing package for {name}"), false);
                 }
             }
         }
@@ -808,9 +809,9 @@ pub fn installation(root: &Path, paths: &deploy::Paths, o: &Options, r: &impl Ru
     } else {
         o.personal
     };
-    if (o.personal || o.standard || r.exists(&journal))
+    if (o.personal || bundled_apps || r.exists(&journal))
         && let Some(roles) = out.result(
-            if o.standard {
+            if bundled_apps {
                 r.standard_role_check(root)
             } else {
                 r.role_check(root, selected_personal)
@@ -906,10 +907,32 @@ pub fn installation(root: &Path, paths: &deploy::Paths, o: &Options, r: &impl Ru
         r,
         &["systemctl", "--user", "--failed", "--no-legend", "--plain"],
     );
+    let portal_pending = o.installation
+        && failed.ok()
+        && !failed.text.is_empty()
+        && failed.text.lines().all(|line| {
+            matches!(
+                line.split_whitespace().next(),
+                Some("xdg-desktop-portal-gtk.service" | "xdg-desktop-portal-gnome.service")
+            )
+        })
+        && {
+            let manager = query(r, &["systemctl", "--user", "show-environment"]);
+            manager.ok()
+                && !manager.text.lines().any(|line| {
+                    line.split_once('=').is_some_and(|(key, value)| {
+                        matches!(key, "DISPLAY" | "WAYLAND_DISPLAY") && !value.is_empty()
+                    })
+                })
+        };
     out.check(
         failed.ok() && failed.text.is_empty(),
-        "No failed user services",
-        o.installation && !failed.ok(),
+        if portal_pending {
+            "Desktop portal activation pending until the next graphical login"
+        } else {
+            "No failed user services"
+        },
+        portal_pending || (o.installation && !failed.ok()),
     );
     for unit in [
         "pipewire.socket",
@@ -945,7 +968,7 @@ pub fn installation(root: &Path, paths: &deploy::Paths, o: &Options, r: &impl Ru
 pub fn run(root: &Path, args: &[String]) -> Result<()> {
     if args == ["--help"] || args == ["-h"] {
         println!(
-            "Usage: doctor [--installation] [--personal|--core] [--no-greeter]\n       doctor --json\n       doctor --startup [--benchmark] [--save LABEL] [--compare]"
+            "Usage: doctor [--installation] [--personal|--standard|--focused|--core] [--no-greeter]\n       doctor --json\n       doctor --startup [--benchmark] [--save LABEL] [--compare]"
         );
         return Ok(());
     }

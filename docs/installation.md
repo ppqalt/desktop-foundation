@@ -32,7 +32,7 @@ disabled because it mounts and copies browser profiles at login. To opt in, run
 `systemctl --user enable psd.service` and sign out before starting it in a new
 session. Existing PSD enablement, settings and browser profiles are preserved.
 
-The host profile applies [AdGuard over strict DNS-over-TLS](dns.md) to the
+The host profile applies [Quad9 over strict DNS-over-TLS](dns.md) to the
 discovered NetworkManager default connection when systemd-resolved is in use.
 It enables UFW with the package defaults on an unconfigured host (deny incoming
 and forwarded traffic, allow outgoing), preserving existing UFW rules and other
@@ -125,7 +125,9 @@ with tuigreet and a plain background. An existing configured manager (including
 SDDM, GDM, LightDM or greetd) is preserved automatically. An explicit
 `--greeter` cannot replace another manager and is rejected before native package
 or deployment actions. `--no-greeter` always preserves the login setup. The keyring
-uses oo7 and unlocks separately from greetd. Choose Niri at login. `scripts/doctor` remains available for later
+uses oo7 and unlocks separately from greetd. Choose Niri at login. If the
+Foundation session is inactive during installation, it loads the installed theme
+at the next graphical login. `scripts/doctor` remains available for later
 troubleshooting. See [keyring setup](keyring.md).
 
 Standard adds paru, stable Brave Origin from the CachyOS pacman repository, ChatGPT, Vesktop, Nautilus, Papers, Loupe, GNOME Text Editor, GPU Screen Recorder/FFmpeg and firmware. Browser MIME defaults migrate only from unset/Nightly entries; unrelated defaults are preserved:
@@ -197,9 +199,9 @@ The default profile uses automatic outputs and Finnish input. Shared input lives
 in `config/input.toml`; Niri output overrides belong in `profiles/NAME/niri.kdl`.
 The `dual-display-example` profile shows an explicit output layout.
 
-The running graphical session is never restarted to activate a package. The next
-normal login enables Ctrl+wheel overview zoom only after verifying the patched
-Niri IPC peer. See [Niri package integration and recovery](../patches/niri/README.md).
+The default `niri-foundation` package uses Niri-spicy. At the next normal login,
+Foundation enables Ctrl+wheel overview zoom after verifying the patched Niri IPC
+peer. See [Niri package integration and recovery](../patches/niri/README.md).
 
 ## Reinstall and update
 
@@ -227,8 +229,8 @@ installation and the later configuration steps have separate recovery paths.
 ## Boot and login integration
 
 Conventional-kernel AppArmor requires kernel activation as well as profile loading. EAC intentionally uses the upstream LSM policy instead. If activation is
-needed, the installer uses the supported GRUB helper. Other bootloaders require
-their native kernel-command-line tools; see [AppArmor](APPARMOR.md).
+needed, the installer configures the supported Limine or GRUB setup. See
+[AppArmor](APPARMOR.md) for boot prerequisites and post-reboot validation.
 
 `--clean-boot` requires an existing GRUB setup with drop-in support, mkinitcpio
 presets and the CachyOS main-kernel menu policy required by `boot-optimize`.
@@ -256,8 +258,10 @@ Privileged boot helpers have separate restore commands. Follow
 
 ## EAC boot profile
 
-Fresh installations and the first explicit Standard installation select the
-resumable EAC/systemd-boot + Limine/LTS recovery profile. Older saved selections preserve their existing stack. Use
+Fresh installations other than Focused and the first explicit Standard
+installation select the resumable EAC/systemd-boot + Limine/LTS recovery profile.
+Focused defaults to the existing stack. Saved boot choices carry across profile
+changes. Use
 `--boot-profile eac` or `--boot-profile existing` explicitly. See
 [Secure Boot and recovery](secure-boot.md) for firmware checkpoints, driver
 limitations, update hooks and recovery acceptance. `--clean-boot` remains a
@@ -316,6 +320,7 @@ Package-enabled installations (Minimal, Standard and Everything/Personal) remove
 Plymouth and the two CachyOS Plymouth themes through `scripts/plymouth-setup`.
 This is independent of `--clean-boot` and does not change the kernel LSM policy,
 root/encryption identifiers, firmware boot order or the selected display manager.
+Focused preserves the existing Plymouth and initramfs setup by default.
 `--no-packages`, dry-run and inspection do not remove packages.
 
 The helper keeps the original mkinitcpio configuration and installs a final hook
@@ -348,8 +353,9 @@ behavior, configuration and hardware acceptance limits.
 `scripts/install --focused --dry-run` previews the Focused profile.
 `scripts/install --focused` installs the standard app bundle and extra wallpaper
 image support, with the CachyOS host defaults and gaming support libraries.
-Steam and the recording bundle are excluded by default. Focused keeps the
-existing boot profile unless another is selected explicitly.
+Steam and the recording bundle are excluded by default. Focused reuses saved
+boot choices and keeps the existing boot stack on a fresh install. An explicit
+`--boot-profile` overrides that selection.
 
 The Focused settings keep the clock hidden at login, limit Control Center to
 wallpapers, and omit recording, Transparency Mode, local AI and btop shortcuts.
@@ -364,3 +370,7 @@ To use the settings without the install profile, copy
 `config/presets/focused-window-appearance.toml` to
 `~/.config/desktop-foundation/window-appearance.d/focused.toml`, then reload
 Foundation.
+
+Installation, `df-update`, and Niri login select the highest advertised refresh
+rate at each active display's current resolution. The change is applied through
+Niri IPC. Disabled displays and saved output configuration are preserved.

@@ -81,6 +81,7 @@ impl Runtime for Fake {
 fn options_preserve_modes_and_reject_ambiguous_requests() {
     for args in [
         vec!["--installation", "--personal"],
+        vec!["--installation", "--focused"],
         vec!["--json"],
         vec!["--startup", "--save=before"],
         vec!["--startup", "--benchmark"],
@@ -89,6 +90,7 @@ fn options_preserve_modes_and_reject_ambiguous_requests() {
     }
     for args in [
         vec!["--core", "--personal"],
+        vec!["--focused", "--standard"],
         vec!["--json", "--installation"],
         vec!["--benchmark"],
         vec!["--save"],
@@ -103,6 +105,7 @@ fn empty_instances_differ_from_invalid_responses() {
         "",
         "[]",
         "No running instances for \"/checkout with spaces/shell/shell.qml\"\nUse --all to list all instances.\n",
+        "Qt warning about a non-UTF-8 locale\nNo running instances for \"/checkout/shell.qml\"\nUse --all to list all instances.\n",
     ] {
         assert_eq!(doctor::shell_instance_count(s).unwrap(), 0);
     }
@@ -322,4 +325,113 @@ fn installation_reports_corrupt_journal_and_theme_hash_mismatch_without_session_
             .any(|line| line.contains("EAC LSM policy"))
     );
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn focused_doctor_validates_bundled_apps_and_wallpaper_without_firmware_or_recording() {
+    let runtime = Fake::default();
+    let paths = deploy::Paths {
+        config: "/fixture/config".into(),
+        state: "/fixture/state".into(),
+        data: "/fixture/data".into(),
+        home: "/fixture".into(),
+    };
+    let report = doctor::installation(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .as_path(),
+        &paths,
+        &Options::parse(&doctor::words(&[
+            "--installation",
+            "--focused",
+            "--no-greeter",
+        ]))
+        .unwrap(),
+        &runtime,
+    );
+    let calls = runtime.calls.borrow();
+    for package in [
+        "qt6-imageformats",
+        "brave-origin-bin",
+        "chatgpt-desktop-bin",
+        "vesktop-bin",
+    ] {
+        assert!(
+            calls.iter().any(|c| c == &["pacman", "-T", package]),
+            "{package}"
+        );
+    }
+    assert!(
+        report
+            .lines
+            .iter()
+            .any(|line| line.ends_with("Browser executable brave-origin"))
+    );
+    assert!(
+        !calls
+            .iter()
+            .any(|c| c == &["pacman", "-T", "gpu-screen-recorder"])
+    );
+}
+
+#[test]
+fn install_defers_only_display_dependent_portal_failures_in_a_manager_without_a_display() {
+    let paths = deploy::Paths {
+        config: "/fixture/config".into(),
+        state: "/fixture/state".into(),
+        data: "/fixture/data".into(),
+        home: "/fixture".into(),
+    };
+    let portal = "xdg-desktop-portal-gtk.service loaded failed failed GTK portal";
+    for (installation, failures, environment, deferred) in [
+        (true, portal, "XDG_RUNTIME_DIR=/run/user/1000", true),
+        (true, portal, "WAYLAND_DISPLAY=wayland-1", false),
+        (true, portal, "DISPLAY=:0", false),
+        (false, portal, "", false),
+        (
+            true,
+            "desktop-foundation-shell.service loaded failed failed Shell",
+            "",
+            false,
+        ),
+    ] {
+        let runtime = Fake {
+            replies: BTreeMap::from([
+                (
+                    "systemctl --user --failed --no-legend --plain".into(),
+                    failures.into(),
+                ),
+                (
+                    "systemctl --user show-environment".into(),
+                    environment.into(),
+                ),
+            ]),
+            ..Fake::default()
+        };
+        let report = doctor::installation(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../..")
+                .as_path(),
+            &paths,
+            &Options {
+                installation,
+                no_greeter: true,
+                ..Default::default()
+            },
+            &runtime,
+        );
+        assert_eq!(
+            report.lines.iter().any(|line| line
+                == "WARN: Desktop portal activation pending until the next graphical login"),
+            deferred,
+            "{failures:?} {environment:?}",
+        );
+        assert_eq!(
+            report
+                .failures
+                .iter()
+                .any(|failure| failure == "No failed user services"),
+            !deferred
+        );
+    }
 }

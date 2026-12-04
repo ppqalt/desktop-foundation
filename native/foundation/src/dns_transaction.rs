@@ -36,6 +36,8 @@ struct Journal {
     original: Settings,
     desired: Settings,
     device: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pending: Option<Settings>,
 }
 trait Backend {
     fn settings(&self, uuid: &str) -> Result<Settings>;
@@ -199,7 +201,12 @@ fn restore<B: Backend>(backend: &B, dir: &Path, uuid: &str) -> Result<()> {
         fs::remove_file(journal_path(dir, uuid))?;
         return Ok(());
     }
-    if !equal(&current, &journal.desired) {
+    if !equal(&current, &journal.desired)
+        && !journal
+            .pending
+            .as_ref()
+            .is_some_and(|pending| equal(&current, pending))
+    {
         return Err(invalid(
             "DNS settings changed outside Foundation; refusing to overwrite them. The original settings remain in the journal.",
         ));
@@ -216,6 +223,37 @@ fn restore<B: Backend>(backend: &B, dir: &Path, uuid: &str) -> Result<()> {
     fs::remove_file(journal_path(dir, uuid))?;
     Ok(())
 }
+fn write_and_verify<B: Backend>(
+    backend: &B,
+    uuid: &str,
+    device: &str,
+    target: &Settings,
+) -> Result<()> {
+    backend.change(uuid, target)?;
+    if !equal(&backend.settings(uuid)?, target) {
+        return Err(invalid(
+            "NetworkManager did not retain the requested DNS settings",
+        ));
+    }
+    let active_device = backend.reapply(uuid, device)?;
+    backend.verify(&active_device, target)
+}
+
+fn legacy_default_migration(previous: &Settings, target: &Settings) -> bool {
+    let settings = |addresses: &[&str], tls_name| {
+        let servers = addresses
+            .iter()
+            .map(|ip| ip.parse().unwrap())
+            .collect::<Vec<_>>();
+        desired(&servers, tls_name, "tls").expect("built-in TLS settings")
+    };
+    use crate::dns::{ADGUARD_SERVERS, ADGUARD_TLS, QUAD9_SERVERS, QUAD9_TLS};
+    let adguard = settings(&ADGUARD_SERVERS, ADGUARD_TLS);
+    let quad9_ipv4 = settings(&QUAD9_SERVERS[..2], QUAD9_TLS);
+    let quad9 = settings(&QUAD9_SERVERS, QUAD9_TLS);
+    (equal(previous, &adguard) || equal(previous, &quad9_ipv4)) && equal(target, &quad9)
+}
+
 fn apply<B: Backend>(
     backend: &B,
     dir: &Path,
@@ -225,11 +263,56 @@ fn apply<B: Backend>(
 ) -> Result<()> {
     let path = journal_path(dir, uuid);
     if path.exists() {
-        let existing = load(dir, uuid)?;
+        let mut existing = load(dir, uuid)?;
         let current = backend.settings(uuid)?;
-        if equal(&current, &existing.desired) && equal(&desired, &existing.desired) {
+        if existing.pending.is_none()
+            && equal(&current, &existing.desired)
+            && equal(&desired, &existing.desired)
+        {
             backend.verify(device, &existing.desired)?;
             return Ok(());
+        }
+        if legacy_default_migration(&existing.desired, &desired)
+            && existing
+                .pending
+                .as_ref()
+                .is_none_or(|pending| equal(pending, &desired))
+        {
+            if equal(&current, &desired) {
+                let active_device = backend.reapply(uuid, device)?;
+                backend.verify(&active_device, &desired)?;
+            } else if equal(&current, &existing.desired) {
+                existing.pending = Some(desired.clone());
+                save(dir, &existing)?;
+                if let Err(error) = write_and_verify(backend, uuid, device, &desired) {
+                    let current = backend.settings(uuid)?;
+                    if !equal(&current, &desired) && !equal(&current, &existing.desired) {
+                        return Err(invalid(format!(
+                            "DNS migration failed: {error}; settings changed, journal retained"
+                        )));
+                    }
+                    backend.change(uuid, &existing.desired)?;
+                    backend.reapply(uuid, device)?;
+                    if !equal(&backend.settings(uuid)?, &existing.desired) {
+                        return Err(invalid(
+                            "DNS migration rollback could not be verified; journal retained",
+                        ));
+                    }
+                    existing.pending = None;
+                    save(dir, &existing)?;
+                    return Err(invalid(format!(
+                        "DNS migration failed and prior settings were restored: {error}"
+                    )));
+                }
+            } else {
+                return Err(invalid(
+                    "DNS settings changed outside Foundation; preserving the connection and journal",
+                ));
+            }
+            existing.desired = desired;
+            existing.pending = None;
+            existing.device = device.into();
+            return save(dir, &existing);
         }
         return Err(invalid(
             "This connection already has a DNS journal; restore it before applying another configuration",
@@ -242,19 +325,10 @@ fn apply<B: Backend>(
         original,
         desired,
         device: device.into(),
+        pending: None,
     };
     save(dir, &journal)?;
-    let operation = (|| {
-        backend.change(uuid, &journal.desired)?;
-        if !equal(&backend.settings(uuid)?, &journal.desired) {
-            return Err(invalid(
-                "NetworkManager did not retain the requested DNS settings",
-            ));
-        }
-        let active_device = backend.reapply(uuid, device)?;
-        backend.verify(&active_device, &journal.desired)?;
-        Ok(())
-    })();
+    let operation = write_and_verify(backend, uuid, device, &journal.desired);
     if let Err(error) = operation {
         return match restore(backend, dir, uuid) {
             Ok(()) => Err(invalid(format!(
@@ -553,6 +627,50 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
     #[test]
+    fn moves_the_old_default_to_dual_stack_quad9_and_keeps_the_original_backup() {
+        let adguard = desired(
+            &[
+                "94.140.14.14".parse().unwrap(),
+                "94.140.15.15".parse().unwrap(),
+            ],
+            "dns.adguard-dns.com",
+            "tls",
+        )
+        .unwrap();
+        let quad9 = desired(
+            &["9.9.9.9", "149.112.112.112", "2620:fe::fe", "2620:fe::9"]
+                .map(|ip| ip.parse().unwrap()),
+            "dns.quad9.net",
+            "tls",
+        )
+        .unwrap();
+        for current_already_quad9 in [false, true] {
+            let (dir, backend, original) = fixture();
+            apply(&backend, &dir, UUID, "test0", adguard.clone()).unwrap();
+            if current_already_quad9 {
+                backend.change(UUID, &quad9).unwrap();
+            } else {
+                backend.fail_verify.set(true);
+                assert!(apply(&backend, &dir, UUID, "test0", quad9.clone()).is_err());
+                assert_eq!(*backend.current.borrow(), adguard);
+                assert_eq!(load(&dir, UUID).unwrap().original, original);
+                backend.fail_verify.set(false);
+            }
+            let writes = backend.writes.get();
+            apply(&backend, &dir, UUID, "test0", quad9.clone()).unwrap();
+            assert_eq!(
+                backend.writes.get(),
+                writes + u32::from(!current_already_quad9)
+            );
+            assert_eq!(*backend.current.borrow(), quad9);
+            assert_eq!(load(&dir, UUID).unwrap().original, original);
+            restore(&backend, &dir, UUID).unwrap();
+            assert_eq!(*backend.current.borrow(), original);
+            fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[test]
     fn interrupted_change_can_be_recovered() {
         let (dir, backend, original) = fixture();
         let j = Journal {
@@ -561,6 +679,7 @@ mod tests {
             original: original.clone(),
             desired: target(),
             device: "test0".into(),
+            pending: None,
         };
         save(&dir, &j).unwrap();
         backend.change(UUID, &j.desired).unwrap();

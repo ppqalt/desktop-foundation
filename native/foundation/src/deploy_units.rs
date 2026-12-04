@@ -112,29 +112,44 @@ pub fn targets(
             ));
         }
     }
-    for name in [
-        "gnome-keyring-pkcs11.desktop",
-        "gnome-keyring-secrets.desktop",
-    ] {
+    let activation = data.join("dbus-1/services/org.freedesktop.secrets.service");
+    // A user-selected provider and its login integration remain user-owned.
+    // Previously journaled paths still follow the deployment's profile.
+    let manage_keyring = recorded.contains(&activation)
+        || match fs::symlink_metadata(&activation) {
+            Ok(_) => false,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
+            Err(error) => return Err(error.into()),
+        };
+    if manage_keyring {
         targets.push((
-            config.join("autostart").join(name),
-            keyring_source(root, profile, name)?,
+            activation,
+            keyring_source(root, profile, "org.freedesktop.secrets.service")?,
         ));
-    }
-    for (name, source) in [
-        (
-            "default.target.wants/oo7-daemon.service",
-            "/usr/lib/systemd/user/oo7-daemon.service",
-        ),
-        ("gnome-keyring-daemon.service", "/dev/null"),
-        ("gnome-keyring-daemon.socket", "/dev/null"),
-    ] {
-        let path = config.join("systemd/user").join(name);
-        let source = PathBuf::from(source);
-        if !recorded.contains(&path) && fs::read_link(&path).ok().as_ref() == Some(&source) {
-            continue;
+        for name in [
+            "gnome-keyring-pkcs11.desktop",
+            "gnome-keyring-secrets.desktop",
+        ] {
+            targets.push((
+                config.join("autostart").join(name),
+                keyring_source(root, profile, name)?,
+            ));
         }
-        targets.push((path, source));
+        for (name, source) in [
+            (
+                "default.target.wants/oo7-daemon.service",
+                "/usr/lib/systemd/user/oo7-daemon.service",
+            ),
+            ("gnome-keyring-daemon.service", "/dev/null"),
+            ("gnome-keyring-daemon.socket", "/dev/null"),
+        ] {
+            let path = config.join("systemd/user").join(name);
+            let source = PathBuf::from(source);
+            if !recorded.contains(&path) && fs::read_link(&path).ok().as_ref() == Some(&source) {
+                continue;
+            }
+            targets.push((path, source));
+        }
     }
     targets.extend([
         (
@@ -148,10 +163,6 @@ pub fn targets(
         (
             config.join("autostart/arch-update-tray.desktop"),
             root.join("session/autostart/arch-update-tray.desktop"),
-        ),
-        (
-            data.join("dbus-1/services/org.freedesktop.secrets.service"),
-            keyring_source(root, profile, "org.freedesktop.secrets.service")?,
         ),
     ]);
     let path = data.join("applications/desktop-foundation-odysseus.desktop");

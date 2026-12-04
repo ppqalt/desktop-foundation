@@ -366,6 +366,39 @@ fn unsupported_screenshot_backend_fails_without_loading_configuration() {
 }
 
 #[test]
+fn existing_user_secret_service_keeps_its_activation_and_login_units() {
+    let f = Fixture::new();
+    theme_render::copy_tree(&source().join("config"), &f.root.join("config")).unwrap();
+    let activation = f
+        .paths
+        .data
+        .join("dbus-1/services/org.freedesktop.secrets.service");
+    fs::create_dir_all(activation.parent().unwrap()).unwrap();
+    let custom = "[D-BUS Service]\nName=org.freedesktop.secrets\nExec=/custom/provider\n";
+    fs::write(&activation, custom).unwrap();
+    let targets = deploy_units::targets(
+        &f.root,
+        &f.paths.config,
+        &f.paths.state,
+        &f.paths.data,
+        &Default::default(),
+        false,
+        "default",
+    )
+    .unwrap();
+    assert!(!targets.iter().any(|(target, _)| {
+        target == &activation
+            || target
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .contains("keyring")
+            || target.ends_with("oo7-daemon.service")
+    }));
+    assert_eq!(fs::read_to_string(activation).unwrap(), custom);
+}
+
+#[test]
 fn profile_keyring_sources_are_scoped_and_do_not_leak_into_default() {
     let f = Fixture::new();
     theme_render::copy_tree(&source().join("config"), &f.root.join("config")).unwrap();

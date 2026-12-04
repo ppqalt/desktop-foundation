@@ -6,8 +6,9 @@ The EAC profile prepares this route:
 - Recovery: independent Limine firmware entry → `linux-lts` or Btrfs snapshots.
 
 Fresh `scripts/install`, `install-core` and `install-all` installations select
-this profile. Existing DF installations, including older saved selections without
-`boot_profile`, preserve their existing boot configuration. Select explicitly:
+this profile by default. Fresh `--focused` installations keep the existing boot
+stack. Saved choices, including older selections without `boot_profile`, take
+precedence over the profile default. Select explicitly:
 
 ```sh
 ./scripts/install --boot-profile eac

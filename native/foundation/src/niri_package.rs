@@ -126,7 +126,9 @@ impl Effects for Native {
             command.extend(missing);
             self.interactive(&command)?;
         }
-        println!("Building the pinned Niri package (the current session stays running)…");
+        println!(
+            "Building the pinned niri-foundation package (the current session stays running)…"
+        );
         let output = Command::new(root.join("scripts/build-niri-package"))
             .arg("--print-path")
             .stdout(Stdio::piped())

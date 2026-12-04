@@ -4,7 +4,11 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 base=$(mktemp -d /tmp/df-install-bootstrap.XXXXXXXX)
 trap 'rm -r -- "$base"' EXIT
-mkdir -p "$base/repo/scripts" "$base/state" "$base/home"
+mkdir -p "$base/repo/scripts" "$base/state" "$base/home" "$base/bin"
+# The fake builder should never need the host compiler.
+printf '#!/bin/sh\nexit 0\n' >"$base/bin/cargo"
+chmod +x "$base/bin/cargo"
+export PATH="$base/bin:$PATH"
 # Substitute only the host UID getter in this private copy; production has no
 # test override. All bootstrap/argument/ownership logic remains the actual script.
 sed "s/\${EUID}/\${DF_FIXTURE_UID}/g" "$root/scripts/install" >"$base/repo/scripts/install"
@@ -22,9 +26,11 @@ if [ "${1:-}" = --boot-discovery-only ]; then
     exit 0
 fi
 printf 'bootstrap\n' >> "$DF_TEST_LOG"
+if [ -n "${DF_TEST_TOOLCHAIN:-}" ]; then : > "$DF_TEST_TOOLCHAIN"; fi
 SH
 cat >"$base/repo/scripts/build-backend" <<'SH'
 #!/bin/sh
+if [ -n "${DF_TEST_TOOLCHAIN:-}" ]; then [ -f "$DF_TEST_TOOLCHAIN" ] || exit 1; fi
 printf 'build\n' >> "$DF_TEST_LOG"
 mkdir -p "$(dirname "$0")/../native/foundation/target/release"
 cat > "$(dirname "$0")/../native/foundation/target/release/desktop-foundationctl" <<'BIN'
@@ -59,6 +65,19 @@ done
 if DF_FIXTURE_UID=0 "$base/repo/scripts/install" --core >"$base/root-error" 2>&1; then exit 1; fi
 rg -q 'normal login user' "$base/root-error"
 [[ ! -e $base/log ]]
+"$base/repo/scripts/install" --focused
+[[ ! -e $base/boot-log ]]
+[[ $(cat "$base/log") == $'bootstrap\nbuild\nfoundation install --focused' ]]
+# A cached executable must still provision a missing compiler before rebuilding.
+rm "$base/log"
+DF_TEST_TOOLCHAIN="$base/toolchain" "$base/repo/scripts/install" --focused
+[[ ! -e $base/boot-log ]]
+[[ $(cat "$base/log") == $'bootstrap\nbuild\nfoundation install --focused' ]]
+rm "$base/repo/native/foundation/target/release/desktop-foundationctl" "$base/log"
+if DF_TEST_BOOT_BLOCK=1 "$base/repo/scripts/install" --focused --boot-profile eac >"$base/blocked" 2>&1; then exit 1; fi
+rg -q 'preflight --admin --summary' "$base/boot-log"
+[[ ! -e $base/log ]]
+rm "$base/boot-log"
 if DF_TEST_BOOT_BLOCK=1 "$base/repo/scripts/install" --core >"$base/blocked" 2>&1; then exit 1; fi
 [[ ! -e $base/log ]]
 "$base/repo/scripts/install" --core
@@ -67,7 +86,7 @@ rg -q '^discovery$' "$base/boot-log"
 [[ $(cat "$base/log") == $'bootstrap\nbuild\nfoundation install --core' ]]
 rm "$base/log"
 "$base/repo/scripts/install-all"
-[[ $(cat "$base/log") == $'build\nfoundation install --personal' ]]
+[[ $(cat "$base/log") == $'bootstrap\nbuild\nfoundation install --personal' ]]
 rm "$base/log"
 if DF_FIXTURE_CURRENT=false "$base/repo/scripts/install" --dry-run >"$base/stale" 2>&1; then exit 1; fi
 [[ ! -e $base/log ]]
@@ -91,4 +110,4 @@ if "$base/repo/scripts/install" --core >/dev/null 2>&1; then exit 1; fi
 printf '{"root":"%s"}\n' "$base/repo" >"$base/state/desktop-foundation/manifest.json"
 "$base/repo/scripts/install" --core
 [[ $(cat "$base/log") == $'bootstrap\nbuild\nfoundation install --core' ]]
-printf '%s\n' 'PASS fresh bootstrap, inspection, no-packages and ownership protection'
+printf '%s\n' 'PASS fresh and cached bootstrap, inspection, no-packages and ownership protection'

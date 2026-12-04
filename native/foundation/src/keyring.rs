@@ -6,7 +6,10 @@ use crate::{Result, invalid, process};
 use std::{
     ffi::{CStr, CString, OsStr, OsString},
     fs,
-    os::unix::{ffi::OsStrExt, fs::MetadataExt},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{DirBuilderExt, MetadataExt},
+    },
     path::{Path, PathBuf},
     thread,
     time::{Duration, Instant},
@@ -17,6 +20,208 @@ const POLL: Duration = Duration::from_millis(25);
 const FIRST_WAIT: Duration = Duration::from_secs(2);
 const SYSTEMCTL_LIMIT: Duration = Duration::from_secs(3);
 const SERVICE: &str = "oo7-daemon.service";
+
+pub const GRAPHICAL_PROMPTER: &str =
+    "/usr/share/dbus-1/services/org.gnome.keyring.SystemPrompter.service";
+
+fn session_bus(args: &[&str]) -> Result<String> {
+    let command = ["/usr/bin/busctl", "--user", "--timeout=5s"]
+        .into_iter()
+        .chain(args.iter().copied())
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    let output = process::checked(&command, None, Duration::from_secs(6), true)?;
+    Ok(String::from_utf8_lossy(&output.stdout).trim().into())
+}
+
+pub fn default_collection_locked() -> Result<bool> {
+    match session_bus(&[
+        "get-property",
+        "org.freedesktop.secrets",
+        "/org/freedesktop/secrets/aliases/default",
+        "org.freedesktop.Secret.Collection",
+        "Locked",
+    ])?
+    .as_str()
+    {
+        "b true" => Ok(true),
+        "b false" => Ok(false),
+        _ => Err(invalid(
+            "Secret Service returned an invalid default collection status",
+        )),
+    }
+}
+
+fn preserve_login(directory: &Path) -> Result<PathBuf> {
+    let owner = unsafe { libc::geteuid() };
+    let private = |path: &Path, directory: bool| -> Result<()> {
+        let metadata = fs::symlink_metadata(path)?;
+        if metadata.uid() != owner
+            || metadata.mode() & 0o077 != 0
+            || if directory {
+                !metadata.is_dir()
+            } else {
+                !metadata.is_file()
+            }
+        {
+            return Err(invalid(format!(
+                "Expected private, user-owned keyring path: {}",
+                path.display()
+            )));
+        }
+        Ok(())
+    };
+    private(directory, true)?;
+    let v1 = directory.join("v1");
+    private(&v1, true)?;
+    if [
+        directory.join("login.keyring"),
+        directory.join("default.keyring"),
+        v1.join("default.keyring"),
+    ]
+    .iter()
+    .any(|path| fs::symlink_metadata(path).is_ok())
+    {
+        return Err(invalid(
+            "A legacy login keyring also exists. Preserve it in place and use its original password.",
+        ));
+    }
+    let login = v1.join("login.keyring");
+    private(&login, false)?;
+    let recovery = directory.join("recovery");
+    match fs::DirBuilder::new().mode(0o700).create(&recovery) {
+        Ok(()) => fs::File::open(directory)?.sync_all()?,
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => (),
+        Err(error) => return Err(error.into()),
+    }
+    private(&recovery, true)?;
+    // Secret Service searches all active collections. Keep the preserved file
+    // out of oo7's discovery directories so clients can use the new Login.
+    let archived = recovery.join("login.keyring");
+    let from =
+        CString::new(login.as_os_str().as_bytes()).map_err(|error| invalid(error.to_string()))?;
+    let to = CString::new(archived.as_os_str().as_bytes())
+        .map_err(|error| invalid(error.to_string()))?;
+    // An atomic rename retains the original file and refuses to replace an archive.
+    if unsafe {
+        libc::renameat2(
+            libc::AT_FDCWD,
+            from.as_ptr(),
+            libc::AT_FDCWD,
+            to.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    } != 0
+    {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    fs::File::open(v1)?.sync_all()?;
+    fs::File::open(recovery)?.sync_all()?;
+    Ok(archived)
+}
+
+pub fn run(args: &[String]) -> Result<()> {
+    match args {
+        [action] if action == "status" => {
+            println!(
+                "{}",
+                if default_collection_locked()? {
+                    "Locked"
+                } else {
+                    "Unlocked"
+                }
+            );
+            Ok(())
+        }
+        [action] if action == "unlock" => {
+            if unsafe { libc::geteuid() } == 0 {
+                return Err(invalid("Run keyring unlock as the desktop user"));
+            }
+            if !default_collection_locked()? {
+                println!("The default keyring is already unlocked.");
+                return Ok(());
+            }
+            if ["WAYLAND_DISPLAY", "DISPLAY"]
+                .iter()
+                .any(|key| std::env::var_os(key).is_some_and(|display| !display.is_empty()))
+            {
+                // In a graphical logind session oo7 selects GCR even for oo7-cli.
+                // Activate it explicitly so a missing/broken prompter fails with a
+                // diagnostic instead of leaving the Secret Service prompt pending.
+                session_bus(&[
+                    "call", "org.freedesktop.DBus", "/org/freedesktop/DBus",
+                    "org.freedesktop.DBus", "StartServiceByName", "su",
+                    "org.gnome.keyring.SystemPrompter", "0",
+                ]).map_err(|error| invalid(format!(
+                    "Cannot start the keyring password dialog. Check the gcr package and log into Niri: {error}"
+                )))?;
+            }
+            let status = std::process::Command::new("/usr/bin/timeout")
+                .args(["--foreground", "120s", "/usr/bin/oo7-cli", "unlock"])
+                .status()?;
+            if !status.success() {
+                return Err(invalid(
+                    "Keyring unlock did not finish. Use the existing keyring password and check that the password dialog is available.",
+                ));
+            }
+            if default_collection_locked()? {
+                return Err(invalid("The default keyring is still locked."));
+            }
+            println!("The default keyring is unlocked.");
+            Ok(())
+        }
+        [action] if action == "preserve-locked-login" => {
+            if unsafe { libc::geteuid() } == 0 {
+                return Err(invalid("Run keyring recovery as the desktop user"));
+            }
+            // Require a runtime mask so new requests cannot activate the package
+            // while its on-disk files are being renamed. Never stop a provider here.
+            let args = [
+                "systemctl",
+                "--user",
+                "show",
+                "--property=UnitFileState",
+                "--property=ActiveState",
+                "--value",
+                SERVICE,
+            ]
+            .map(str::to_owned);
+            let unit = process::checked(&args, None, SYSTEMCTL_LIMIT, true)?;
+            let state = String::from_utf8_lossy(&unit.stdout);
+            let states = state.split_whitespace().collect::<Vec<_>>();
+            if states.len() != 2
+                || !states.contains(&"masked-runtime")
+                || !states.contains(&"inactive")
+            {
+                return Err(invalid(
+                    "Stop oo7 and temporarily mask it before preserving the login collection",
+                ));
+            }
+            if session_bus(&[
+                "call",
+                "org.freedesktop.DBus",
+                "/org/freedesktop/DBus",
+                "org.freedesktop.DBus",
+                "NameHasOwner",
+                "s",
+                "org.freedesktop.secrets",
+            ])? != "b false"
+            {
+                return Err(invalid("A Secret Service provider is still running"));
+            }
+            let directory = crate::state::xdg("XDG_DATA_HOME", ".local/share")?.join("keyrings");
+            let path = preserve_login(&directory)?;
+            println!(
+                "Preserved the previous encrypted Login collection at {}",
+                path.display()
+            );
+            Ok(())
+        }
+        _ => Err(invalid(
+            "Usage: foundation keyring status|unlock|preserve-locked-login",
+        )),
+    }
+}
 
 struct User {
     name: CString,
@@ -295,4 +500,38 @@ pub fn ready() -> Result<()> {
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn locked_login_is_preserved_outside_discovery_and_never_overwritten() {
+        let fixture =
+            std::env::temp_dir().join(format!("df-keyring-recovery-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&fixture);
+        crate::state::private_directory(&fixture.join("v1")).unwrap();
+        let login = fixture.join("v1/login.keyring");
+        let archive = fixture.join("recovery/login.keyring");
+        fs::write(&login, b"encrypted legacy fixture").unwrap();
+        fs::set_permissions(&login, fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(preserve_login(&fixture).unwrap(), archive);
+        assert_eq!(fs::read(&archive).unwrap(), b"encrypted legacy fixture");
+        assert!(!login.exists());
+        fs::write(&login, b"different fixture").unwrap();
+        fs::set_permissions(&login, fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(preserve_login(&fixture).is_err());
+        assert_eq!(fs::read(&archive).unwrap(), b"encrypted legacy fixture");
+        assert_eq!(fs::read(&login).unwrap(), b"different fixture");
+        fs::remove_file(&archive).unwrap();
+        let legacy = fixture.join("login.keyring");
+        fs::write(&legacy, b"preserve legacy").unwrap();
+        assert!(preserve_login(&fixture).is_err());
+        assert_eq!(fs::read(&legacy).unwrap(), b"preserve legacy");
+        assert!(login.is_file());
+        assert!(!archive.exists());
+        fs::remove_dir_all(fixture).unwrap();
+    }
 }

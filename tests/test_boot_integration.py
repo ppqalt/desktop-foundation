@@ -12,6 +12,9 @@ SPEC = importlib.util.spec_from_file_location('boot_integration', Path(__file__)
 b = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(b)
 PART = '543b3d54-3878-47bf-ab50-ba0b0775c121'
+GPU = '0000:01:00.0'
+OTHER_GPU = '0000:02:00.0'
+COMPUTE = '00000000:01:00.0, 8.6'
 
 
 def firmware(eac='0002'):
@@ -72,7 +75,7 @@ class BootPlanning(unittest.TestCase):
             b.kernel_options('root=UUID=test rootflags=subvol=/@/.snapshots/1/snapshot')
 
     def test_driver_replacement_covers_all_existing_kernel_consumers(self):
-        additions, replacements, blockers = b.driver_plan({'nvidia-open-dkms': '1', 'xpadneo-dkms': '1'}, ['linux', 'linux-cachyos', 'linux-lts'], '8.6')
+        additions, replacements, blockers = b.driver_plan({'nvidia-open-dkms': '1', 'xpadneo-dkms': '1'}, ['linux', 'linux-cachyos', 'linux-lts'], [GPU], COMPUTE)
         self.assertEqual(replacements, ['nvidia-open-dkms'])
         for package in ['nvidia-open', 'nvidia-open-lts', 'linux-cachyos-nvidia-open', 'linux-cachyos-eac-nvidia-open']:
             self.assertIn(package, additions)
@@ -80,8 +83,46 @@ class BootPlanning(unittest.TestCase):
         self.assertIn('linux-lts-headers', additions)
         self.assertIn('linux-cachyos-headers', additions)
         self.assertNotIn('linux-cachyos-eac-headers', additions)
-        self.assertTrue(b.driver_plan({'nvidia-open-dkms': '1'}, ['linux-lts'], None)[2])
-        self.assertTrue(b.driver_plan({'nvidia-open-dkms': '1'}, ['linux-lts'], '6.1\n8.6')[2])
+        self.assertTrue(b.driver_plan({'nvidia-open-dkms': '1'}, ['linux-lts'], [GPU], None)[2])
+        self.assertTrue(b.driver_plan({'nvidia-open-dkms': '1'}, ['linux-lts'], [GPU, OTHER_GPU], COMPUTE + '\n00000000:02:00.0, 6.1')[2])
+
+    def test_pci_display_class_is_authoritative_for_nvidia(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            devices = Path(tmp)
+            for name, vendor, device_class in (
+                    ('0000:03:00.0', '0x1002', '0x030000'),
+                    ('0000:01:00.1', '0x10de', '0x040300')):
+                device = devices / name
+                device.mkdir()
+                (device / 'vendor').write_text(vendor)
+                (device / 'class').write_text(device_class)
+            gpus = b.nvidia_gpus(devices)
+            self.assertEqual(gpus, [])
+            self.assertEqual(b.driver_plan({
+                'linux-firmware-nvidia': '1', 'nvidia-open': '1',
+                'linux-cachyos-nvidia-open': '1'}, ['linux-cachyos'], gpus, COMPUTE), ([], [], []))
+            display = devices / GPU
+            display.mkdir()
+            (display / 'vendor').write_text('0x10de')
+            (display / 'class').write_text('0x030200')
+            self.assertEqual(b.nvidia_gpus(devices), [GPU])
+            self.assertTrue(b.driver_plan({}, ['linux-lts'], [GPU], COMPUTE)[0])
+            self.assertTrue(b.driver_plan({}, ['linux-lts'], [GPU, OTHER_GPU], COMPUTE)[2])
+            self.assertTrue(b.driver_plan({}, ['linux-lts'], None, None)[2])
+
+    def test_amd_with_nvidia_firmware_does_not_validate_nvidia_modules(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(b, 'read', return_value='machine'):
+            esp = Path(tmp)
+            kernels = {'eac': 'linux-cachyos-eac', 'lts': 'linux-lts'}
+            for package in kernels.values():
+                image = esp / 'machine' / package / 'initramfs'
+                image.parent.mkdir(parents=True)
+                image.write_bytes(b'fixture')
+            facts = {'esp': {'target': tmp}, 'kernels': kernels, 'packages': {'linux-firmware-nvidia': '1'},
+                     'nvidia_gpus': []}
+            with patch.object(b, 'command') as command:
+                b.validate_modules(facts)
+            self.assertEqual([call.args[0] for call in command.call_args_list], ['/usr/bin/lsinitcpio'] * 2)
 
     def test_eac_status_success_on_non_eac_boot_is_not_verification(self):
         facts = {'nvram': firmware(), 'esp': {'partuuid': PART}, 'kernel': '6.18.1-lts'}

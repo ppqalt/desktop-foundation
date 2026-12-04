@@ -9,6 +9,12 @@ use std::{
     time::Duration,
 };
 
+pub(crate) const ADGUARD_SERVERS: [&str; 2] = ["94.140.14.14", "94.140.15.15"];
+pub(crate) const ADGUARD_TLS: &str = "dns.adguard-dns.com";
+pub(crate) const QUAD9_SERVERS: [&str; 4] =
+    ["9.9.9.9", "149.112.112.112", "2620:fe::fe", "2620:fe::9"];
+pub(crate) const QUAD9_TLS: &str = "dns.quad9.net";
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 struct Config {
@@ -20,7 +26,7 @@ struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            provider: "adguard".into(),
+            provider: "quad9".into(),
             transport: "tls".into(),
             servers: Vec::new(),
             tls_name: String::new(),
@@ -103,21 +109,18 @@ fn plan(root: &Path, user: &Path) -> Result<Plan> {
         &user.join("desktop-foundation/dns.toml"),
         &mut sources,
     )?;
+    let preset = |addresses: &[&str], tls: &str| {
+        (
+            addresses
+                .iter()
+                .map(|address| address.parse().unwrap())
+                .collect(),
+            tls.to_owned(),
+        )
+    };
     let (servers, tls_name) = match config.provider.as_str() {
-        "adguard" => (
-            vec![
-                "94.140.14.14".parse().unwrap(),
-                "94.140.15.15".parse().unwrap(),
-            ],
-            "dns.adguard-dns.com".to_owned(),
-        ),
-        "quad9" => (
-            vec![
-                "9.9.9.9".parse().unwrap(),
-                "149.112.112.112".parse().unwrap(),
-            ],
-            "dns.quad9.net".to_owned(),
-        ),
+        "adguard" => preset(&ADGUARD_SERVERS, ADGUARD_TLS),
+        "quad9" => preset(&QUAD9_SERVERS, QUAD9_TLS),
         "custom" => (config.servers.clone(), config.tls_name.clone()),
         _ => return Err(invalid("DNS provider must be adguard, quad9, or custom")),
     };
@@ -242,15 +245,38 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("user/desktop-foundation")).unwrap();
         let p = plan(&dir, &dir.join("user")).unwrap();
-        assert_eq!(p.tls_name, "dns.adguard-dns.com");
+        assert_eq!(p.provider, "quad9");
+        assert_eq!(p.transport, "tls");
+        assert_eq!(p.tls_name, "dns.quad9.net");
+        assert_eq!(
+            p.servers
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>(),
+            ["9.9.9.9", "149.112.112.112", "2620:fe::fe", "2620:fe::9"]
+        );
+        let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let p = plan(&repository, &dir.join("user")).unwrap();
+        assert_eq!(p.provider, "quad9");
+        assert_eq!(p.servers.len(), 4);
+        let fragments = dir.join("user/desktop-foundation/dns.d");
+        fs::create_dir(&fragments).unwrap();
+        fs::write(
+            fragments.join("01-custom.toml"),
+            "provider = 'custom'\nservers = ['192.0.2.53']\ntls_name = 'dns.example.org'\n",
+        )
+        .unwrap();
+        let p = plan(&repository, &dir.join("user")).unwrap();
+        assert_eq!(p.provider, "custom");
+        assert_eq!(p.tls_name, "dns.example.org");
         fs::write(
             dir.join("user/desktop-foundation/dns.toml"),
-            "provider = 'quad9'\n",
+            "provider = 'adguard'\n",
         )
         .unwrap();
         assert_eq!(
             plan(&dir, &dir.join("user")).unwrap().tls_name,
-            "dns.quad9.net"
+            "dns.adguard-dns.com"
         );
         fs::write(
             dir.join("user/desktop-foundation/dns.toml"),

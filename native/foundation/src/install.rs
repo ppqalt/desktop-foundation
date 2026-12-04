@@ -614,6 +614,8 @@ fn doctor(r: &mut impl Runtime, root: &Path, o: &Options) -> Result<()> {
         "--installation",
         if o.personal {
             "--personal"
+        } else if o.focused {
+            "--focused"
         } else if o.standard {
             "--standard"
         } else {
@@ -751,7 +753,7 @@ pub fn execute(
     if o.dry_run {
         if host_defaults {
             println!(
-                "CachyOS host defaults: gaming packages, Hello tweaks, VRAM tools, ranked mirrors, UFW, configured DNS (default AdGuard DoT) and on-demand local AI."
+                "CachyOS host defaults: gaming packages, Hello tweaks, VRAM tools, ranked mirrors, UFW, configured DNS (default Quad9 DoT) and on-demand local AI."
             );
         }
         println!(
@@ -923,10 +925,17 @@ pub fn execute(
     }
     // Detect unsupported activation before authentication, builds or deployment.
     // The privileged writer repeats the same read-only prerequisites later.
-    if !o.eac_boot && !r.eac_kernel() && !o.clean_boot && !r.apparmor_enabled() {
+    let setup_apparmor = !o.eac_boot && !r.eac_kernel() && !o.clean_boot && !r.apparmor_enabled();
+    if setup_apparmor {
         call(r, root, "apparmor-setup", &["check"])?;
     }
     r.command(&words(&["sudo", "-v"]))?;
+    if setup_apparmor {
+        // The active ESP may only be readable by root.
+        let mut check = words(&["sudo"]);
+        check.extend(script(root, "apparmor-setup", &["check"]));
+        r.command(&check)?;
+    }
     if o.packages {
         let mut bootstrap = Vec::new();
         if o.greeter {
@@ -1007,7 +1016,7 @@ pub fn execute(
     if host_defaults {
         crate::install_host::apply(root, &paths.state, r, !externally_managed_network)?;
     }
-    if o.packages {
+    if o.packages && (!o.focused || o.clean_boot) {
         sudo_script(r, root, "plymouth-setup")?;
     }
     if o.clean_boot {
@@ -1055,7 +1064,7 @@ pub fn execute(
         )?;
         call(r, root, "applications", &["apply", "--personal"])?;
         sudo_script(r, root, "browser-policy-setup")?;
-        call(r, root, "theme-apply", &[])?;
+        call(r, root, "theme-apply", &["--installation"])?;
     }
     if bundled_apps && o.packages {
         if !r.executable("paru") {
@@ -1068,7 +1077,7 @@ pub fn execute(
     }
     if bundled_apps {
         sudo_script(r, root, "browser-policy-setup")?;
-        call(r, root, "theme-apply", &[])?;
+        call(r, root, "theme-apply", &["--installation"])?;
     }
     if bundled_apps {
         if r.checkpoint_command(&script(root, "brave-config", &["migrate"]))? {
@@ -1204,9 +1213,10 @@ fn selection(root: &Path, state_dir: &Path, args: &[String]) -> Result<Options> 
         Ok(file) => file,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             let mut defaults = Vec::new();
-            if (!state_dir.join("manifest.json").exists() || args.iter().any(|s| s == "--standard"))
-                && !args.iter().any(|s| s == "--boot-profile")
-            {
+            let default_eac = args.iter().any(|s| s == "--standard")
+                || (!args.iter().any(|s| s == "--focused")
+                    && !state_dir.join("manifest.json").exists());
+            if default_eac && !args.iter().any(|s| s == "--boot-profile") {
                 defaults.extend(["--boot-profile".into(), "eac".into()]);
             }
             // Older deployments predate installation.toml. Preserve their
@@ -1433,6 +1443,19 @@ mod selection_tests {
         let dir = base.join("state");
         fs::create_dir_all(&dir).unwrap();
         assert!(selection(&base, &dir, &[]).unwrap().eac_boot);
+        let focused = ["--focused".into()];
+        let fresh_focused = selection(&base, &dir, &focused).unwrap();
+        assert!(fresh_focused.focused);
+        assert!(!fresh_focused.eac_boot);
+        assert!(
+            selection(
+                &base,
+                &dir,
+                &["--focused".into(), "--boot-profile".into(), "eac".into()],
+            )
+            .unwrap()
+            .eac_boot
+        );
         fs::write(
             dir.join("manifest.json"),
             r#"{"root":"/fixture","entries":[],"profile":"default"}"#,
@@ -1456,6 +1479,7 @@ mod selection_tests {
         save_selection(&dir, &selected).unwrap();
         let reused = selection(&base, &dir, &[]).unwrap();
         assert!(reused.eac_boot && reused.recovery_only_dkms);
+        assert!(selection(&base, &dir, &focused).unwrap().eac_boot);
         assert!(
             !selection(&base, &dir, &["--boot-profile".into(), "existing".into()])
                 .unwrap()

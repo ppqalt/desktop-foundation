@@ -1,8 +1,8 @@
 diff --git a/src/backend/tty.rs b/src/backend/tty.rs
-index 5368c7ec..27927241 100644
+index 3bae6d10..daee1405 100644
 --- a/src/backend/tty.rs
 +++ b/src/backend/tty.rs
-@@ -3139,6 +3139,13 @@ fn modeinfo_name_slice_from_string(mode_name: &str) -> [core::ffi::c_char; 32] {
+@@ -4140,6 +4140,13 @@ fn modeinfo_name_slice_from_string(mode_name: &str) -> [core::ffi::c_char; 32] {
  fn pick_mode(
      connector: &connector::Info,
      target: Option<niri_config::output::Mode>,
@@ -16,7 +16,7 @@ index 5368c7ec..27927241 100644
  ) -> Option<(control::Mode, bool)> {
      let mut mode = None;
      let mut fallback = false;
-@@ -3157,7 +3164,7 @@ fn pick_mode(
+@@ -4158,7 +4165,7 @@ fn pick_mode(
          }
  
          let refresh = target_mode.refresh.map(|r| (r * 1000.).round() as i32);
@@ -25,7 +25,7 @@ index 5368c7ec..27927241 100644
              if m.size() != (target.mode.width, target.mode.height) {
                  continue;
              }
-@@ -3175,7 +3182,7 @@ fn pick_mode(
+@@ -4176,7 +4183,7 @@ fn pick_mode(
                  }
              } else if let Some(curr) = mode {
                  // If refresh isn't set, pick the mode with the highest refresh.
@@ -34,7 +34,7 @@ index 5368c7ec..27927241 100644
                      mode = Some(m);
                  }
              } else {
-@@ -3189,27 +3196,26 @@ fn pick_mode(
+@@ -4190,27 +4197,26 @@ fn pick_mode(
      }
  
      if mode.is_none() {
@@ -79,9 +79,9 @@ index 5368c7ec..27927241 100644
      mode.map(|m| (*m, fallback))
  }
  
-@@ -3437,6 +3443,70 @@ mod tests {
- 
-     use crate::backend::tty::{calculate_drm_mode_from_modeline, calculate_mode_cvt};
+@@ -4665,6 +4671,70 @@ mod tests {
+         assert_eq!(meta.white_point, CtaCoordinate::D65_WHITE);
+     }
  
 +    #[test]
 +    fn default_mode_uses_native_resolution_at_highest_refresh() {
