@@ -11,7 +11,23 @@ QtObject {
         path: Quickshell.env("DF_FOUNDATION_ROOT") + "/theme/fallback/material.json"
         blockLoading: true
     }
-    readonly property var colors: Theme.generated.material ?? baseline
+    readonly property var colors: {
+        const palette = Theme.generated.material ?? baseline;
+        if (!Theme.oled)
+            return palette;
+        return Object.assign({}, palette, {
+            background: "#000000",
+            surface: "#000000",
+            surface_dim: "#000000",
+            surface_bright: "#000000",
+            surface_container_lowest: "#000000",
+            surface_container_low: "#000000",
+            surface_container: "#000000",
+            surface_container_high: "#000000",
+            surface_container_highest: "#000000",
+            surface_variant: "#000000"
+        });
+    }
     readonly property bool ready: colors.on_surface !== undefined
     // Process-local preview/accessibility multiplier; never scales hit targets down.
     property real textScale: 1.0

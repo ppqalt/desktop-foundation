@@ -662,12 +662,7 @@ fn capture(
     capabilities()?;
     let (c, _) = settings(root)?;
     let display = output().unwrap_or(Value::Null);
-    let output_dir = if c.directory.is_empty() {
-        video_directory()?
-    } else {
-        PathBuf::from(&c.directory)
-    };
-    fs::create_dir_all(&output_dir)?;
+    let output_dir = recording_directory(&c)?;
     let file = output_dir.join(readable_name(mode.filename())?);
     let marker = PathBuf::from(format!("{}.ts", file.display()));
     let state_dir =

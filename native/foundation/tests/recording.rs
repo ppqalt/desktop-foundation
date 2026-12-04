@@ -831,13 +831,35 @@ fn editor_snapshot_pins_footage_without_interrupting_or_restarting_capture() {
     assert!(f.wait_exit());
 }
 #[test]
-fn automatic_replay_can_be_explicitly_disabled_without_starting_capture() {
+fn replay_stays_off_at_login_until_the_user_enables_it() {
     let f = Fixture::new(false);
-    let path = f.root.join("config/recording.toml");
-    let config = fs::read_to_string(&path).unwrap();
-    fs::write(&path, format!("{config}replay_auto_start = false\n")).unwrap();
+    fs::copy(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../config/desktop.toml"),
+        f.root.join("config/desktop.toml"),
+    )
+    .unwrap();
+    f.socket.set_nonblocking(true).unwrap();
+    let mut request = [0; 32];
     f.client("autostart");
-    assert!(!f.root.join("arguments").exists());
+    assert_eq!(
+        f.socket.recv(&mut request).unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+
+    let overrides = f.root.join("user-config/desktop-foundation");
+    fs::create_dir(&overrides).unwrap();
+    let path = overrides.join("recording.toml");
+    fs::write(&path, "replay_auto_start = true\n").unwrap();
+    f.client("autostart");
+    let count = f.socket.recv(&mut request).unwrap();
+    assert_eq!(&request[..count], b"replay-on");
+
+    fs::write(&path, "replay_auto_start = false\n").unwrap();
+    f.client("autostart");
+    assert_eq!(
+        f.socket.recv(&mut request).unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
 }
 
 #[test]

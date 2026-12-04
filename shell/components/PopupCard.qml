@@ -6,6 +6,7 @@ SurfaceCard {
     id: root
     property bool presented: false
     property bool dismissing: false
+    readonly property bool geometryMotionEnabled: presented && opacity === 1 && !dismissing
     // Also work as a Qt Quick Controls Popup background, where the caller
     // supplies no explicit card geometry. Desktop surfaces override these.
     width: parent?.width ?? 0

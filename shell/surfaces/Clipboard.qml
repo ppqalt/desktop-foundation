@@ -397,14 +397,14 @@ PopupWindow {
         Behavior on width {
             // Initial output geometry uses the shared fade/scale entrance.
             // Keep the existing confirmation morph once opened (or requested).
-            enabled: root.confirmClear || (root.entered && panel.opacity === 1 && !root.closing)
+            enabled: root.confirmClear || panel.geometryMotionEnabled
             SurfaceAnimation {
                 duration: Theme.timing.normal
                 easing.type: Theme.easing
             }
         }
         Behavior on height {
-            enabled: root.confirmClear || (root.entered && panel.opacity === 1 && !root.closing)
+            enabled: root.confirmClear || panel.geometryMotionEnabled
             SurfaceAnimation {
                 duration: Theme.timing.normal
                 easing.type: Theme.easing

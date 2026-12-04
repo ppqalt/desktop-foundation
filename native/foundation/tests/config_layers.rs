@@ -1,5 +1,5 @@
 use desktop_foundationctl::config_layers;
-use std::{fs, path::Path, process::Command};
+use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
 
 struct Directory(std::path::PathBuf);
 impl Directory {
@@ -83,12 +83,20 @@ fn appearance_and_desktop_commands_validate_preferences_and_stock_recovery() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let config = dir.path().join("config/desktop-foundation");
     fs::create_dir_all(&config).unwrap();
+    let niri = dir.path().join("niri");
+    fs::write(
+        &niri,
+        "#!/bin/sh\ncat >/dev/null\n[ -f \"$HOME/appearance-capable\" ]\n",
+    )
+    .unwrap();
+    fs::set_permissions(&niri, fs::Permissions::from_mode(0o700)).unwrap();
     let run = |args: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_desktop-foundationctl"))
             .arg("--root")
             .arg(&root)
             .args(args)
             .env("HOME", dir.path())
+            .env("PATH", format!("{}:/usr/bin", dir.path().display()))
             .env("XDG_CONFIG_HOME", dir.path().join("config"))
             .env("XDG_STATE_HOME", dir.path().join("state"))
             .output()
@@ -105,6 +113,10 @@ fn appearance_and_desktop_commands_validate_preferences_and_stock_recovery() {
         "overview_ctrl_scroll=true\n",
     )
     .unwrap();
+    let legacy = render();
+    assert!(legacy.contains("ctrl-scroll-workspaces true;"));
+    assert!(!legacy.contains("workspace-feather"));
+    fs::write(dir.path().join("appearance-capable"), "").unwrap();
     assert!(render().contains("workspace-feather 4;"));
     fs::write(
         config.join("window-appearance.toml"),
@@ -123,6 +135,41 @@ fn appearance_and_desktop_commands_validate_preferences_and_stock_recovery() {
     assert!(rendered.contains("spread 6;"));
     assert!(rendered.contains("inactive-color \"#00000080\""));
     assert!(!rendered.contains("ctrl-scroll-workspaces true"));
+    let desktop = config.join("desktop.toml");
+    fs::write(
+        &desktop,
+        "[appearance]\noled=true\n[motion]\nanimations=false\n",
+    )
+    .unwrap();
+    let preferences = run(&["ui-preferences"]);
+    assert!(preferences.status.success());
+    let value: serde_json::Value = serde_json::from_slice(&preferences.stdout).unwrap();
+    assert_eq!(value["reducedMotion"], true);
+    assert_eq!(value["oled"], true);
+    let oled_render = render();
+    let border = oled_render
+        .lines()
+        .find(|line| line.trim_start().starts_with("border {"))
+        .unwrap();
+    for color in border.split('"').filter(|part| part.starts_with('#')) {
+        assert_eq!(&color[1..3], &color[3..5]);
+        assert_eq!(&color[3..5], &color[5..7]);
+    }
+    let normal_border = rendered
+        .lines()
+        .find(|line| line.trim_start().starts_with("border {"))
+        .unwrap();
+    assert_eq!(
+        oled_render,
+        rendered
+            .replace(normal_border, border)
+            .replacen("animations {", "animations {\n    off;", 1)
+            .replace(
+                "overview { workspace-corner-radius",
+                "overview { backdrop-color \"#000000\"; workspace-corner-radius"
+            )
+    );
+    fs::remove_file(&desktop).unwrap();
     fs::write(
         config.join("niri-package-input.toml"),
         "overview_ctrl_scroll=false\n",
@@ -140,7 +187,6 @@ fn appearance_and_desktop_commands_validate_preferences_and_stock_recovery() {
         assert!(!output.status.success());
         assert!(output.stdout.is_empty());
     }
-    let desktop = config.join("desktop.toml");
     fs::write(
         &desktop,
         "[media]\nhome_player='vlc'\n[screen_corners]\nradius=12\n",
@@ -156,6 +202,7 @@ fn appearance_and_desktop_commands_validate_preferences_and_stock_recovery() {
         true
     );
     for bad in [
+        "[motion]\nanimations='off'",
         "[screen_corners]\nradius=-1",
         "[screen_corners]\nradius=129",
         "[media]\nhome_player='bad player'",
@@ -164,4 +211,60 @@ fn appearance_and_desktop_commands_validate_preferences_and_stock_recovery() {
         fs::write(&desktop, bad).unwrap();
         assert!(!run(&["config", "desktop"]).status.success());
     }
+}
+
+#[test]
+fn focused_install_selects_wallpaper_only_defaults_and_filters_shortcuts() {
+    let dir = Directory::new();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let state = dir.path().join("desktop-foundation");
+    fs::create_dir_all(&state).unwrap();
+    fs::write(
+        state.join("installation.toml"),
+        "version=1\nlayer=\"focused\"\nextras=[]\nhardware_profile=\"default\"\ngreeter=true\n",
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_desktop-foundationctl"))
+            .arg("--root")
+            .arg(&root)
+            .args(args)
+            .env("HOME", dir.path())
+            .env("XDG_CONFIG_HOME", dir.path())
+            .env("XDG_STATE_HOME", dir.path())
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let config: serde_json::Value = serde_json::from_str(&run(&["config", "desktop"])).unwrap();
+    assert_eq!(config["settings"]["widgets"]["wallpaper_only"], true);
+    assert_eq!(
+        config["settings"]["widgets"]["clock_at_login_allowed"],
+        false
+    );
+    assert_eq!(config["settings"]["appearance"]["oled"], false);
+    assert_eq!(config["settings"]["screen_corners"]["enabled"], false);
+    assert_eq!(config["settings"]["motion"]["animations"], true);
+    let appearance: serde_json::Value =
+        serde_json::from_str(&run(&["config", "appearance"])).unwrap();
+    assert_eq!(appearance["settings"]["rounding"], 0);
+    assert_eq!(appearance["settings"]["overview"]["corner_radius"], 24);
+    assert_eq!(appearance["settings"]["opacity"]["active"], 0.94);
+    let rendered = run(&["render", "niri", "default"]);
+    assert!(rendered.contains("geometry-corner-radius 0\n"));
+    assert!(!rendered.contains("Ctrl+Shift+F12"));
+    assert!(!rendered.contains("transparency-bindings.kdl"));
+    assert!(!rendered.contains("monitor-bindings.kdl"));
+    let core = fs::read_to_string(root.join("compositor/niri/bindings.kdl")).unwrap();
+    assert!(core.contains("bluetooth-popup"));
+    assert!(core.contains("control-center"));
+    fs::write(state.join("desktop.toml"), "[widgets]\nrecording=true\n").unwrap();
+    assert!(run(&["render", "niri", "default"]).contains("Ctrl+Shift+F12"));
+    fs::write(state.join("window-appearance.toml"), "rounding=8\n").unwrap();
+    assert!(run(&["render", "niri", "default"]).contains("geometry-corner-radius 8\n"));
 }

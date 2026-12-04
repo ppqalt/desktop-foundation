@@ -33,20 +33,27 @@ pub fn definitions(root: &Path, state: &Path) -> Vec<(String, String)> {
  ("desktop-foundation-transparency.socket".into(),"[Unit]\nDescription=Desktop Foundation Transparency requests\nPartOf=niri.service graphical-session.target\n[Socket]\nListenDatagram=%t/desktop-foundation-transparency.sock\nSocketMode=0600\nRemoveOnStop=yes\n".into()),
  ("desktop-foundation-transparency.service".into(),format!("[Unit]\nDescription=Desktop Foundation Transparency audio owner\nPartOf=niri.service graphical-session.target\nRequires=desktop-foundation-transparency.socket\nAfter=desktop-foundation-transparency.socket\nStartLimitIntervalSec=60\nStartLimitBurst=3\n[Service]\nType=exec\nExecStart={} serve\nExecStopPost={} recover\nRestart=on-failure\nRestartSec=2\nTimeoutStopSec=8\nUMask=0077\n",quote(&root.join("scripts/transparency")),quote(&root.join("scripts/transparency")))),
  ("desktop-foundation-transparency-resume.service".into(),format!("[Unit]\nDescription=Desktop Foundation pending audio restoration\nPartOf=niri.service graphical-session.target\nAfter=pipewire-pulse.service\n[Service]\nType=oneshot\nExecStart={} resume\nUMask=0077\n",quote(&root.join("scripts/transparency")))),
- ("desktop-foundation-replay-start.service".into(),format!("[Unit]\nDescription=Desktop Foundation configured replay startup\nConditionEnvironment=NIRI_SOCKET\nConditionEnvironment=WAYLAND_DISPLAY\nPartOf=niri.service graphical-session.target\nAfter=desktop-foundation-recording.socket\nRequires=desktop-foundation-recording.socket\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart={} autostart\nUMask=0077\n",quote(&root.join("scripts/record")))),
+ ("desktop-foundation-replay-start.service".into(),format!("[Unit]\nDescription=Desktop Foundation configured replay startup\nConditionEnvironment=NIRI_SOCKET\nConditionEnvironment=WAYLAND_DISPLAY\nPartOf=niri.service graphical-session.target\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart={} autostart\nUMask=0077\n",quote(&root.join("scripts/record")))),
  ("desktop-foundation-monitor.service".into(),format!("[Unit]\nDescription=Desktop Foundation btop sidebar\nPartOf=niri.service graphical-session.target\nAfter=niri.service\nConditionEnvironment=NIRI_SOCKET\nStartLimitIntervalSec=0\n[Service]\nType=exec\nExecStart={} serve\nRestart=no\nKillMode=mixed\nSendSIGHUP=no\nTimeoutStopSec=3\nUMask=0077\n",quote(&root.join("scripts/monitor")))),
  ("desktop-foundation-session.target".into(),"[Unit]\nDescription=Desktop foundation interactive session\nPartOf=graphical-session.target\nWants=desktop-foundation-lock-events.service desktop-foundation-transparency-resume.service desktop-foundation-replay-start.service desktop-foundation-shell.service desktop-foundation-notifications.service desktop-foundation-clipboard-init.service desktop-foundation-clipboard.service hyprpolkitagent.service\n".into()),
  ("desktop-foundation-shell.service".into(),format!("{common}[Service]\nType=exec\nExecStart={}\nRestart=on-failure\nRestartSec=1\n",quote(&root.join("scripts/run-shell")))),
  ("desktop-foundation-clipboard-init.service".into(),format!("{common}[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart={} --root {} clipboard init\nUMask=0077\n",quote(&root.join("native/foundation/target/release/desktop-foundationctl")),quote(root))),
  ("desktop-foundation-clipboard.service".into(),format!("{common}Requires=desktop-foundation-clipboard-init.service\nAfter=desktop-foundation-clipboard-init.service\n[Service]\nType=exec\nExecStart={}\nRestart=on-failure\nRestartSec=1\nUMask=0077\n",quote(&root.join("scripts/clipboard-watch")))),
  ("desktop-foundation-notifications.service".into(),format!("{common}ConditionEnvironment=NIRI_SOCKET\n[Service]\nType=dbus\nBusName=org.freedesktop.Notifications\nExecCondition={}\nExecStart={} --config {}\nRestart=on-failure\nRestartSec=1\n",quote(&root.join("scripts/notification-owner-check")),quote(&mako),quote(&state.join("theme/current/notifications.conf"))))];
-    units.push(("desktop-foundation-lock.service".into(), format!("[Unit]\nDescription=Desktop Foundation secure session lock\nPartOf=niri.service graphical-session.target\nConditionEnvironment=WAYLAND_DISPLAY\nStartLimitIntervalSec=30\nStartLimitBurst=5\n[Service]\nType=notify\nNotifyAccess=all\nExecStart={} serve\nRestart=on-failure\nRestartSec=0.25\nTimeoutStartSec=12\nTimeoutStopSec=2\nKillMode=control-group\nUMask=0077\n", quote(&root.join("scripts/lock-screen")))));
+    units.push(("desktop-foundation-lock.service".into(), format!("[Unit]\nDescription=Desktop Foundation secure session lock\nPartOf=niri.service graphical-session.target\nAssertEnvironment=WAYLAND_DISPLAY\nAssertPathExists=/etc/pam.d/desktop-foundation-lock\nAssertFileIsExecutable=/usr/bin/swaylock\nStartLimitIntervalSec=30\nStartLimitBurst=5\n[Service]\nType=notify\nNotifyAccess=all\nExecStart={} serve\nRestart=on-failure\nRestartSec=0.25\nTimeoutStartSec=12\nTimeoutStopSec=2\nKillMode=control-group\nUMask=0077\n", quote(&root.join("scripts/lock-screen")))));
     units.push(("desktop-foundation-lock-events.service".into(), format!("{common}[Service]\nType=exec\nExecStart={} watch\nRestart=on-failure\nRestartSec=1\nUMask=0077\n", quote(&root.join("scripts/lock-screen")))));
     for (name, script) in [
         ("wallpaper", "niri-wallpaper-start"),
         ("clipboard-persist", "clipboard-persist"),
     ] {
         units.push((format!("desktop-foundation-{name}.service"),format!("[Unit]\nDescription=Desktop foundation Niri {name}\nPartOf=niri.service graphical-session.target\nAfter=niri.service\nConditionEnvironment=NIRI_SOCKET\nStartLimitIntervalSec=60\nStartLimitBurst=3\n[Service]\nExecStart={}\nRestart=on-failure\nRestartSec=1\nUMask=0077\n[Install]\nWantedBy=niri.service\n",quote(&root.join("scripts").join(script)))));
+    }
+    units.push((
+        "desktop-foundation-vram-focus.service".into(),
+        format!("[Unit]\nDescription=GPU memory protection for the focused Niri application\nPartOf=niri.service graphical-session.target\nAfter=niri.service dmemcg-booster-user.service\nConditionEnvironment=NIRI_SOCKET\nConditionFileIsExecutable=/usr/bin/niri-focused-booster\n\n[Service]\nType=exec\nExecCondition=/usr/bin/test -f {}\nExecCondition=/usr/bin/grep -qw dmem /sys/fs/cgroup/cgroup.controllers\nExecStart=/usr/bin/niri-focused-booster\nRestart=on-failure\nRestartSec=2\n", quote(&state.join(crate::install_host::VRAM_MARKER))),
+    ));
+    for (name, definition) in &mut units {
+        crate::widget_performance::configure_unit(name, definition);
     }
     units
 }
@@ -95,6 +102,7 @@ pub fn targets(
         if [
             "desktop-foundation-wallpaper.service",
             "desktop-foundation-clipboard-persist.service",
+            "desktop-foundation-vram-focus.service",
         ]
         .contains(&name.as_str())
         {
@@ -188,14 +196,14 @@ mod tests {
         assert!(target.contains("clipboard.service"));
     }
     #[test]
-    fn configured_replay_startup_uses_the_same_socket_owner() {
+    fn replay_startup_leaves_the_socket_dormant_until_capture_is_requested() {
         let units = definitions(Path::new("/source"), Path::new("/state"));
         let unit = &units
             .iter()
             .find(|(n, _)| n == "desktop-foundation-replay-start.service")
             .unwrap()
             .1;
-        assert!(unit.contains("Requires=desktop-foundation-recording.socket"));
+        assert!(!unit.contains("desktop-foundation-recording.socket"));
         assert!(unit.contains("autostart"));
         assert!(!unit.contains("gpu-screen-recorder"));
         let target = &units
@@ -204,5 +212,23 @@ mod tests {
             .unwrap()
             .1;
         assert!(target.contains("desktop-foundation-replay-start.service"));
+    }
+
+    #[test]
+    fn vram_booster_runs_only_for_a_configured_niri_session_on_a_supported_kernel() {
+        let state = Path::new("/custom state");
+        let units = definitions(Path::new("/source"), state);
+        let (_, unit) = units
+            .iter()
+            .find(|(name, _)| name == "desktop-foundation-vram-focus.service")
+            .unwrap();
+        assert!(unit.contains("PartOf=niri.service graphical-session.target"));
+        assert!(unit.contains("ConditionEnvironment=NIRI_SOCKET"));
+        assert!(
+            unit.contains("ExecCondition=/usr/bin/test -f \"/custom state/cachyos-host-vram\"")
+        );
+        assert!(
+            unit.contains("ExecCondition=/usr/bin/grep -qw dmem /sys/fs/cgroup/cgroup.controllers")
+        );
     }
 }

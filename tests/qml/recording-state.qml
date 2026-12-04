@@ -158,6 +158,20 @@ ShellRoot {
             verify(!clock.visible);
         }
 
+        function test_performance_mode_leaves_the_clock_explicit() {
+            clock.autoReveal = false;
+            writePhase("recording");
+            verify(!clock.visible);
+            clock.toggle();
+            verify(clock.visible);
+            writePhase("stopping");
+            verify(clock.visible);
+            writePhase("idle");
+            clock.toggle();
+            verify(!clock.visible);
+            clock.autoReveal = true;
+        }
+
         function test_replay_control_uses_confirmed_state() {
             const control = createTemporaryObject(replayComponent, null);
             verify(control !== null);

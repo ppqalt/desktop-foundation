@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Io
+import "../theme"
 
 Variants {
     id: root
@@ -33,7 +34,7 @@ Variants {
     PanelWindow {
         required property var modelData
         screen: modelData
-        color: "#26000000"
+        color: Theme.oled ? "#000000" : "#26000000"
         anchors {
             top: true
             bottom: true
@@ -47,7 +48,7 @@ Variants {
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
         Image {
             anchors.fill: parent
-            source: root.settings.image ?? ""
+            source: Theme.oled ? "" : root.settings.image ?? ""
             fillMode: root.settings.mode === "fit" ? Image.PreserveAspectFit : root.settings.mode === "center" ? Image.Pad : root.settings.mode === "tile" ? Image.Tile : Image.PreserveAspectCrop
         }
         Rectangle {

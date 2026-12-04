@@ -645,6 +645,9 @@ pub fn install(
         return Err(invalid("Built Niri package does not match this recipe"));
     }
     validate_candidate(paths, &candidate, e)?;
+    let activation_pending = old
+        .as_ref()
+        .is_some_and(|j| j.activation_pending || j.recipe != wanted);
     let mut j = Journal {
         version: 1,
         phase: Phase::Prepared,
@@ -671,7 +674,7 @@ pub fn install(
         }),
         capability: old.as_ref().and_then(|j| j.capability),
         pending_capability: old.as_ref().and_then(|j| j.pending_capability),
-        activation_pending: old.as_ref().is_some_and(|j| j.activation_pending),
+        activation_pending,
     };
     save(paths, &j)?;
     let result = e
@@ -880,12 +883,65 @@ pub fn restore(root: &Path, paths: &Paths, e: &mut impl Effects) -> Result<()> {
     );
     Ok(())
 }
-pub fn ensure_managed(root: &Path) -> Result<()> {
+pub fn ensure_managed(root: &Path) -> Result<bool> {
     let paths = Paths::environment()?;
-    if read(&paths)?.is_some_and(|j| j.phase == Phase::Installed) {
+    if let Some(j) = read(&paths)?
+        && j.phase == Phase::Installed
+    {
+        let changed = j.recipe != recipe(root)?;
         install(root, &paths, None, &mut Native { gui_auth: false })?;
+        return Ok(changed);
     }
-    Ok(())
+    Ok(false)
+}
+
+/// Register an explicitly installed Foundation package with a signed stock fallback.
+pub fn adopt_installed(
+    root: &Path,
+    paths: &Paths,
+    package: &Path,
+    stock_package: &Path,
+    e: &mut impl Effects,
+) -> Result<()> {
+    state::private_directory(&paths.directory)?;
+    let _lock = state::lock(
+        &paths.directory.join("operation.lock"),
+        Duration::from_secs(5),
+    )?;
+    if read(paths)?.is_some() || paths.config.join(POLICY).try_exists()? {
+        return Err(invalid(
+            "An existing Niri package journal or policy already owns this setup",
+        ));
+    }
+    let candidate = retain(paths, package, false, e)?;
+    if candidate.name != "niri-foundation"
+        || candidate.version != expected(root)?
+        || !installed(paths, &candidate, e)
+    {
+        return Err(invalid(
+            "Installed Niri does not match the reviewed Foundation package",
+        ));
+    }
+    let original = retain(paths, stock_package, true, e)?;
+    if original.name != "niri" {
+        return Err(invalid("Recovery archive must be signed stock Niri"));
+    }
+    validate_candidate(paths, &candidate, e)?;
+    save(
+        paths,
+        &Journal {
+            version: 1,
+            phase: Phase::Installed,
+            recipe: recipe(root)?,
+            original,
+            candidate,
+            previous: None,
+            previous_recipe: None,
+            capability: None,
+            pending_capability: None,
+            activation_pending: false,
+        },
+    )
 }
 pub fn run(root: &Path, arguments: &[String]) -> Result<()> {
     // SAFETY: geteuid takes no arguments.
@@ -909,10 +965,17 @@ pub fn run(root: &Path, arguments: &[String]) -> Result<()> {
         }
         ["install"] => install(root, &paths, None, &mut native),
         ["install", "--package", file] => install(root, &paths, Some(Path::new(file)), &mut native),
+        ["adopt-installed", package, stock] => adopt_installed(
+            root,
+            &paths,
+            Path::new(package),
+            Path::new(stock),
+            &mut native,
+        ),
         ["restore"] => restore(root, &paths, &mut native),
         ["activate"] => activate(root),
         _ => Err(invalid(
-            "Expected niri-package status|install [--package FILE] [--gui-auth]|restore [--gui-auth]|activate",
+            "Expected niri-package status|install [--package FILE] [--gui-auth]|adopt-installed PACKAGE SIGNED-STOCK|restore [--gui-auth]|activate",
         )),
     }
 }

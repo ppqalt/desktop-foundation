@@ -4,7 +4,29 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{fs, path::Path};
 
-pub const VERSION: &str = "rust-v4-configurable-appearance";
+pub const VERSION: &str = "rust-v6-neutral-oled";
+
+fn grayscale(hex: &str) -> Option<String> {
+    let hex = hex.strip_prefix('#')?;
+    if hex.len() != 6 || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    let rgb = u32::from_str_radix(hex, 16).ok()?;
+    let gray = (299 * (rgb >> 16) + 587 * ((rgb >> 8) & 255) + 114 * (rgb & 255) + 500) / 1000;
+    Some(format!("#{gray:02x}{gray:02x}{gray:02x}"))
+}
+
+fn neutralize_roles(palette: &mut Value) {
+    if let Some(roles) = palette.as_object_mut() {
+        for (role, value) in roles {
+            if role == "material" {
+                neutralize_roles(value);
+            } else if let Some(gray) = value.as_str().and_then(grayscale) {
+                *value = Value::String(gray);
+            }
+        }
+    }
+}
 
 pub fn read(path: &Path) -> Result<Value> {
     Ok(serde_json::from_slice(&fs::read(path)?)?)
@@ -165,6 +187,9 @@ pub fn niri(root: &Path, profile: &str, semantic: Option<&Value>) -> Result<Stri
         return Err(invalid("Monitor radius must be from 0 to 32"));
     }
     let mut text = fs::read_to_string(root.join("theme/templates/niri.kdl.in"))?;
+    if crate::ui_preferences::animations_disabled(root)? {
+        text = text.replacen("animations {", "animations {\n    off;", 1);
+    }
     let shadow = |opacity: &Value| -> Result<String> {
         let alpha = opacity
             .as_f64()
@@ -202,14 +227,15 @@ pub fn niri(root: &Path, profile: &str, semantic: Option<&Value>) -> Result<Stri
     } else {
         None
     };
+    let oled = crate::ui_preferences::oled(root)?;
     let border = |key: &str, fallback: &str| -> Result<String> {
-        Ok(quoted(
-            if let Some(p) = semantic.or(implicit_palette.as_ref()) {
-                role(p, key)?
-            } else {
-                role(&v["focus"], fallback)?
-            },
-        ))
+        let color = if let Some(p) = semantic.or(implicit_palette.as_ref()) {
+            role(p, key)?
+        } else {
+            role(&v["focus"], fallback)?
+        };
+        let neutral = if oled { grayscale(color) } else { None };
+        Ok(quoted(neutral.as_deref().unwrap_or(color)))
     };
     let entries = [
         (
@@ -271,6 +297,9 @@ pub fn niri(root: &Path, profile: &str, semantic: Option<&Value>) -> Result<Stri
         text = text.replace(&format!("@{key}@"), &value);
     }
     let mut overview = String::new();
+    if oled {
+        overview.push_str("backdrop-color \"#000000\"; ");
+    }
     if keyboard.overview_ctrl_scroll {
         // This setting requires the scoped compositor capability. Stock Niri
         // rejects it during deployment validation; never replace it with a
@@ -279,8 +308,28 @@ pub fn niri(root: &Path, profile: &str, semantic: Option<&Value>) -> Result<Stri
     }
     // The owned package capability is independent of the user's wheel shortcut.
     // Stock recovery masks custom nodes while preserving their TOML preferences.
-    if input.managed_overview == Some(true)
-        || (input.managed_overview.is_none() && keyboard.overview_ctrl_scroll)
+    let overview_requested = input
+        .managed_overview
+        .unwrap_or(keyboard.overview_ctrl_scroll);
+    // An installed replacement can have additional syntax while the old
+    // compositor is still running. Wait for the session's verified activation.
+    let overview_ready = !overview_requested
+        || crate::niri_package::read(&crate::niri_package::Paths::environment()?)?
+            .is_none_or(|journal| journal.capability.is_some());
+    if overview_requested
+        && overview_ready
+        && crate::process::run(
+            &[
+                "niri".into(),
+                "validate".into(),
+                "-c".into(),
+                "/dev/stdin".into(),
+            ],
+            Some(b"overview { workspace-corner-radius 24; workspace-feather 4; }\n".to_vec()),
+            std::time::Duration::from_secs(2),
+            true,
+        )
+        .is_ok_and(|output| output.status.success())
     {
         let width = if v["overview"]["feather_enabled"] == true {
             number(&v["overview"]["feather_width"])?
@@ -295,7 +344,19 @@ pub fn niri(root: &Path, profile: &str, semantic: Option<&Value>) -> Result<Stri
     if !overview.is_empty() {
         text.push_str(&format!("overview {{ {overview}}}\n"));
     }
-    text.push_str(&crate::recording::bindings(root)?);
+    let desktop = crate::config_layers::desktop(root)?;
+    let widgets = &desktop.settings["widgets"];
+    for feature in ["transparency", "local_ai", "monitor"] {
+        if widgets[feature] != false {
+            let path = root
+                .join("compositor/niri")
+                .join(format!("{feature}-bindings.kdl"));
+            text.push_str(&format!("include {}\n", quoted(&path.to_string_lossy())));
+        }
+    }
+    if widgets["recording"] != false {
+        text.push_str(&crate::recording::bindings(root)?);
+    }
     let host = root.join("profiles").join(profile).join("niri.kdl");
     if host.is_file() {
         text.push_str(&format!("include {}\n", quoted(&host.to_string_lossy())));
@@ -622,6 +683,11 @@ pub fn render(root: &Path, target: &Path, p: &Value, profile: &str, reset: bool)
     }
     write(&target.join("notifications.conf"), &notifications)?;
     write_json(&target.join("semantic.json"), p)?;
+    let mut shell_palette = p.clone();
+    if crate::ui_preferences::oled(root)? {
+        neutralize_roles(&mut shell_palette);
+    }
+    write_json(&target.join("shell-palette.json"), &shell_palette)?;
     write(&target.join("niri.kdl"), &niri(root, profile, Some(p))?)?;
     write_json(&target.join("brave/manifest.json"), &brave(p)?)?;
     write_json(
@@ -636,9 +702,31 @@ pub fn render(root: &Path, target: &Path, p: &Value, profile: &str, reset: bool)
     write(&target.join("gtk-3.0/gtk.css"), &gtk_colors(p, false)?)?;
     write(&target.join("gtk-4.0/gtk.css"), &gtk_colors(p, true)?)?;
     write(&target.join("spotify/color.ini"), &spotify_colors(p)?)?;
-    write(&target.join("btop/desktop-foundation.theme"), &btop(p)?)?;
+    write(
+        &target.join("btop/desktop-foundation.theme"),
+        &btop(&shell_palette)?,
+    )?;
     write_json(
         &target.join("adapters.json"),
         &read(&root.join("theme/adapters.json"))?,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn oled_roles_neutralize_both_shell_palettes_without_changing_metadata() {
+        let mut palette = json!({
+            "accent": "#adc6ff",
+            "source": "wallpaper.png",
+            "material": {"primary": "#adc6ff", "background": "#000000"}
+        });
+        neutralize_roles(&mut palette);
+        assert_eq!(palette["accent"], "#c5c5c5");
+        assert_eq!(palette["material"]["primary"], "#c5c5c5");
+        assert_eq!(palette["material"]["background"], "#000000");
+        assert_eq!(palette["source"], "wallpaper.png");
+    }
 }

@@ -6,6 +6,7 @@ import Quickshell.Io
 QtObject {
     id: root
     property bool reducedMotion: Quickshell.env("DF_REDUCED_MOTION") === "1"
+    property bool oled: false
     function refreshMotionPreference(): void {
         if (!motionPreference.running)
             motionPreference.running = true;
@@ -15,7 +16,10 @@ QtObject {
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
-                    const value = JSON.parse(text).reducedMotion;
+                    const preferences = JSON.parse(text);
+                    if (typeof preferences.oled === "boolean")
+                        root.oled = preferences.oled;
+                    const value = preferences.reducedMotion;
                     if (typeof value === "boolean")
                         root.reducedMotion = value;
                 } catch (_) {}
@@ -25,7 +29,7 @@ QtObject {
     Component.onCompleted: refreshMotionPreference()
     property var generated: ({})
     property var paletteFile: FileView {
-        path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/desktop-foundation/theme/current/semantic.json"
+        path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/desktop-foundation/theme/current/shell-palette.json"
         watchChanges: true
         printErrors: false
         onFileChanged: reload()
@@ -93,7 +97,9 @@ QtObject {
         })
     readonly property var colors: {
         const mapped = Object.assign({}, fallback, generated);
-        mapped.background = "#ed" + (generated.background ?? "#171b22").slice(1);
+        mapped.background = oled ? "#000000" : "#ed" + (generated.background ?? "#171b22").slice(1);
+        if (oled)
+            mapped.elevated = "#000000";
         return mapped;
     }
     readonly property color testBackground: "#202020"

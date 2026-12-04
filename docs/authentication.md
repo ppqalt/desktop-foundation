@@ -6,50 +6,14 @@ There is no graphical boot splash and no new permanent authentication daemon.
 
 ## Encrypted boot
 
-A package-enabled installation with DF-owned greetd records the installing account
-in root-owned `/etc/desktop-foundation/authentication.toml`:
+Disk unlock and the desktop login are separate. Managed greetd uses the regular
+PAM greeter, including after LUKS2 unlock. A mounted encrypted root and its
+current configuration cannot prove that the running boot required a passphrase.
 
-```toml
-encrypted_login = true
-user = "your-account"
-```
-
-The root-owned `foundation-auth` helper runs once before greetd, generates its
-configuration under `/run`, and permits a single initial Niri session only when:
-
-- The actual mounted root is a direct LUKS2 mapping. Multi-device Btrfs and
-  unsupported layered storage retain normal login.
-- The named account is a regular interactive account with an enabled password.
-  greetd still applies its PAM account/session policy.
-- LUKS metadata has no hardware/automatic tokens; crypttab has no root keyfile,
-  automatic root keyfiles are absent, and the command line has no keyfile/token
-  unlock options.
-- Root crypttab explicitly disables the cryptsetup password cache, and the
-  installer has successfully rebuilt the external boot images with that policy.
-
-The installer preserves encryption identifiers, keyslots and unrelated crypttab
-entries. It adds `password-cache=no,x-initrd.attach` to the root entry; a legacy
-`crypttab.initramfs`, when present, also has caching disabled. No passphrase is
-read, compared with the account password, passed to PAM, or written by Foundation.
-The LUKS passphrase can differ from the Linux account password.
-
-This is an explicit authorization policy: anyone able to unlock that root disk
-may enter the configured account. It does not identify which LUKS keyslot owner
-entered a password. Shared/multi-user systems should set `encrypted_login=false`
-and use conventional login. Policy edits are preserved during subsequent installs.
-
-A root-only marker makes this an initial boot session, not recurring autologin:
-logout and greetd restarts return to the normal greeter. Unencrypted, unsupported
-or uncertain boots also retain the normal greeter. Existing SDDM/other managers
-and `--no-greeter` installations receive locker integration only; DF does not
-replace their login policy. Firmware and bootloader selection are unchanged.
-Vendor-signed EFI executables are not rewritten. Custom generated-UKI workflows
-require explicit signing review and retain normal login until supported.
-
-No password exists for automatically unlocking the application secret store on
-this path. A non-secret one-shot PAM marker skips oo7's password-readiness wait;
-application keyrings stay protected and may ask for an account/keyring password
-when first used. Ordinary password login keeps the existing oo7 PAM handoff.
+The installer leaves crypttab, the initramfs and keyslots in place. Older
+authentication journals still support restoring Foundation-owned files and
+any crypttab changes made by earlier versions. Existing display managers and
+`--no-greeter` installations receive locker integration only.
 
 ## Desktop lock
 
@@ -100,18 +64,17 @@ user-session guarantee.
 
 `authentication-setup install` installs reviewed native helper/PAM/unit assets,
 preserves originals and hashes in
-`/var/lib/desktop-foundation/authentication/manifest.json`, then rebuilds changed
-encrypted boot policy through the existing no-Plymouth image workflow. It never
-restarts the active display manager. `--no-packages` and dry-run do not provision
-these privileged assets. User lock/event units use the normal deployment journal.
+`/var/lib/desktop-foundation/authentication/manifest.json`, and retains support
+for older encrypted boot journals. It leaves the active display manager running.
+User lock/event units use the normal deployment journal. `--no-packages` and
+dry-run skip privileged provisioning.
 
 `sudo ./scripts/authentication-setup restore` restores owned privileged files,
 checks retained backups and refuses unrelated modifications. It preserves explicit
 administrator edits to authentication.toml. Restore authentication before reversing
-Plymouth cleanup. Rebuild failures retain a marker that forces conventional login;
-rerun the same installation command to finish the rebuild.
+Plymouth cleanup. If a legacy restore requires an initramfs rebuild and it fails, rerun restore to finish it.
 
-Portable tests cover root-device/policy validation, crypttab preservation, installer
+Portable tests cover conventional login validation, lock-service readback, installer
 routing and masked keyboard interaction. Explicit nested tests use private headless
 Weston/Niri, synthetic PAM allow/deny policies and stock swaylock to verify protocol
 acquisition, denied/successful authentication and replacement after a killed locker.

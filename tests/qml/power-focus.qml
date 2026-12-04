@@ -95,6 +95,7 @@ ShellRoot {
                 power.requestActivate();
                 fixture.check(card && card.width === 560, "Power does not share the standard card width");
                 fixture.check(card && card.opacity === 1 && card.scale === 1, "Entrance did not finish");
+                fixture.check(card.geometryMotionEnabled, "Confirmation motion is disabled after entrance");
                 fixture.check(fixture.entranceSamples.length > 2, "Entrance had no rendered intermediate frames");
                 fixture.check(fixture.entranceSamples[0].opacity < 1 && fixture.entranceSamples[0].scale < 1, "First rendered frame appeared at the final opacity/scale");
                 fixture.check(fixture.entranceSamples.some(sample => sample.opacity > 0 && sample.opacity < 1 && sample.scale > 0.97 && sample.scale < 1), "Rendered frames did not include the shared fade and scale transition");
@@ -148,6 +149,7 @@ ShellRoot {
                 fixture.check(power.armed === -1, "Failed action did not return to the choices");
                 keyboard.keyClick(Qt.Key_Escape);
                 fixture.check(power.closing && fixture.lifecycle.powerEnabled, "Escape bypasses the shared exit animation");
+                fixture.check(!card.geometryMotionEnabled, "Card geometry can still animate during exit");
                 keyboard.keyClick(Qt.Key_Return);
             } else if (fixture.stage === 5) {
                 fixture.check(!fixture.lifecycle.powerEnabled, "Exit animation did not close the surface");

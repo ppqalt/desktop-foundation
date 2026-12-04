@@ -86,7 +86,7 @@ const context = {
     history: {entries: Array.from({length: 12}, (_, index) => ({id: 'item-' + index})),
               busy: false, request(action, identity) {events.push([action, identity]);}},
     lifecycle: {powerEnabled: true}, actionProcess: {command: [], running: false},
-    Quickshell: {env() {return '/isolated/fixture';}},
+    Quickshell: {shellDir: '/isolated/fixture/shell', env() {return '/isolated/fixture';}},
     panel: {forceActiveFocus() {events.push('panel-focus');}},
     beginDismissal() {context.closing = true; events.push('dismiss');},
     restoreInitialFocus() {context.card.forceActiveFocus();}
@@ -405,7 +405,7 @@ context.closing = true; context.restoreFocus(); callbacks.shift()();
 assert.equal(events.filter(e => e === 'parent-focus').length, 1);
 context.closing = false;
 key('End'); key('Space');
-assert.deepEqual(Array.from(events.find(e => e[0] === 'detached')[1]), ['blueman-manager']);
+assert.deepEqual(Array.from(events.find(e => e[0] === 'detached')[1]), ['/isolated/fixture/shell/../scripts/launch', 'blueman-manager']);
 assert.equal(context.closing, true);
 '''
         self.assertIn('updateDeviceSelection();', block(source, 'onDevicesChanged:'))

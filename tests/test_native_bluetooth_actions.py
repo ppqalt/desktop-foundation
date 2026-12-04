@@ -627,7 +627,7 @@ print(json.dumps({'success': True}))
     def stopped(pid):
         try:
             return 'State:\tZ' in (Path('/proc') / str(pid) / 'status').read_text()
-        except FileNotFoundError:
+        except (FileNotFoundError, ProcessLookupError):
             return True
 
     def stop_owned(self, pid):

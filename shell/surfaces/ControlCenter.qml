@@ -16,6 +16,8 @@ PanelWindow {
         surface: "control-center"
     }
     required property var sidebarStyle
+    property bool wallpaperOnly: false
+    property bool recordingEnabled: true
     property var recording: null
     property var targetScreen: null
     property bool handoff: false
@@ -29,7 +31,7 @@ PanelWindow {
     property var returnFocus: null
     property int pageFocusReason: Qt.OtherFocusReason
     readonly property var connectedDevices: (network.devices ?? []).filter(d => d.state === "connected")
-    readonly property string networkSummary: !network.available ? "Unavailable" : !network.enabled ? "Off" : connectedDevices.length ? connectedDevices.map(d => d.kind === "ethernet" ? "Ethernet" : d.connection || d.name).join(" · ") : "Not connected"
+    readonly property string networkSummary: network.available === undefined ? "Checking…" : !network.available ? "Unavailable" : !network.enabled ? "Off" : connectedDevices.length ? connectedDevices.map(d => d.kind === "ethernet" ? "Ethernet" : d.connection || d.name).join(" · ") : "Not connected"
     property var stateData: ({})
     property var rememberedState: null
     property bool receivedSnapshot: false
@@ -56,11 +58,15 @@ PanelWindow {
         if (closing || superseded || !rememberedState?.live)
             return;
         const value = rememberedState.current;
-        const next = Object.assign({}, stateData);
+        const next = {};
         if (value.audio && (value.audio.available !== true || (!audioAction.running && !audioQueue.length)))
             next.audio = value.audio;
+        else if (value.audio && stateData.audio)
+            next.audio = stateData.audio;
         if (value.network && (value.network.available !== true || (!deviceRequest.running && !queue.length)))
             next.network = value.network;
+        else if (value.network && stateData.network)
+            next.network = stateData.network;
         stateData = next;
         syncApplications();
         audioFresh = next.audio?.available === true;
@@ -153,11 +159,14 @@ PanelWindow {
             if (root.closing || root.superseded)
                 return;
             root.applyRemembered();
-            root.rememberedState?.restore();
+            if (!root.wallpaperOnly)
+                root.rememberedState?.restore();
             root.present();
         });
     }
     function pageEntryControl(): var {
+        if (wallpaperOnly)
+            return wallpapers.firstTile();
         return root.page === "overview" ? (networkToggle.enabled ? networkToggle : audioDetails) : backAction;
     }
     function navigate(destination, origin = null): void {
@@ -212,7 +221,7 @@ PanelWindow {
         // Keyboard dismissal must not wait for device discovery on first open.
         Qt.callLater(() => {
             if (!root.closing && !root.superseded) {
-                if (outputMute.enabled)
+                if (!root.wallpaperOnly && outputMute.enabled)
                     Material.restoreFocus(outputMute);
                 else
                     focusScope.forceActiveFocus();
@@ -242,6 +251,8 @@ PanelWindow {
         }
     }
     function refresh(force = false): void {
+        if (wallpaperOnly)
+            return;
         if (rememberedState?.live) {
             if (force)
                 rememberedState.refreshLive();
@@ -348,7 +359,7 @@ PanelWindow {
     Timer {
         interval: 2000
         repeat: true
-        running: !root.closing && !root.rememberedState?.live
+        running: !root.wallpaperOnly && !root.closing && !root.rememberedState?.live
         onTriggered: root.refresh()
     }
     function acceptSnapshot(response, revision): bool {
@@ -466,7 +477,7 @@ PanelWindow {
         // The non-modal desktop frame retains its shared btop geometry/alpha.
         // M3 content cards are opaque so wallpaper never changes text contrast.
         property color baseColor: Material.colors.surface ?? "#141218"
-        color: Qt.rgba(baseColor.r, baseColor.g, baseColor.b, root.sidebarStyle.opacity)
+        color: Theme.oled ? baseColor : Qt.rgba(baseColor.r, baseColor.g, baseColor.b, root.sidebarStyle.opacity)
         FocusScope {
             id: focusScope
             objectName: "controlCenterFocusScope"
@@ -585,7 +596,7 @@ PanelWindow {
                             spacing: 16
                             ControlGroup {
                                 Layout.fillWidth: true
-                                visible: root.page === "overview"
+                                visible: !root.wallpaperOnly && (root.page === "overview")
                                 RowLayout {
                                     Layout.fillWidth: true
                                     spacing: 16
@@ -613,7 +624,7 @@ PanelWindow {
                             }
                             GridLayout {
                                 Layout.fillWidth: true
-                                visible: root.page === "overview" || root.page === "audio"
+                                visible: !root.wallpaperOnly && (root.page === "overview" || root.page === "audio")
                                 columns: root.width >= 600 ? 2 : 1
                                 rowSpacing: 16
                                 columnSpacing: 16
@@ -727,7 +738,7 @@ PanelWindow {
                             }
                             ControlGroup {
                                 Layout.fillWidth: true
-                                visible: root.page === "overview"
+                                visible: !root.wallpaperOnly && (root.page === "overview")
                                 ControlAction {
                                     objectName: "applicationsToggle"
                                     Layout.fillWidth: true
@@ -774,7 +785,7 @@ PanelWindow {
                             }
                             ControlGroup {
                                 Layout.fillWidth: true
-                                visible: root.page === "overview"
+                                visible: root.recordingEnabled && !root.wallpaperOnly && (root.page === "overview")
                                 RecordingControl {
                                     Layout.fillWidth: true
                                     recording: root.recording
@@ -804,7 +815,7 @@ PanelWindow {
                             }
                             ControlGroup {
                                 Layout.fillWidth: true
-                                visible: root.page === "overview"
+                                visible: !root.wallpaperOnly && (root.page === "overview")
                                 CachyUpdateRow {
                                     id: cachyUpdate
                                     onSettled: root.finishClose()

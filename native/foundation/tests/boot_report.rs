@@ -28,6 +28,131 @@ fn journal(rows: Vec<Value>) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
+
+#[test]
+fn boot_report_separates_login_from_failed_and_successful_mirror_work() {
+    let rows = [
+        (
+            "Switching root.",
+            8_000_000,
+            "initrd-switch-root.service",
+            "",
+        ),
+        (
+            "Started Greeter daemon.",
+            10_000_000,
+            "greetd.service",
+            "done",
+        ),
+        (
+            "Starting Refresh arch / cachyos mirror lists...",
+            15_000_000,
+            "cachyos-rate-mirrors.service",
+            "",
+        ),
+        (
+            "Reached target Graphical Interface.",
+            16_000_000,
+            "graphical.target",
+            "done",
+        ),
+        (
+            "Failed to start Refresh arch / cachyos mirror lists.",
+            17_000_000,
+            "cachyos-rate-mirrors.service",
+            "failed",
+        ),
+        (
+            "Starting Refresh arch / cachyos mirror lists...",
+            22_000_000,
+            "cachyos-rate-mirrors.service",
+            "",
+        ),
+        (
+            "Finished Refresh arch / cachyos mirror lists.",
+            62_000_000,
+            "cachyos-rate-mirrors.service",
+            "done",
+        ),
+    ]
+    .into_iter()
+    .map(|(message, time, unit, result)| {
+        let mut row = record(message, time, None);
+        row["_PID"] = json!("1");
+        row["UNIT"] = json!(unit);
+        row["JOB_TYPE"] = json!("start");
+        if !result.is_empty() {
+            row["JOB_RESULT"] = json!(result);
+        }
+        row
+    })
+    .collect();
+    let report = boot_report::collect_boot(&journal(rows)).unwrap();
+    assert_eq!(report["intervals_seconds"]["switch_root_to_greetd"], 2.0);
+    assert_eq!(
+        report["intervals_seconds"]["switch_root_to_graphical_target"],
+        8.0
+    );
+    assert_eq!(report["intervals_seconds"]["mirror_ranking"], 40.0);
+}
+
+#[test]
+fn kernel_release_is_taken_only_from_the_kernel_journal() {
+    let mut unrelated = record("Linux version unrelated message", 100, None);
+    unrelated["_TRANSPORT"] = json!("journal");
+    let lines = journal(vec![
+        unrelated,
+        record(
+            "Linux version 6.18.65-1-lts (build host details)",
+            120,
+            Some(0),
+        ),
+    ]);
+    let report = boot_report::collect_boot(&lines).unwrap();
+    assert_eq!(report["kernel_release"], "6.18.65-1-lts");
+}
+
+#[test]
+fn initrd_udev_wait_counts_only_pid_one_during_the_early_boot_handoff() {
+    let rows = |early_stop_completed| {
+        [
+            ("Reached target Initrd Default Target.", 2_400_000, "1"),
+            (
+                "Stopping Rule-based Manager for Device Events and Files...",
+                2_439_000,
+                "1",
+            ),
+            (
+                "Stopped Rule-based Manager for Device Events and Files.",
+                4_000_000,
+                "238",
+            ),
+            (
+                "Stopped Rule-based Manager for Device Events and Files.",
+                8_080_000,
+                "1",
+            ),
+            ("Switching root.", 8_121_000, "1"),
+            (
+                "Stopped Rule-based Manager for Device Events and Files.",
+                10_000_000,
+                "1",
+            ),
+        ]
+        .into_iter()
+        .filter(|&(_, stamp, _)| early_stop_completed || stamp != 8_080_000)
+        .map(|(message, stamp, pid)| {
+            let mut row = record(message, stamp, None);
+            row["_PID"] = json!(pid);
+            row
+        })
+        .collect()
+    };
+    let report = boot_report::collect_boot(&journal(rows(true))).unwrap();
+    assert_eq!(report["intervals_seconds"]["initrd_udev_stop_wait"], 5.641);
+    let missing = boot_report::collect_boot(&journal(rows(false))).unwrap();
+    assert!(missing["intervals_seconds"]["initrd_udev_stop_wait"].is_null());
+}
 fn stages(firmware: u64) -> String {
     journal(vec![record(
         &format!(
@@ -40,6 +165,7 @@ fn stages(firmware: u64) -> String {
 #[derive(Default)]
 struct Fake {
     boots: BTreeMap<String, Reply>,
+    unit_resources: Option<String>,
     calls: RefCell<Vec<Vec<String>>>,
 }
 impl Runtime for Fake {
@@ -53,6 +179,15 @@ impl Runtime for Fake {
                 code: 1,
                 text: "fixture journal missing".into(),
             });
+        }
+        if args.first().is_some_and(|s| s == "systemctl")
+            && args.iter().any(|arg| arg.contains("MemoryCurrent"))
+            && let Some(resources) = &self.unit_resources
+        {
+            return Reply {
+                code: 0,
+                text: resources.clone(),
+            };
         }
         Reply {
             code: 1,
@@ -91,6 +226,53 @@ impl Runtime for Fake {
     }
     fn spotify(&self, _: &Path) -> Result<()> {
         panic!("not a boot-report operation")
+    }
+}
+
+#[test]
+fn unit_resources_keep_activation_and_counters_separate_and_handle_absence() {
+    let r = Fake {
+        boots: BTreeMap::from([("-0".into(), Reply { code: 0, text: stages(1) })]),
+        unit_resources: Some(concat!(
+            "Id=docker.service\nLoadState=loaded\nUnitFileState=enabled\nMemoryCurrent=22400\nCPUUsageNSec=700\n",
+            "InactiveExitTimestampMonotonic=7500\nActiveEnterTimestampMonotonic=8000\n\n",
+            "Id=psd.service\nLoadState=not-found\nUnitFileState=\nMemoryCurrent=[not set]\nCPUUsageNSec=18446744073709551615\n",
+            "InactiveExitTimestampMonotonic=0\nActiveEnterTimestampMonotonic=0\n\n",
+            "Id=unexpected.service\nMemoryCurrent=99\n",
+        ).into()),
+        ..Fake::default()
+    };
+    let report = boot_report::collect(
+        &Options {
+            boots: 1,
+            save: None,
+        },
+        &r,
+    )
+    .unwrap();
+    let resources = &report["current_unit_resources"];
+    assert_eq!(
+        resources["system"]["docker.service"]["last_activation_us"],
+        500
+    );
+    assert_eq!(
+        resources["system"]["docker.service"]["cgroup_memory_bytes"],
+        22400
+    );
+    assert_eq!(
+        resources["system"]["docker.service"]["cumulative_cpu_ns"],
+        700
+    );
+    assert!(resources["system"].get("unexpected.service").is_none());
+    let psd = &resources["user"]["psd.service"];
+    assert_eq!(psd["load_state"], "not-found");
+    for key in [
+        "unit_file_state",
+        "cgroup_memory_bytes",
+        "cumulative_cpu_ns",
+        "last_activation_us",
+    ] {
+        assert!(psd[key].is_null());
     }
 }
 #[test]

@@ -83,6 +83,18 @@ pub fn load_at_with(
         sources: vec![base],
     };
     let mut paths = Vec::new();
+    if matches!(name, "desktop" | "window-appearance")
+        && crate::install::focused_preset(
+            &state::xdg("XDG_STATE_HOME", ".local/state")?.join("desktop-foundation"),
+        )
+    {
+        let preset = if name == "desktop" {
+            "focused.toml"
+        } else {
+            "focused-window-appearance.toml"
+        };
+        paths.push(root.join("config/presets").join(preset));
+    }
     if let Some(profile) = profile {
         if profile.is_empty()
             || !profile
@@ -139,6 +151,27 @@ pub fn load(root: &Path, name: &str, profile: Option<&str>) -> Result<Effective>
 pub fn desktop(root: &Path) -> Result<Effective> {
     let result = load(root, "desktop", None)?;
     let v = &result.settings;
+    if !v["appearance"]["oled"].is_boolean() {
+        return Err(invalid("appearance.oled must be true or false"));
+    }
+    if !v["motion"]["animations"].is_boolean() {
+        return Err(invalid("motion.animations must be true or false"));
+    }
+    for key in [
+        "wallpaper_only",
+        "clock_at_login_allowed",
+        "recording",
+        "transparency",
+        "local_ai",
+        "monitor",
+    ] {
+        if v["widgets"]
+            .get(key)
+            .is_some_and(|value| !value.is_boolean())
+        {
+            return Err(invalid(format!("widgets.{key} must be true or false")));
+        }
+    }
     let player = v["media"]["home_player"]
         .as_str()
         .ok_or_else(|| invalid("Invalid Home player"))?;

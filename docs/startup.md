@@ -5,8 +5,9 @@ Deployment generates foundation systemd user units under
 the user configuration directory. Login uses those definitions.
 
 Niri imports its native environment before running `scripts/session-start`. That
-script imports compositor and foundation variables into D-Bus/systemd and starts
-`desktop-foundation-session.target` asynchronously.
+script imports compositor and foundation variables into D-Bus/systemd, starts
+`desktop-foundation-session.target` asynchronously and then verifies Niri
+package activation while the shell starts.
 
 ```text
 foundation session target
@@ -62,9 +63,14 @@ surfaces. See [performance](performance.md) for process measurements and QML
 profiling, and [recovery](recovery.md) for service recovery.
 
 
-When GPU Screen Recorder is installed, the session target also runs the finite
-`desktop-foundation-replay-start.service` request. Recording TOML controls this
-through `replay_auto_start` (default true). It starts the existing replay owner
-with a five-minute buffer; it does not create a second recorder. Disable it in
-`~/.config/desktop-foundation/recording.toml` with `replay_auto_start = false`.
-Portal screen-sharing approval may still be required.
+## Optional login behavior
+
+| Item | Default | To enable at login |
+| --- | --- | --- |
+| Corner clock | Hidden | Set `DF_CLOCK_AT_LOGIN=1` in `~/.config/environment.d/90-desktop-foundation.conf`. |
+| Five-minute replay | Off | Set `replay_auto_start = true` in `~/.config/desktop-foundation/recording.toml`. |
+
+`Super+Shift+C` toggles the clock in the current session. Recording can still
+show it as a status indicator. `Ctrl+Shift+Alt+F11` toggles replay in the current
+session. Replay needs GPU Screen Recorder and may require portal approval.
+The recorder and its socket are activated only when a capture is requested.

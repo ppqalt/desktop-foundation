@@ -1,6 +1,9 @@
 # DNS configuration
 
-DNS management is opt-in. Installation does not change network settings.
+The CachyOS installer host profile applies AdGuard with strict DNS-over-TLS
+when NetworkManager and the systemd-resolved stub are in use. Use
+`--no-host-defaults` to skip this installer action. DNS changes are transactional
+and use the settings below, including any explicit user overrides.
 
 ```sh
 scripts/dns plan

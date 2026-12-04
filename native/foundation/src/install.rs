@@ -8,11 +8,13 @@ use std::{fs, path::Path, process::Command, time::Duration};
 pub struct Options {
     pub personal: bool,
     pub standard: bool,
+    pub focused: bool,
     pub extras: Vec<String>,
     pub greeter: bool,
     pub auto_greeter: bool,
     pub patched_niri: bool,
     pub packages: bool,
+    pub host_defaults: bool,
     pub clean_boot: bool,
     pub eac_boot: bool,
     pub recovery_only_dkms: bool,
@@ -27,11 +29,13 @@ impl Options {
         let mut o = Self {
             personal: false,
             standard: false,
+            focused: false,
             extras: Vec::new(),
             greeter: true,
             auto_greeter: true,
             patched_niri: true,
             packages: true,
+            host_defaults: true,
             clean_boot: false,
             eac_boot: false,
             recovery_only_dkms: false,
@@ -48,12 +52,15 @@ impl Options {
                 arg if arg.starts_with("--profile=") || arg.starts_with("--hardware-profile=") => {
                     o.profile = arg.split_once('=').expect("matched option").1.into();
                 }
-                "--core" | "--minimal" | "--personal" | "--everything" | "--standard" => {
+                "--core" | "--minimal" | "--personal" | "--everything" | "--standard"
+                | "--focused" => {
                     let personal = matches!(args[i].as_str(), "--personal" | "--everything");
                     let selected = if personal {
                         "personal"
                     } else if args[i] == "--standard" {
                         "standard"
+                    } else if args[i] == "--focused" {
+                        "focused"
                     } else {
                         "minimal"
                     };
@@ -63,6 +70,7 @@ impl Options {
                     layer = Some(selected);
                     o.personal = personal;
                     o.standard = selected == "standard";
+                    o.focused = selected == "focused";
                 }
                 "--extra" => {
                     i += 1;
@@ -88,6 +96,8 @@ impl Options {
                     o.auto_greeter = false;
                 }
                 "--no-packages" => o.packages = false,
+                "--no-host-defaults" => o.host_defaults = false,
+                "--host-defaults" => o.host_defaults = true,
                 "--clean-boot" => o.clean_boot = true,
                 "--allow-recovery-only-dkms" => o.recovery_only_dkms = true,
                 "--recovery-keys-confirmed" => o.recovery_keys_confirmed = true,
@@ -227,12 +237,71 @@ pub trait Runtime {
     }
     fn apparmor_enabled(&self) -> bool;
     fn clean_boot_supported(&self) -> bool;
+    fn cachyos(&self) -> bool {
+        false
+    }
+    fn has_dmem(&self) -> bool {
+        false
+    }
+    fn remote_install(&self) -> bool {
+        false
+    }
+    fn resolved_plugin_configured(&self) -> Result<bool> {
+        Ok(false)
+    }
+    fn boot_enabled_units(&mut self, _user: bool, _units: &[&str]) -> Result<Vec<String>> {
+        Ok(Vec::new())
+    }
     fn display_manager(&self) -> Result<Option<String>> {
         Ok(None)
     }
 }
 pub struct Native;
 impl Runtime for Native {
+    fn boot_enabled_units(&mut self, user: bool, units: &[&str]) -> Result<Vec<String>> {
+        let mut args = words(&["systemctl"]);
+        if user {
+            args.push("--user".into());
+        }
+        args.extend(words(&[
+            "list-unit-files",
+            "--state=enabled",
+            "--no-legend",
+            "--no-pager",
+            "--",
+        ]));
+        args.extend(words(units));
+        let output = process::run(&args, None, Duration::from_secs(10), true)?;
+        // systemctl reports an entirely empty match with exit status 1.
+        if output.status.code() == Some(1) && output.stdout.is_empty() && output.stderr.is_empty() {
+            return Ok(Vec::new());
+        }
+        if !output.status.success() {
+            return Err(invalid(format!(
+                "Cannot inspect systemd startup links: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            )));
+        }
+        let listing = std::str::from_utf8(&output.stdout)
+            .map_err(|_| invalid("Systemd returned invalid unit file data"))?;
+        Ok(crate::install_host::enabled_units(listing, units))
+    }
+    fn resolved_plugin_configured(&self) -> Result<bool> {
+        crate::dns_transaction::resolved_plugin_configured()
+    }
+    fn cachyos(&self) -> bool {
+        fs::read_to_string("/etc/os-release")
+            .is_ok_and(|text| crate::install_host::is_cachyos(&text))
+    }
+    fn has_dmem(&self) -> bool {
+        fs::read_to_string("/sys/fs/cgroup/cgroup.controllers")
+            .is_ok_and(|text| text.split_whitespace().any(|name| name == "dmem"))
+    }
+    fn remote_install(&self) -> bool {
+        ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"]
+            .iter()
+            .any(|name| std::env::var_os(name).is_some())
+    }
     fn lucky38_hardware(&self) -> bool {
         crate::performance::detect_in(Path::new("/"))
     }
@@ -298,7 +367,32 @@ impl Runtime for Native {
         !apps::executable("dracut") || Path::new("/etc/mkinitcpio.conf").is_file()
     }
 }
-fn words(args: &[&str]) -> Vec<String> {
+
+/// Inspect or apply only the background workload startup policy.
+pub fn workload_startup(action: &str) -> Result<()> {
+    let mut runtime = Native;
+    if runtime.uid() == 0 {
+        return Err(invalid("Run workload-startup as your desktop user"));
+    }
+    if !runtime.cachyos() {
+        return Err(invalid(
+            "Workload startup defaults are available on CachyOS",
+        ));
+    }
+    match action {
+        "plan" => {
+            let (system, user) = crate::install_host::workload_startup_links(&mut runtime)?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({"system":system,"user":user}))?
+            );
+            Ok(())
+        }
+        "apply" => crate::install_host::on_demand_workloads(&mut runtime),
+        _ => Err(invalid("Expected workload-startup plan or apply")),
+    }
+}
+pub(crate) fn words(args: &[&str]) -> Vec<String> {
     args.iter().map(|s| (*s).into()).collect()
 }
 fn script(root: &Path, name: &str, args: &[&str]) -> Vec<String> {
@@ -551,6 +645,13 @@ pub fn execute(
         };
     }
     let o = &resolved;
+    let host_defaults = o.host_defaults && r.cachyos();
+    let bundled_apps = o.standard || o.focused;
+    let host_group = if o.focused {
+        "cachyos-host-focused"
+    } else {
+        crate::install_host::GROUP
+    };
     let recording_selected = o.personal || o.standard || o.extras.iter().any(|e| e == "recording");
     if (o.check || !o.packages) && recording_selected {
         check_recording_tools(r)?;
@@ -561,9 +662,9 @@ pub fn execute(
     }
     if o.check {
         doctor(r, root, o)?;
-        if o.standard {
+        if bundled_apps {
             if !r.executable("paru") {
-                return Err(invalid("Standard requires paru"));
+                return Err(invalid("The selected app bundle requires paru"));
             }
             let roles = application_roles::roles(root, false)?;
             let apps: Value = crate::theme_render::read(&root.join("apps/personal.json"))?;
@@ -597,7 +698,7 @@ pub fn execute(
     } else {
         Vec::new()
     };
-    let personal: Value = if o.personal || o.standard || !o.extras.is_empty() {
+    let personal: Value = if o.personal || bundled_apps || !o.extras.is_empty() {
         crate::theme_render::read(&root.join("apps/personal.json"))?
     } else {
         Value::Null
@@ -612,7 +713,7 @@ pub fn execute(
             app_record(name, app)?;
         }
     }
-    if o.standard {
+    if bundled_apps {
         for (name, app) in [
             ("browser", &roles["browser"]),
             ("chatgpt", &personal["chatgpt"]),
@@ -630,9 +731,11 @@ pub fn execute(
         (o.patched_niri && o.packages).then_some("niri-build"),
         o.greeter.then_some("greeter"),
         o.personal.then_some("personal"),
-        o.standard.then_some("standard"),
+        bundled_apps.then_some("standard"),
+        o.focused.then_some("wallpaper"),
         (o.personal || o.standard || o.clean_boot).then_some("firmware"),
         recording_selected.then_some("recording"),
+        host_defaults.then_some(host_group),
     ]
     .into_iter()
     .flatten()
@@ -646,10 +749,17 @@ pub fn execute(
     }
     let conflicts = r.conflicts(root, paths, o.personal)?;
     if o.dry_run {
+        if host_defaults {
+            println!(
+                "CachyOS host defaults: gaming packages, Hello tweaks, VRAM tools, ranked mirrors, UFW, configured DNS (default AdGuard DoT) and on-demand local AI."
+            );
+        }
         println!(
             "Layer: {}",
             if o.personal {
                 "core + personal"
+            } else if o.focused {
+                "focused"
             } else if o.standard {
                 "standard"
             } else {
@@ -793,9 +903,11 @@ pub fn execute(
                 missing.join(", ")
             )));
         }
-        if o.standard {
+        if bundled_apps {
             if !r.executable("paru") {
-                return Err(invalid("Standard requires paru when --no-packages is used"));
+                return Err(invalid(
+                    "The selected app bundle requires paru when --no-packages is used",
+                ));
             }
             for (name, app) in [
                 ("browser", &roles["browser"]),
@@ -823,14 +935,24 @@ pub fn execute(
         if o.personal || o.standard || o.clean_boot {
             bootstrap.push("--firmware");
         }
-        if o.standard {
+        if bundled_apps {
             bootstrap.push("--standard");
+        }
+        if o.focused {
+            bootstrap.push("--wallpaper");
         }
         if recording_selected {
             bootstrap.push("--recording");
         }
         if o.patched_niri {
             bootstrap.push("--niri-build");
+        }
+        if host_defaults {
+            bootstrap.push(if o.focused {
+                "--cachyos-host-focused"
+            } else {
+                "--cachyos-host"
+            });
         }
         call(r, root, "bootstrap", &bootstrap)?;
     }
@@ -873,10 +995,18 @@ pub fn execute(
             "Preserving external network manager; NetworkManager controls remain unavailable until explicitly configured."
         );
     }
-    if !o.eac_boot && !r.eac_kernel() {
-        r.command(&words(&["sudo", "systemctl", "enable", "apparmor.service"]))?;
+    if host_defaults || (!o.eac_boot && !r.eac_kernel()) {
+        let mut apparmor = words(&["sudo", "systemctl", "enable"]);
+        if host_defaults && r.apparmor_enabled() {
+            apparmor.push("--now".into());
+        }
+        apparmor.push("apparmor.service".into());
+        r.command(&apparmor)?;
     }
     r.command(&services)?;
+    if host_defaults {
+        crate::install_host::apply(root, &paths.state, r, !externally_managed_network)?;
+    }
     if o.packages {
         sudo_script(r, root, "plymouth-setup")?;
     }
@@ -927,7 +1057,7 @@ pub fn execute(
         sudo_script(r, root, "browser-policy-setup")?;
         call(r, root, "theme-apply", &[])?;
     }
-    if o.standard && o.packages {
+    if bundled_apps && o.packages {
         if !r.executable("paru") {
             call(r, root, "paru-bootstrap", &[])?;
         }
@@ -936,11 +1066,11 @@ pub fn execute(
             provision(r, root, name, &personal[name], true)?;
         }
     }
-    if o.standard {
+    if bundled_apps {
         sudo_script(r, root, "browser-policy-setup")?;
         call(r, root, "theme-apply", &[])?;
     }
-    if o.standard {
+    if bundled_apps {
         if r.checkpoint_command(&script(root, "brave-config", &["migrate"]))? {
             call(
                 r,
@@ -1046,17 +1176,25 @@ struct SavedSelection {
     extras: Vec<String>,
     hardware_profile: String,
     greeter: bool,
-    #[serde(default = "patched_default")]
+    #[serde(default = "default_enabled")]
     patched_niri: bool,
     #[serde(default = "existing_boot_profile")]
     boot_profile: String,
     #[serde(default)]
     recovery_only_dkms: bool,
+    #[serde(default = "default_enabled")]
+    host_defaults: bool,
+}
+pub(crate) fn focused_preset(dir: &Path) -> bool {
+    fs::read_to_string(dir.join("installation.toml"))
+        .ok()
+        .and_then(|document| toml::from_str::<SavedSelection>(&document).ok())
+        .is_some_and(|saved| saved.version == 1 && saved.layer == "focused")
 }
 fn existing_boot_profile() -> String {
     "existing".into()
 }
-fn patched_default() -> bool {
+fn default_enabled() -> bool {
     true
 }
 
@@ -1095,7 +1233,9 @@ fn selection(root: &Path, state_dir: &Path, args: &[String]) -> Result<Options> 
     }
     let saved: SavedSelection = toml::from_str(&text)
         .map_err(|e| invalid(format!("Invalid saved installation selection: {e}")))?;
-    if saved.version != 1 || !["minimal", "standard", "personal"].contains(&saved.layer.as_str()) {
+    if saved.version != 1
+        || !["minimal", "standard", "personal", "focused"].contains(&saved.layer.as_str())
+    {
         return Err(invalid("Unsupported saved installation selection"));
     }
     let mut effective = Vec::new();
@@ -1105,11 +1245,19 @@ fn selection(root: &Path, state_dir: &Path, args: &[String]) -> Result<Options> 
     if saved.recovery_only_dkms && !args.iter().any(|s| s == "--allow-recovery-only-dkms") {
         effective.push("--allow-recovery-only-dkms".into());
     }
+    if !saved.host_defaults
+        && !args
+            .iter()
+            .any(|s| s == "--host-defaults" || s == "--no-host-defaults")
+    {
+        effective.push("--no-host-defaults".into());
+    }
     let explicit_layer = args.iter().any(|s| {
         [
             "--minimal",
             "--core",
             "--standard",
+            "--focused",
             "--personal",
             "--everything",
         ]
@@ -1155,6 +1303,8 @@ fn selection(root: &Path, state_dir: &Path, args: &[String]) -> Result<Options> 
 fn save_selection(dir: &Path, o: &Options) -> Result<()> {
     let layer = if o.personal {
         "personal"
+    } else if o.focused {
+        "focused"
     } else if o.standard {
         "standard"
     } else {
@@ -1168,12 +1318,13 @@ fn save_selection(dir: &Path, o: &Options) -> Result<()> {
         .collect::<Vec<_>>()
         .join(", ");
     let document = format!(
-        "version = 1\nlayer = \"{layer}\"\nextras = [{extras}]\nhardware_profile = \"{}\"\ngreeter = {}\npatched_niri = {}\nboot_profile = \"{}\"\nrecovery_only_dkms = {}\n",
+        "version = 1\nlayer = \"{layer}\"\nextras = [{extras}]\nhardware_profile = \"{}\"\ngreeter = {}\npatched_niri = {}\nboot_profile = \"{}\"\nrecovery_only_dkms = {}\nhost_defaults = {}\n",
         o.profile,
         o.greeter,
         o.patched_niri,
         if o.eac_boot { "eac" } else { "existing" },
-        o.recovery_only_dkms
+        o.recovery_only_dkms,
+        o.host_defaults
     );
     state::atomic(&dir.join("installation.toml"), document.as_bytes(), 0o600)
 }
@@ -1383,17 +1534,29 @@ mod selection_tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("profiles/default")).unwrap();
         fs::create_dir_all(dir.join("state")).unwrap();
-        let args: Vec<String> = ["--standard", "--extra", "geode", "--no-greeter"]
-            .iter()
-            .map(|s| (*s).into())
-            .collect();
+        let args: Vec<String> = [
+            "--standard",
+            "--extra",
+            "geode",
+            "--no-greeter",
+            "--no-host-defaults",
+        ]
+        .iter()
+        .map(|s| (*s).into())
+        .collect();
         let initial = Options::parse(&dir, &args).unwrap();
         save_selection(&dir.join("state"), &initial).unwrap();
         let reused = selection(&dir, &dir.join("state"), &["--dry-run".into()]).unwrap();
         assert!(reused.standard && reused.dry_run && !reused.greeter);
+        assert!(!reused.host_defaults);
         assert_eq!(reused.extras, ["geode"]);
-        let minimal = selection(&dir, &dir.join("state"), &["--minimal".into()]).unwrap();
-        assert!(!minimal.standard && minimal.extras.is_empty());
+        let minimal = selection(
+            &dir,
+            &dir.join("state"),
+            &["--minimal".into(), "--host-defaults".into()],
+        )
+        .unwrap();
+        assert!(!minimal.standard && minimal.extras.is_empty() && minimal.host_defaults);
         fs::write(dir.join("state/installation.toml"), "version = 99\nlayer = 'minimal'\nextras = []\nhardware_profile = 'default'\ngreeter = true\n").unwrap();
         assert!(selection(&dir, &dir.join("state"), &[]).is_err());
         fs::remove_dir_all(dir).unwrap();

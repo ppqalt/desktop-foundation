@@ -176,12 +176,7 @@ pub(super) fn run(
     }
     let (c, _) = settings(root)?;
     let display = output().unwrap_or(Value::Null);
-    let output_dir = if c.directory.is_empty() {
-        video_directory()?
-    } else {
-        PathBuf::from(&c.directory)
-    };
-    fs::create_dir_all(&output_dir)?;
+    let output_dir = recording_directory(&c)?;
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| invalid("Invalid system clock"))?

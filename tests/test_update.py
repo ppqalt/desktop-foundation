@@ -481,7 +481,9 @@ if name in ['build-backend', 'build-nothing']:""")
                     if not data: break
                     output+=data
                 if child.poll() is not None: break
-            if child.poll() is None:
+            try:
+                child.wait(timeout=max(0.1, deadline-time.monotonic()))
+            except subprocess.TimeoutExpired:
                 child.kill(); child.wait(); self.fail('terminal picker timed out: '+output.decode(errors='replace'))
             self.assertEqual(child.wait(),0,output.decode(errors='replace'))
             text=output.decode(errors='replace')
@@ -510,7 +512,9 @@ if name in ['build-backend', 'build-nothing']:""")
                     if not data: break
                     output+=data
                 if child.poll() is not None: break
-            if child.poll() is None:
+            try:
+                child.wait(timeout=max(0.1, deadline-time.monotonic()))
+            except subprocess.TimeoutExpired:
                 child.kill(); child.wait(); self.fail('terminal picker timed out: '+output.decode(errors='replace'))
             self.assertEqual(child.wait(),0,output.decode(errors='replace'))
             text=output.decode(errors='replace')

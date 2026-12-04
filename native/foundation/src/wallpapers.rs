@@ -220,7 +220,9 @@ pub fn catalog_with_previews(
 pub fn list(root: &Path) -> Result<Value> {
     let home = theme_runtime::directory()?;
     let mut selected = None;
-    if let Some(revision) = theme_runtime::current(&home)? {
+    if let Some(revision) = theme_runtime::current(&home)?
+        && theme_runtime::config(root, &home)?.mode != "none"
+    {
         selected = theme_render::read(&revision.join("metadata.json"))?["input"]
             .as_str()
             .and_then(|input| Path::new(input).canonicalize().ok())

@@ -1,0 +1,4 @@
+packages = [
+    "ffmpeg",
+    "qt6-imageformats",
+]

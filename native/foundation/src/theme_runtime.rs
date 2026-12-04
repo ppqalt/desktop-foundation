@@ -253,26 +253,46 @@ fn command(args: &[&str]) -> Result<()> {
     )?;
     Ok(())
 }
+fn restart_wallpaper() -> Result<()> {
+    command(&[
+        "systemctl",
+        "--user",
+        "reset-failed",
+        "desktop-foundation-wallpaper.service",
+    ])?;
+    command(&[
+        "systemctl",
+        "--user",
+        "restart",
+        "desktop-foundation-wallpaper.service",
+    ])?;
+    Ok(())
+}
+
+fn refresh_browser_theme(root: &Path, palette: &Value) -> Result<Value> {
+    if !crate::ui_preferences::oled(root)? {
+        return browser_policy::refresh(root, render::role(palette, "elevated")?);
+    }
+    let status = browser_policy::status()?;
+    if status["color"].is_string()
+        && let Err(error) = browser_policy::remove(root)
+    {
+        eprintln!("OLED Black needs the managed Brave theme color cleared: {error}");
+    }
+    Ok(status)
+}
+
 fn reload(root: &Path, home: &Path, wallpaper: bool) -> Result<()> {
     let p = render::read(&home.join("current/semantic.json"))?;
-    let policy = browser_policy::refresh(root, render::role(&p, "elevated")?)?;
+    let policy = refresh_browser_theme(root, &p)?;
     if env::var_os("NIRI_SOCKET").is_some_and(|v| !v.is_empty()) {
         if wallpaper {
-            command(&[
-                "systemctl",
-                "--user",
-                "reset-failed",
-                "desktop-foundation-wallpaper.service",
-            ])?;
-            command(&[
-                "systemctl",
-                "--user",
-                "restart",
-                "desktop-foundation-wallpaper.service",
-            ])?;
+            restart_wallpaper()?;
         }
         command(&["niri", "msg", "action", "load-config-file"])?;
-        shell::call(root, &["reloadTheme".into()])?;
+        if !crate::widget_performance::suspended() {
+            shell::call(root, &["reloadTheme".into()])?;
+        }
         monitor::refresh(root)?;
     }
     if crate::apps::executable("makoctl")
@@ -303,7 +323,10 @@ fn reload(root: &Path, home: &Path, wallpaper: bool) -> Result<()> {
     }
     preferences::gtk_refresh(&preferences::directory()?)?;
     spotify_theme::run(root, "refresh")?;
-    if policy["enabled"] != true && home.join("brave-devtools.json").is_file() {
+    if !crate::ui_preferences::oled(root)?
+        && policy["enabled"] != true
+        && home.join("brave-devtools.json").is_file()
+    {
         process::checked(
             &[root
                 .join("scripts/brave-theme-reload")
@@ -429,7 +452,7 @@ fn equal_palette(a: &Value, b: &Value) -> bool {
 pub fn run(root: &Path, args: &[String]) -> Result<()> {
     let Some(action) = args.first().map(String::as_str) else {
         return Err(invalid(
-            "Expected generate|apply|reset|wallpaper|rollback|promote|ensure",
+            "Expected generate|apply|reset|wallpaper|wallpaper-only|wallpaper-clear|rollback|promote|ensure",
         ));
     };
     if action == "ensure" {
@@ -443,6 +466,8 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         "apply",
         "reset",
         "wallpaper",
+        "wallpaper-clear",
+        "wallpaper-only",
         "rollback",
         "promote",
     ]
@@ -472,10 +497,12 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         }
         index += 1;
     }
-    if action == "wallpaper" && image.is_none() {
+    if matches!(action, "wallpaper" | "wallpaper-only") && image.is_none() {
         return Err(invalid("wallpaper-set requires an image path"));
     }
-    if ["rollback", "promote"].contains(&action) && (image.is_some() || mode.is_some()) {
+    if ["wallpaper-clear", "rollback", "promote"].contains(&action)
+        && (image.is_some() || mode.is_some())
+    {
         return Err(invalid("Unexpected theme argument"));
     }
     let started = Instant::now();
@@ -502,6 +529,44 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
             return render::write_json(&root.join("theme/generated.json"), &p);
         }
         let c = config(root, &home)?;
+        if matches!(action, "wallpaper-clear" | "wallpaper-only") {
+            if action == "wallpaper-clear" && c.mode == "none" {
+                return Ok(());
+            }
+            let old = current(&home)?.ok_or_else(|| invalid("No runtime wallpaper"))?;
+            check_owner(root, &old)?;
+            let palette = render::read(&old.join("semantic.json"))?;
+            let reset = render::read(&old.join("metadata.json"))?["reset"] == true;
+            let (image, scaling) = match image {
+                Some(path) => (
+                    path,
+                    mode.as_deref()
+                        .unwrap_or(if c.mode == "none" { "fill" } else { &c.mode }),
+                ),
+                None => (root.join("wallpapers/neutral.png"), "none"),
+            };
+            let target = stage(
+                root,
+                &home,
+                &palette,
+                &image,
+                scaling,
+                reset,
+                &profile(&home)?,
+            )?;
+            publish_with(root, &home, &target, || {
+                if env::var_os("NIRI_SOCKET").is_some_and(|value| !value.is_empty()) {
+                    restart_wallpaper()?;
+                    if !crate::widget_performance::suspended() {
+                        shell::call(root, &["reloadTheme".into()])?;
+                    }
+                }
+                Ok(())
+            })?;
+            drop(_lock);
+            retention(root);
+            return Ok(());
+        }
         let chosen = expand(image.as_deref().unwrap_or(&c.image))?.canonicalize()?;
         let p = if action == "reset" {
             render::read(&root.join("theme/fallback/semantic.json"))?
@@ -519,7 +584,8 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         // wallpaper, matching the existing command's behavior.
         let selected_image = if wallpaper { chosen } else { c.image.clone() };
         let selected_mode = if wallpaper {
-            mode.as_deref().unwrap_or(&c.mode)
+            mode.as_deref()
+                .unwrap_or(if c.mode == "none" { "fill" } else { &c.mode })
         } else {
             &c.mode
         };
@@ -538,7 +604,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
             false
         };
         if unchanged {
-            browser_policy::refresh(root, render::role(&p, "elevated")?)?;
+            refresh_browser_theme(root, &p)?;
         } else {
             let target = stage(
                 root,

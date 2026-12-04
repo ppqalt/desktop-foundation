@@ -16,7 +16,7 @@ packages=true
 for ((i = 0; i < ${#installer_args[@]}; i++)); do
 	option=${installer_args[i]}
 	case $option in
-	--core | --minimal | --standard | --personal | --everything)
+	--core | --minimal | --focused | --standard | --personal | --everything)
 		selected=${option#--}
 		[[ $selected != core ]] || selected=minimal
 		[[ $selected != everything ]] || selected=personal
@@ -73,6 +73,7 @@ for ((i = 0; i < ${#installer_args[@]}; i++)); do
 	--recovery-keys-confirmed) ;;
 	--clean-boot) clean_boot=true ;;
 	--no-packages) packages=false ;;
+	--host-defaults | --no-host-defaults) ;;
 	--greeter | --no-greeter | --patched-niri | --stock-niri) ;;
 	--dry-run | --plan) dry=true ;;
 	--check) check=true ;;
@@ -96,12 +97,13 @@ if [[ $boot_profile == eac ]] && $clean_boot; then
 	exit 2
 fi
 if $help; then
-	printf '%s\n' 'Usage: scripts/install [--minimal|--standard|--everything|--personal] [--extra NAME]' \
+	printf '%s\n' 'Usage: scripts/install [--minimal|--focused|--standard|--everything|--personal] [--extra NAME]' \
 		'  --profile NAME       Select a hardware profile' \
 		'  --performance-profile lucky38|off  Opt-in reversible host performance policy' \
 		'  --patched-niri       Install managed patched Niri (default)' \
 		'  --stock-niri         Restore/preserve stock Niri instead' \
 		'  --no-packages        No package operations; still builds, deploys and configures services' \
+		'  --no-host-defaults   Skip the CachyOS host profile; --host-defaults reselects it' \
 		'  --greeter            Configure greetd when no other manager owns login' \
 		'  --no-greeter         Preserve the existing login manager' \
 		'  Default: keep a configured login manager; otherwise install greetd' \

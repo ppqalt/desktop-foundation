@@ -103,6 +103,7 @@ fn renderers_keep_semantic_roles_and_reject_injection() {
     let p = render::read(&root.join("theme/generated.json")).unwrap();
     render::render(&root, &f.0, &p, "default", false).unwrap();
     assert_eq!(render::read(&f.path("semantic.json")).unwrap(), p);
+    let shell_palette = render::read(&f.path("shell-palette.json")).unwrap();
     let kitty = fs::read_to_string(f.path("terminal/kitty/colors.conf")).unwrap();
     assert!(kitty.contains(&format!("background {}", p["background"].as_str().unwrap())));
     assert!(
@@ -115,7 +116,7 @@ fn renderers_keep_semantic_roles_and_reject_injection() {
             .unwrap()
             .contains(&format!(
                 "theme[hi_fg]=\"{}\"",
-                p["accent"].as_str().unwrap()
+                shell_palette["accent"].as_str().unwrap()
             ))
     );
     let terminal = render::read(&f.path("terminal/palette.json")).unwrap();
@@ -280,7 +281,49 @@ fn ensure_has_no_python_dependency_or_live_reloads() {
         .unwrap();
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("Screen corner radius"));
-    assert_eq!(runtime::current(&home).unwrap(), Some(revision));
+    assert_eq!(runtime::current(&home).unwrap(), Some(revision.clone()));
+
+    fs::copy(
+        root().join("wallpapers/neutral.png"),
+        owner.join("wallpapers/neutral.png"),
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_desktop-foundationctl"))
+            .arg("--root")
+            .arg(&owner)
+            .args(args)
+            .env("HOME", &f.0)
+            .env("XDG_CONFIG_HOME", f.path("clean-config"))
+            .env("XDG_STATE_HOME", f.path("state"))
+            .env("XDG_CACHE_HOME", f.path("cache"))
+            .env("PATH", &bin)
+            .env_remove("NIRI_SOCKET")
+            .env_remove("WAYLAND_DISPLAY")
+            .env_remove("DBUS_SESSION_BUS_ADDRESS")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        output.stdout
+    };
+    run(&["theme-runtime", "wallpaper-clear"]);
+    assert_eq!(runtime::config(&owner, &home).unwrap().mode, "none");
+    assert_eq!(
+        render::read(
+            &runtime::current(&home)
+                .unwrap()
+                .unwrap()
+                .join("semantic.json")
+        )
+        .unwrap(),
+        render::read(&revision.join("semantic.json")).unwrap()
+    );
+    let list: serde_json::Value = serde_json::from_slice(&run(&["wallpapers", "list"])).unwrap();
+    assert!(list["current"].is_null());
 }
 
 #[test]

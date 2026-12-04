@@ -20,7 +20,14 @@ fn repository_default_hardware_profile_is_available() {
 #[test]
 fn repository_package_manifests_are_valid_and_have_no_duplicates() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    for group in ["core", "personal", "greeter", "firmware", "dev"] {
+    for group in [
+        "core",
+        "personal",
+        "greeter",
+        "firmware",
+        "dev",
+        "cachyos-host",
+    ] {
         let packages = install::manifest(&root, group).unwrap();
         let unique: std::collections::HashSet<_> = packages.iter().collect();
         assert_eq!(packages.len(), unique.len(), "duplicate in {group}");
@@ -98,6 +105,7 @@ impl Fixture {
             "firmware",
             "recording",
             "niri-build",
+            "cachyos-host",
         ] {
             fs::write(
                 root.join(format!("packages/{group}.toml")),
@@ -164,6 +172,12 @@ struct Fake {
     bad_boot: bool,
     failure: Option<String>,
     boot_pending: bool,
+    cachyos: bool,
+    dmem: bool,
+    remote: bool,
+    active_units: Vec<&'static str>,
+    enabled_units: Vec<&'static str>,
+    user_enabled_units: Vec<&'static str>,
 }
 impl Fake {
     fn named(&self, name: &str) -> bool {
@@ -185,6 +199,13 @@ impl Runtime for Fake {
         self.queries.push(args.to_vec());
         Ok(if args.get(1).map(String::as_str) == Some("-T") {
             self.installed
+        } else if args.first().is_some_and(|s| s == "systemctl") && self.cachyos {
+            let unit = args.last().unwrap().as_str();
+            match args[1].as_str() {
+                "is-enabled" => self.enabled_units.contains(&unit),
+                "is-active" => self.active_units.contains(&unit),
+                _ => false,
+            }
         } else {
             self.available
         })
@@ -243,6 +264,178 @@ impl Runtime for Fake {
     fn clean_boot_supported(&self) -> bool {
         !self.bad_boot
     }
+    fn cachyos(&self) -> bool {
+        self.cachyos
+    }
+    fn has_dmem(&self) -> bool {
+        self.dmem
+    }
+    fn remote_install(&self) -> bool {
+        self.remote
+    }
+    fn resolved_plugin_configured(&self) -> Result<bool> {
+        Ok(self.cachyos)
+    }
+    fn boot_enabled_units(&mut self, user: bool, units: &[&str]) -> Result<Vec<String>> {
+        let configured = if user {
+            &self.user_enabled_units
+        } else {
+            &self.enabled_units
+        };
+        Ok(units
+            .iter()
+            .filter(|unit| configured.contains(unit))
+            .map(|unit| (*unit).into())
+            .collect())
+    }
+}
+
+#[test]
+fn cachyos_host_plan_is_read_only() {
+    let f = Fixture::new();
+    let mut r = Fake {
+        cachyos: true,
+        ..Fake::default()
+    };
+    install::execute(&f.root, &f.paths, &f.options(&["--dry-run"]), &mut r).unwrap();
+    assert_eq!(r.commands.len(), 1);
+    assert!(r.named("deploy"));
+    assert!(!r.named("sudo"));
+    assert!(!f.paths.home.exists());
+}
+
+#[test]
+fn cachyos_host_defaults_are_applied_without_restarting_docker_or_replacing_firewall() {
+    let f = Fixture::new();
+    fs::create_dir_all(&f.paths.state).unwrap();
+    let mut r = Fake {
+        cachyos: true,
+        dmem: true,
+        enabled_units: vec![
+            "docker.service",
+            "docker.socket",
+            "containerd.service",
+            "ollama.service",
+            "firewalld.service",
+        ],
+        user_enabled_units: vec![
+            "docker.service",
+            "docker-desktop.service",
+            "ollama.socket",
+            "psd.service",
+        ],
+        ..Fake::default()
+    };
+    let options = f.options(&["--boot-profile", "existing", "--no-greeter"]);
+    install::execute(&f.root, &f.paths, &options, &mut r).unwrap();
+    for provisioned in [
+        "--cachyos-host",
+        "bluetooth.service",
+        "ananicy-cpp.service",
+        "systemd-oomd.service",
+        "bpftune.service",
+        "arch-update.timer",
+        "cachyos-rate-mirrors.timer",
+        "cachyos-rate-mirrors.service",
+        "dmemcg-booster-system.service",
+        "dmemcg-booster-user.service",
+        "apparmor.service",
+        "systemd-resolved.service",
+        "dns",
+    ] {
+        assert!(r.named(provisioned), "missing {provisioned}");
+    }
+    assert!(r.commands.iter().any(|args| args
+        == &[
+            "sudo",
+            "systemctl",
+            "disable",
+            "docker.service",
+            "docker.socket",
+            "containerd.service",
+            "ollama.service"
+        ]));
+    assert!(r.commands.iter().any(|args| args
+        == &[
+            "systemctl",
+            "--user",
+            "disable",
+            "docker.service",
+            "docker-desktop.service",
+            "ollama.socket"
+        ]));
+    assert!(!r.named("psd.service"));
+    assert!(
+        !r.commands
+            .iter()
+            .any(|args| args.iter().any(|arg| arg == "stop" || arg == "mask"))
+    );
+    assert!(!r.named("ufw"));
+    assert!(f.paths.state.join("cachyos-host-vram").is_file());
+
+    r.commands.clear();
+    r.enabled_units
+        .push("desktop-foundation-mirrors-delay.timer");
+    r.active_units.push("systemd-networkd.service");
+    install::execute(&f.root, &f.paths, &options, &mut r).unwrap();
+    assert!(!r.named("cachyos-rate-mirrors.timer"));
+    assert!(!r.named("desktop-foundation-mirrors-delay.timer"));
+    assert!(!r.named("cachyos-rate-mirrors.service"));
+    assert!(!r.named("dns"));
+    assert!(!r.named("systemd-resolved.service"));
+}
+
+#[test]
+fn cachyos_host_profile_can_be_omitted_and_remote_install_defers_network_policy() {
+    let f = Fixture::new();
+    fs::create_dir_all(&f.paths.state).unwrap();
+    let mut r = Fake {
+        cachyos: true,
+        remote: true,
+        ..Fake::default()
+    };
+    let args = ["--boot-profile", "existing", "--no-greeter"];
+    install::execute(&f.root, &f.paths, &f.options(&args), &mut r).unwrap();
+    assert!(!r.named("ufw"));
+    assert!(!r.named("dns"));
+    assert!(!r.named("dmemcg-booster-system.service"));
+    assert!(!f.paths.state.join("cachyos-host-vram").exists());
+    r.commands.clear();
+    let opts = f.options(&[args.as_slice(), &["--no-host-defaults"]].concat());
+    install::execute(&f.root, &f.paths, &opts, &mut r).unwrap();
+    assert!(!r.named("--cachyos-host"));
+    assert!(!r.named("bpftune.service"));
+}
+
+#[test]
+fn cachyos_host_defaults_enable_package_firewall_and_retry_failed_mirror_ranking() {
+    let f = Fixture::new();
+    fs::create_dir_all(&f.paths.state).unwrap();
+    let mut r = Fake {
+        cachyos: true,
+        failure: Some("cachyos-rate-mirrors.service".into()),
+        ..Fake::default()
+    };
+    let options = f.options(&["--boot-profile", "existing", "--no-greeter"]);
+    install::execute(&f.root, &f.paths, &options, &mut r).unwrap();
+    assert!(
+        r.commands
+            .iter()
+            .any(|args| args == &["sudo", "ufw", "--force", "enable"])
+    );
+    assert!(!f.paths.state.join("cachyos-mirrors-ranked").exists());
+
+    r.failure = None;
+    r.commands.clear();
+    r.active_units.push("ufw.service");
+    install::execute(&f.root, &f.paths, &options, &mut r).unwrap();
+    assert!(
+        r.commands
+            .iter()
+            .any(|args| args == &["sudo", "systemctl", "enable", "ufw.service"])
+    );
+    assert!(!r.named("ufw"));
+    assert!(f.paths.state.join("cachyos-mirrors-ranked").is_file());
 }
 #[test]
 fn flags_preserve_layer_defaults_and_reject_unsafe_input() {

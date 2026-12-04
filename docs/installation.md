@@ -12,6 +12,39 @@ bootstrap/build, and the normal-user workflow requests authentication for its
 privileged steps. The installer runs its selected doctor checks before reporting
 success; no separate validation command is needed to finish installation.
 
+## CachyOS host defaults
+
+For new systems, **Encrypt system** in the CachyOS installer is the recommended
+choice for a LUKS2 root. DF works with encrypted and unencrypted installations
+and preserves existing disk layouts. Use a boot layout supported by your
+selected [boot profile](secure-boot.md).
+
+All layers apply CachyOS settings, Ananicy Cpp, systemd-oomd, Bpftune, Bluetooth,
+Cachy Update's timer and the CachyOS gaming bundles by default. A timer refreshes
+the mirror lists after the initial ranking. VRAM tools use the kernel's `dmem`
+controller and protect the focused Niri application starting at the next login.
+CachyOS provides `game-performance %command%` as a Steam launch option that
+temporarily selects the performance power profile for a game. Existing game
+launch options are preserved.
+
+Profile-sync-daemon remains available. New installations leave its startup
+disabled because it mounts and copies browser profiles at login. To opt in, run
+`systemctl --user enable psd.service` and sign out before starting it in a new
+session. Existing PSD enablement, settings and browser profiles are preserved.
+
+The host profile applies [AdGuard over strict DNS-over-TLS](dns.md) to the
+discovered NetworkManager default connection when systemd-resolved is in use.
+It enables UFW with the package defaults on an unconfigured host (deny incoming
+and forwarded traffic, allow outgoing), preserving existing UFW rules and other
+configured firewalls. Remote installs defer these network changes. The installer
+removes persistent Docker, containerd and Ollama startup links while running
+jobs continue. Foundation's [local AI launcher](local-ai.md) starts what it needs
+on demand.
+
+`--no-host-defaults` saves the choice to skip this host profile on future installs.
+`--host-defaults` reselects it. These choices do not undo settings already applied.
+Desktop-only updates do not reapply the host profile.
+
 ## Automated Standard installation
 
 Run `./scripts/install --standard` as the login user and authenticate with sudo.
@@ -91,8 +124,8 @@ Bluetooth and the selected kernel security policy (AppArmor for conventional ker
 with tuigreet and a plain background. An existing configured manager (including
 SDDM, GDM, LightDM or greetd) is preserved automatically. An explicit
 `--greeter` cannot replace another manager and is rejected before native package
-or deployment actions. `--no-greeter` always preserves the login setup. The keyring uses oo7 with PAM password unlocking through
-greetd. Choose Niri at login. `scripts/doctor` remains available for later
+or deployment actions. `--no-greeter` always preserves the login setup. The keyring
+uses oo7 and unlocks separately from greetd. Choose Niri at login. `scripts/doctor` remains available for later
 troubleshooting. See [keyring setup](keyring.md).
 
 Standard adds paru, stable Brave Origin from the CachyOS pacman repository, ChatGPT, Vesktop, Nautilus, Papers, Loupe, GNOME Text Editor, GPU Screen Recorder/FFmpeg and firmware. Browser MIME defaults migrate only from unset/Nightly entries; unrelated defaults are preserved:
@@ -138,6 +171,7 @@ than surfacing after a replay has been captured. See [personal applications](per
 | `--dry-run` or `--plan` | Show packages, application roles, deployment paths and ownership conflicts |
 | `--check` | Inspect the selected installation layer |
 | `--no-packages` | No package operations; still builds/deploys and may configure selected services, security and login |
+| `--no-host-defaults` | Persistently skip the CachyOS host profile |
 | `--stock-niri` | Save a stock-compositor preference; restore a managed patched installation to its signed original |
 | `--patched-niri` | Build/install patched Niri (default for every profile) |
 | `--no-greeter` | Always preserve the login setup; automatic detection already preserves configured managers |
@@ -267,10 +301,9 @@ finalized without requiring optional LTS/snapshot boot acceptance. Unperformed
 recovery acceptance is explicitly recorded as unverified.
 
 A fresh desktop starts without a wallpaper renderer, using Niri's gray background;
-existing wallpaper selections remain active on reinstall. Replay starts by the
-existing recording preference only when the saved installation selects recording
-(Standard/Personal or the recording extra), not merely because the recorder happens
-to be installed. Explicit user replay autostart preferences remain authoritative.
+existing wallpaper selections remain active on reinstall. Replay starts at login
+only when explicitly enabled in recording settings and GPU Screen Recorder is
+installed. See [optional login behavior](startup.md#optional-login-behavior).
 NetworkManager/Bluetooth are enabled and started after validation;
 active networkd/ConnMan configurations are preserved instead of replaced.
 
@@ -309,3 +342,25 @@ initial Niri session after a verified supported LUKS2 root unlock, without savin
 or reusing the passphrase. Existing display managers remain conventional.
 See [authentication and recovery](authentication.md) for the trust policy, keyring
 behavior, configuration and hardware acceptance limits.
+
+## Focused
+
+`scripts/install --focused --dry-run` previews the Focused profile.
+`scripts/install --focused` installs the standard app bundle and extra wallpaper
+image support, with the CachyOS host defaults and gaming support libraries.
+Steam and the recording bundle are excluded by default. Focused keeps the
+existing boot profile unless another is selected explicitly.
+
+The Focused settings keep the clock hidden at login, limit Control Center to
+wallpapers, and omit recording, Transparency Mode, local AI and btop shortcuts.
+Bluetooth remains available through its popup. Focused disables screen corner
+masks and uses square app windows. The overview keeps its standard rounding,
+and animations and opacity use the standard defaults. User overrides still
+apply.
+
+To use the settings without the install profile, copy
+`config/presets/focused.toml` to
+`~/.config/desktop-foundation/desktop.d/focused.toml` and
+`config/presets/focused-window-appearance.toml` to
+`~/.config/desktop-foundation/window-appearance.d/focused.toml`, then reload
+Foundation.

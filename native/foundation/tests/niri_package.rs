@@ -286,6 +286,31 @@ impl Drop for Fixture {
     }
 }
 #[test]
+fn adoption_requires_the_exact_installed_payload_and_signed_stock_fallback() {
+    let mut f = Fixture::new();
+    let candidate = f.e.source.clone();
+    let stock = f.e.cache.join("niri-26.04-1.1-x86_64.pkg.tar.zst");
+    let adopt = |f: &mut Fixture| {
+        niri_package::adopt_installed(&f.root, &f.paths, &candidate, &stock, &mut f.e)
+    };
+    assert!(adopt(&mut f).is_err());
+    assert!(niri_package::read(&f.paths).unwrap().is_none());
+    f.e.name = "niri-foundation".into();
+    f.e.version = "26.04-1".into();
+    fs::write(&f.paths.binary, b"candidate-binary-v1").unwrap();
+    f.e.bad_signature = true;
+    assert!(adopt(&mut f).is_err());
+    assert!(niri_package::read(&f.paths).unwrap().is_none());
+    f.e.bad_signature = false;
+    adopt(&mut f).unwrap();
+    assert_eq!(f.journal().phase, Phase::Installed);
+    assert_eq!(f.journal().capability, None);
+    f.install().unwrap();
+    assert_eq!(f.e.builds, 0);
+    assert_eq!(f.e.mutations(), 0);
+}
+
+#[test]
 fn installs_only_after_signed_backup_and_configuration_validation_and_reruns_are_idle() {
     let mut f = Fixture::new();
     f.install().unwrap();
@@ -479,6 +504,54 @@ fn externally_replaced_compositor_is_not_overwritten_during_upgrade() {
     assert_eq!(f.e.mutations(), count);
     assert_eq!(fs::read(&f.paths.binary).unwrap(), b"custom replacement");
 }
+#[test]
+fn login_queues_the_shell_before_niri_package_verification() {
+    let f = Fixture::new();
+    let scripts = f.root.join("scripts");
+    let bin = f.base.join("bin");
+    fs::create_dir_all(&scripts).unwrap();
+    fs::create_dir_all(&bin).unwrap();
+    let session_start = scripts.join("session-start");
+    fs::write(
+        &session_start,
+        include_str!("../../../scripts/session-start"),
+    )
+    .unwrap();
+    for (path, body) in [
+        (
+            bin.join("dbus-update-activation-environment"),
+            "printf 'environment\\n' >>\"$TRACE_FILE\"",
+        ),
+        (
+            bin.join("systemctl"),
+            "printf '%s\\n' \"$*\" >>\"$TRACE_FILE\"",
+        ),
+        (
+            scripts.join("niri-package"),
+            "printf '%s\\n' \"$*\" >>\"$TRACE_FILE\"; exit 1",
+        ),
+    ] {
+        fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let address = f.base.join("compositor.sock");
+    let _socket = UnixListener::bind(&address).unwrap();
+    let trace = f.base.join("trace");
+    let result = Command::new("bash")
+        .arg(session_start)
+        .env("PATH", format!("{}:/usr/bin", bin.display()))
+        .env("NIRI_SOCKET", address)
+        .env("TRACE_FILE", &trace)
+        .env_remove("HYPRLAND_INSTANCE_SIGNATURE")
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    assert_eq!(
+        fs::read_to_string(trace).unwrap(),
+        "environment\n--user start --no-block desktop-foundation-session.target\nactivate\n"
+    );
+}
+
 #[test]
 fn activation_waits_for_verified_running_binary_and_preserves_explicit_preferences() {
     let mut f = Fixture::new();

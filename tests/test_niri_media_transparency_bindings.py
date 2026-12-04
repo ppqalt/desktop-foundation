@@ -13,7 +13,7 @@ BINDINGS = ROOT / "compositor/niri/bindings.kdl"
 
 class NiriMediaTransparencyBindings(unittest.TestCase):
     def test_keys_dispatch_once_to_the_intended_action(self):
-        text = BINDINGS.read_text()
+        text = BINDINGS.read_text() + "\n" + (BINDINGS.parent / "transparency-bindings.kdl").read_text()
         found = re.findall(r'^\s*"([^"]+)"\s+repeat=false\s*\{\s*spawn-sh\s+"(.*?)";\s*\}', text, re.MULTILINE)
         commands = {}
         for key, command in found:

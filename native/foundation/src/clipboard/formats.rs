@@ -289,7 +289,11 @@ fn html_text(text: &str) -> String {
         let c = tail.chars().next().unwrap();
         if hidden.is_none() {
             if c == '&'
-                && let Some(end) = tail.find(';').filter(|n| *n <= 16)
+                && let Some(end) = tail
+                    .as_bytes()
+                    .iter()
+                    .take(17)
+                    .position(|byte| *byte == b';')
                 && let Some(decoded) = entity(&tail[1..end])
             {
                 out.push(decoded);
@@ -461,4 +465,15 @@ pub(super) fn primary(formats: &[Format]) -> &Format {
         .or_else(|| formats.iter().find(|f| f.mime.eq_ignore_ascii_case(TEXT)))
         .or_else(|| formats.iter().find(|f| plain_mime(&f.mime)))
         .unwrap_or(&formats[0])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn html_entity_lookahead_preserves_unicode_and_valid_entities() {
+        assert_eq!(html_text("<p>café &amp; tea</p>"), "café & tea");
+        assert_eq!(html_text("&résumé &unknown; &#233;"), "&résumé &unknown; é");
+    }
 }

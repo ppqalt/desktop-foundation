@@ -26,12 +26,15 @@ PopupCard {
     radius: armed >= 0 ? Math.min(width, height) / 2 : Material.shape.extraLarge
     focus: true
     Behavior on width {
+        enabled: root.geometryMotionEnabled
         SurfaceAnimation {}
     }
     Behavior on height {
+        enabled: root.geometryMotionEnabled
         SurfaceAnimation {}
     }
     Behavior on radius {
+        enabled: root.geometryMotionEnabled
         SurfaceAnimation {}
     }
     MouseArea {

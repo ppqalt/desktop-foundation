@@ -88,6 +88,8 @@ pub fn collect_boot(rows: &str) -> Result<Value> {
     let mut totals = BTreeMap::new();
     let mut durations = BTreeMap::new();
     let mut boot_id = None;
+    let mut kernel_release = None;
+    let mut udev_stop = (None, None);
     for line in rows.lines().filter(|s| !s.trim().is_empty()) {
         let row: Value = serde_json::from_str(line)
             .map_err(|e| invalid(format!("Invalid boot journal record: {e}")))?;
@@ -98,6 +100,20 @@ pub fn collect_boot(rows: &str) -> Result<Value> {
             continue;
         };
         let message = startup_report::decode_message(&row["MESSAGE"]);
+        if row["_PID"] == "1"
+            && events.contains_key("initrd_default")
+            && !events.contains_key("switch_root")
+        {
+            match message.as_str() {
+                "Stopping Rule-based Manager for Device Events and Files..." => {
+                    udev_stop.0.get_or_insert(stamp);
+                }
+                "Stopped Rule-based Manager for Device Events and Files." => {
+                    udev_stop.1.get_or_insert(stamp);
+                }
+                _ => {}
+            }
+        }
         for (name, needle) in [
             ("root_ready", "Reached target Initrd Root File System."),
             ("initrd_default", "Reached target Initrd Default Target."),
@@ -134,7 +150,35 @@ pub fn collect_boot(rows: &str) -> Result<Value> {
                 totals.insert("total".into(), value);
             }
         }
+        if row["_PID"] == "1" {
+            if row["UNIT"] == "graphical.target"
+                && row["JOB_TYPE"] == "start"
+                && row["JOB_RESULT"] == "done"
+            {
+                events.entry("graphical_target_reached").or_insert(stamp);
+            }
+            if row["UNIT"] == "cachyos-rate-mirrors.service" {
+                if message.starts_with("Starting ") {
+                    events.entry("mirror_ranking_started").or_insert(stamp);
+                } else if row["JOB_RESULT"] == "done"
+                    && message.starts_with("Finished ")
+                    && events.contains_key("mirror_ranking_started")
+                {
+                    events.entry("mirror_ranking_finished").or_insert(stamp);
+                } else if row["JOB_RESULT"].as_str().is_some()
+                    && !events.contains_key("mirror_ranking_finished")
+                {
+                    events.remove("mirror_ranking_started");
+                }
+            }
+        }
         if row["_TRANSPORT"] == "kernel" {
+            if kernel_release.is_none() {
+                kernel_release = message
+                    .strip_prefix("Linux version ")
+                    .and_then(|value| value.split_ascii_whitespace().next())
+                    .map(str::to_owned);
+            }
             // Never substitute a journal receipt stamp for an explicitly invalid source stamp.
             let source = if row.get("_SOURCE_MONOTONIC_TIMESTAMP").is_some() {
                 timestamp(&row, "_SOURCE_MONOTONIC_TIMESTAMP")
@@ -162,6 +206,14 @@ pub fn collect_boot(rows: &str) -> Result<Value> {
             }
         }
     }
+    if let (Some(start), Some(end), Some(switch)) =
+        (udev_stop.0, udev_stop.1, events.get("switch_root"))
+        && start <= end
+        && end <= *switch
+    {
+        events.insert("initrd_udev_stop_requested", start);
+        events.insert("initrd_udev_stopped", end);
+    }
     for (name, data, start, end) in [
         (
             "initramfs_unpack_interval",
@@ -177,6 +229,30 @@ pub fn collect_boot(rows: &str) -> Result<Value> {
             "switch_root",
         ),
         ("binfmt", &events, "binfmt_start", "binfmt_end"),
+        (
+            "switch_root_to_greetd",
+            &events,
+            "switch_root",
+            "greetd_started",
+        ),
+        (
+            "switch_root_to_graphical_target",
+            &events,
+            "switch_root",
+            "graphical_target_reached",
+        ),
+        (
+            "mirror_ranking",
+            &events,
+            "mirror_ranking_started",
+            "mirror_ranking_finished",
+        ),
+        (
+            "initrd_udev_stop_wait",
+            &events,
+            "initrd_udev_stop_requested",
+            "initrd_udev_stopped",
+        ),
         (
             "nvidia_module_to_drm",
             &kernel,
@@ -195,9 +271,61 @@ pub fn collect_boot(rows: &str) -> Result<Value> {
         }
     }
     Ok(
-        json!({"boot_id":boot_id,"stages_seconds":totals,"journal_events_seconds":events,"kernel_source_events_seconds":kernel,"intervals_seconds":durations}),
+        json!({"boot_id":boot_id,"kernel_release":kernel_release,"stages_seconds":totals,"journal_events_seconds":events,"kernel_source_events_seconds":kernel,"intervals_seconds":durations}),
     )
 }
+
+fn unit_resources(r: &impl Runtime, user: bool, units: &[&str]) -> Value {
+    let mut args = vec!["systemctl"];
+    if user {
+        args.push("--user");
+    }
+    args.extend([
+        "show", "--no-pager", "-p",
+        "Id,LoadState,ActiveState,UnitFileState,MemoryCurrent,CPUUsageNSec,InactiveExitTimestampMonotonic,ActiveEnterTimestampMonotonic",
+    ]);
+    args.extend_from_slice(units);
+    let reply = doctor::query(r, &args);
+    if !reply.ok() {
+        return json!({"error":reply.text});
+    }
+    let mut reported = BTreeMap::new();
+    for block in reply.text.split("\n\n") {
+        let fields: BTreeMap<_, _> = block
+            .lines()
+            .filter_map(|line| line.split_once('='))
+            .collect();
+        let Some(id) = fields.get("Id").filter(|id| units.contains(id)) else {
+            continue;
+        };
+        let count = |key| {
+            fields
+                .get(key)
+                .and_then(|v| v.parse::<u64>().ok())
+                .filter(|v| *v != u64::MAX)
+        };
+        let timestamp = |key| count(key).filter(|v| *v != 0);
+        let start = timestamp("InactiveExitTimestampMonotonic");
+        let active = timestamp("ActiveEnterTimestampMonotonic");
+        let activation = active
+            .zip(start)
+            .and_then(|(end, start)| end.checked_sub(start));
+        reported.insert(
+            *id,
+            json!({
+                "load_state":fields.get("LoadState"),
+                "active_state":fields.get("ActiveState"),
+                "unit_file_state":fields.get("UnitFileState").filter(|v| !v.is_empty()),
+                "cgroup_memory_bytes":count("MemoryCurrent"),
+                "cumulative_cpu_ns":count("CPUUsageNSec"),
+                "last_active_since_boot_us":active,
+                "last_activation_us":activation,
+            }),
+        );
+    }
+    json!(reported)
+}
+
 pub fn collect(options: &Options, r: &impl Runtime) -> Result<Value> {
     if !(1..=20).contains(&options.boots) {
         return Err(invalid("Choose between one and twenty boots"));
@@ -214,7 +342,7 @@ pub fn collect(options: &Options, r: &impl Runtime) -> Result<Value> {
                 "json",
                 "--no-pager",
                 "--grep",
-                "Reached target Initrd|Cleanup udev Database|Switching root|Started Greeter daemon|Started Simple Desktop Display Manager|nvidia: loading|NVRM: loading NVIDIA UNIX|Initialized nvidia-drm|fb0: nvidia-drmdrmfb|nvme nvme0: pci function|Additional Binary Formats|Startup finished in|Trying to unpack rootfs image|Freeing initrd memory:|Run /init as init process|initializing kernel modesetting|STB initialized|fb0: amdgpudrmfb frame buffer device",
+                "^Linux version |Reached target (Initrd|Graphical Interface)|Cleanup udev Database|Switching root|Stopp(ing|ed) Rule-based Manager for Device Events and Files|Started Greeter daemon|Started Simple Desktop Display Manager|Refresh arch / cachyos mirror lists|nvidia: loading|NVRM: loading NVIDIA UNIX|Initialized nvidia-drm|fb0: nvidia-drmdrmfb|nvme nvme0: pci function|Additional Binary Formats|Startup finished in|Trying to unpack rootfs image|Freeing initrd memory:|Run /init as init process|initializing kernel modesetting|STB initialized|fb0: amdgpudrmfb frame buffer device",
             ],
         );
         if !reply.ok() {
@@ -264,12 +392,41 @@ pub fn collect(options: &Options, r: &impl Runtime) -> Result<Value> {
             );
         }
     }
+    let system = unit_resources(
+        r,
+        false,
+        &[
+            "graphical.target",
+            "greetd.service",
+            "cachyos-rate-mirrors.service",
+            "NetworkManager-wait-online.service",
+            "docker.service",
+            "docker.socket",
+            "containerd.service",
+            "ollama.service",
+        ],
+    );
+    let user = unit_resources(
+        r,
+        true,
+        &[
+            "default.target",
+            "niri.service",
+            "desktop-foundation-shell.service",
+            "psd.service",
+            "docker.service",
+            "docker-desktop.service",
+            "ollama.service",
+            "arch-update.timer",
+        ],
+    );
     Ok(
-        json!({"boots":boots,"stage_medians_seconds":medians,"current_binfmt_unit_metadata":binfmt.text,"current_session":startup_report::collect(r),"limitations":[
+        json!({"boots":boots,"stage_medians_seconds":medians,"current_binfmt_unit_metadata":binfmt.text,"current_session":startup_report::collect(r),"current_unit_resources":{"system":system,"user":user},"limitations":[
         "Bootloader time includes time spent choosing entries.",
         "Login-manager service timestamps are not measured first visible frames.",
         "Kernel source timestamps and journal receipt timestamps are separate timelines.",
         "Initramfs unpack interval includes other overlapping kernel work.",
+        "Unit memory is a current cgroup sample and CPU time is cumulative. Activation durations can overlap and are not visual readiness.",
         "Saved labels do not by themselves prove a change was deployed."]}),
     )
 }

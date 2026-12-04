@@ -145,6 +145,9 @@ fn read_volume() -> Result<(u32, bool)> {
 }
 
 fn show_volume(root: &Path, percent: u32, muted: bool) -> Result<()> {
+    if crate::widget_performance::suspended() {
+        return Ok(());
+    }
     let delivered = process::checked(
         &[
             "quickshell".into(),

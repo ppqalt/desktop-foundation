@@ -437,12 +437,7 @@ fn export(root: &Path, id: &str, start: f64, end: f64) -> Result<Value> {
         return Err(invalid("Select at least 50 ms within the protected replay"));
     }
     let (config, _) = settings(root)?;
-    let output = if config.directory.is_empty() {
-        video_directory()?
-    } else {
-        PathBuf::from(config.directory)
-    };
-    fs::create_dir_all(&output)?;
+    let output = recording_directory(&config)?;
     let temporary = output.join(format!(".{}", runtime::readable_name("Clip-stage")?));
     if temporary.try_exists()? {
         return Err(invalid(

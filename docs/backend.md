@@ -21,6 +21,7 @@ bluetooth connect|disconnect|reconnect DEVICE_PATH
 bluetooth codec DEVICE_PATH --codec sbc|sbc_xq
 screenshot [--backend niri] region|window|output
 power suspend|logout|reboot|poweroff [--check]
+widget-performance on|off|toggle|status
 actions list|plan ID|invoke ID
 cache plan|prune
 theme generate IMAGE
@@ -83,6 +84,11 @@ stderr and exit nonzero. Native command arguments are passed as arrays.
   latest volume, so slow shell IPC does not hold the audio-change lock.
 - **Bluetooth:** BlueZ radio and connection operations with state confirmation,
   plus PipeWire codec discovery and playback routing. See [Bluetooth](bluetooth.md).
+- **Widget performance mode:** Super+Shift+F10 toggles a session-only mode.
+  Quickshell starts on an explicit widget request and exits after the last widget
+  closes. btop starts and stops through its own sidebar shortcut. Niri temporarily
+  turns off animations and shadows. The mode leaves recording and replay running.
+  Toggle the clock to see recording status while the mode is enabled.
 - **Screenshots:** backend-specific capture and clipboard handoff. Selection waits
   for the user; capture and clipboard requests have deadlines. See [screenshots](screenshots.md).
 - **Power:** native systemctl/logind operations and compositor-aware logout.
@@ -143,3 +149,17 @@ prepare atomic, bounded preference bundles; deployment owns adoption/backups and
 the theme transaction owns activation/rollback. No Qt daemon or helper process is
 added. `state::optional_text` supplies bounded, no-follow configuration reads for
 Qt and the legacy GTK/session migration.
+
+## OLED appearance
+
+Set `oled = true` under `[appearance]` in
+`~/.config/desktop-foundation/desktop.toml`, then run
+`scripts/foundation config reload`. OLED uses opaque black for shell surfaces,
+both sidebars, and the Niri overview. Grayscale accents and selection
+colors remain available.
+
+OLED mode lets Brave use its selected theme and stops publishing Foundation's
+wallpaper-derived browser color. Clearing an existing managed browser color may
+require administrator approval. Select the OLED Black theme in Brave.
+
+Set `oled = false` to restore the normal Foundation palette.

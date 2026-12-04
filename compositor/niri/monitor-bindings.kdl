@@ -1,0 +1,3 @@
+binds {
+    "Super+X" repeat=false { spawn-sh "exec \"$DF_FOUNDATION_ROOT/scripts/monitor\" toggle"; }
+}

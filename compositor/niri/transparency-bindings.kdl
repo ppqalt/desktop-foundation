@@ -1,0 +1,4 @@
+binds {
+    "Pause" repeat=false { spawn-sh "exec \"$DF_FOUNDATION_ROOT/scripts/transparency\" toggle"; }
+    "Shift+Pause" repeat=false { spawn-sh "exec \"$DF_FOUNDATION_ROOT/scripts/transparency\" monitor"; }
+}

@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use std::{
     fs,
     io::Read,
+    os::unix::fs::{DirBuilderExt, MetadataExt},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -117,7 +118,7 @@ impl Default for Config {
             replay_shortcut: "Ctrl+Shift+F11".into(),
             replay_toggle_shortcut: "Ctrl+Shift+Alt+F11".into(),
             replay_seconds: 300,
-            replay_auto_start: true,
+            replay_auto_start: false,
             replay_bitrate_kbps: 16000,
             capture: "portal".into(),
             resolution: "auto".into(),
@@ -317,6 +318,67 @@ fn video_directory() -> Result<PathBuf> {
         .unwrap_or(state::home()?.join("Videos"))
         .join("Recordings"))
 }
+// Encoders reopen output by pathname. Every resolved directory entry must
+// remain under the control of this account or root until capture completes.
+fn recording_directory(config: &Config) -> Result<PathBuf> {
+    let path = if config.directory.is_empty() {
+        video_directory()?
+    } else {
+        PathBuf::from(&config.directory)
+    };
+    prepare_output_directory(&path)
+}
+
+fn prepare_output_directory(path: &Path) -> Result<PathBuf> {
+    use std::{io::ErrorKind, path::Component};
+    if !path.is_absolute() || path.components().any(|part| part == Component::ParentDir) {
+        return Err(invalid(
+            "Recording output requires an absolute directory without parent traversal",
+        ));
+    }
+
+    let mut existing = path;
+    let resolved = loop {
+        match existing.canonicalize() {
+            Ok(resolved) => break resolved,
+            Err(error) if error.kind() == ErrorKind::NotFound => {
+                existing = existing.parent().ok_or(error)?;
+            }
+            Err(error) => return Err(error.into()),
+        }
+    };
+    let suffix = path
+        .strip_prefix(existing)
+        .map_err(|error| invalid(error.to_string()))?;
+    // SAFETY: geteuid only reads the credentials of this process.
+    let uid = unsafe { libc::geteuid() };
+    let mut parents: Vec<_> = resolved.ancestors().collect();
+    parents.reverse();
+    for dir in parents {
+        let info = fs::symlink_metadata(dir)?;
+        let final_directory = dir == resolved;
+        let other_writable = info.mode() & 0o022 != 0;
+        // A trusted sticky ancestor like /tmp protects its trusted child
+        // directory from replacement. A sticky output directory still permits
+        // untrusted creation of names and is not suitable for recording.
+        if !info.is_dir()
+            || !matches!(info.uid(), 0) && info.uid() != uid
+            || other_writable && (final_directory || info.mode() & 0o1000 == 0)
+        {
+            return Err(invalid(format!(
+                "Recording output directory is not protected: {}",
+                dir.display()
+            )));
+        }
+    }
+    let output = resolved.join(suffix);
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&output)?;
+    Ok(output)
+}
+
 fn selected_fps(c: &Config, display: &Value) -> u32 {
     if c.fps != 0 {
         return c.fps;
@@ -462,42 +524,6 @@ pub fn bindings(root: &Path) -> Result<String> {
     text.push_str("}\n");
     Ok(text)
 }
-fn installation_allows_replay(root: &Path, sources: &[PathBuf]) -> Result<bool> {
-    // An explicit user preference remains authoritative after a profile change.
-    for source in sources
-        .iter()
-        .filter(|path| **path != root.join("config/recording.toml"))
-    {
-        let value: toml::Value =
-            toml::from_str(&fs::read_to_string(source)?).map_err(|e| invalid(e.to_string()))?;
-        if value
-            .get("replay_auto_start")
-            .and_then(toml::Value::as_bool)
-            == Some(true)
-        {
-            return Ok(true);
-        }
-    }
-    let selection =
-        state::xdg("XDG_STATE_HOME", ".local/state")?.join("desktop-foundation/installation.toml");
-    if !selection.exists() {
-        return Ok(true);
-    } // Older installations preserve their explicit behavior.
-    let value: toml::Value =
-        toml::from_str(&fs::read_to_string(selection)?).map_err(|e| invalid(e.to_string()))?;
-    Ok(matches!(
-        value.get("layer").and_then(toml::Value::as_str),
-        Some("standard" | "personal")
-    ) || value
-        .get("extras")
-        .and_then(toml::Value::as_array)
-        .is_some_and(|extras| {
-            extras
-                .iter()
-                .any(|extra| extra.as_str() == Some("recording"))
-        }))
-}
-
 pub fn run(root: &Path, args: &[String]) -> Result<()> {
     match args
         .iter()
@@ -519,9 +545,9 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         ["replay-toggle"] => runtime::replay_request(false),
         ["serve"] => runtime::serve(root),
         ["autostart"] => {
-            let (config, sources) = settings(root)?;
-            if installation_allows_replay(root, &sources)?
-                && config.replay_auto_start
+            let (config, _) = settings(root)?;
+            if config.replay_auto_start
+                && crate::config_layers::desktop(root)?.settings["widgets"]["recording"] != false
                 && apps::executable("gpu-screen-recorder")
             {
                 runtime::replay_set(true)?;
@@ -564,6 +590,20 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn recording_outputs_require_trusted_directories() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("df-recording-output-{}", std::process::id()));
+        fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
+        let path = root.join("videos/recordings");
+        assert_eq!(prepare_output_directory(&path).unwrap(), path);
+        assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, 0o700);
+        fs::set_permissions(root.join("videos"), fs::Permissions::from_mode(0o770)).unwrap();
+        assert!(prepare_output_directory(&path).is_err());
+        assert!(prepare_output_directory(&root.join("videos/new")).is_err());
+        assert!(!root.join("videos/new").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
     #[test]
     fn no_audio_mode_omits_sources_and_audio_encoder_options() {
         let c = Config::default();

@@ -308,17 +308,7 @@ fn ensure_backend() -> Result<()> {
             "DNS management requires active NetworkManager and systemd-resolved",
         ));
     }
-    let config = command(&["NetworkManager".into(), "--print-config".into()])?;
-    let mut in_main = false;
-    let mut resolved_plugin = false;
-    for line in config.lines().map(str::trim) {
-        if line.starts_with('[') && line.ends_with(']') {
-            in_main = line == "[main]";
-        } else if in_main && line.starts_with("dns=") {
-            resolved_plugin = line == "dns=systemd-resolved";
-        }
-    }
-    if !resolved_plugin {
+    if !resolved_plugin_configured()? {
         return Err(invalid(
             "NetworkManager is not explicitly using systemd-resolved; refusing to apply DNS",
         ));
@@ -345,6 +335,20 @@ fn ensure_backend() -> Result<()> {
         ));
     }
     Ok(())
+}
+
+pub(crate) fn resolved_plugin_configured() -> Result<bool> {
+    let config = command(&["NetworkManager".into(), "--print-config".into()])?;
+    let mut in_main = false;
+    let mut resolved_plugin = false;
+    for line in config.lines().map(str::trim) {
+        if line.starts_with('[') && line.ends_with(']') {
+            in_main = line == "[main]";
+        } else if in_main && line.starts_with("dns=") {
+            resolved_plugin = line == "dns=systemd-resolved";
+        }
+    }
+    Ok(resolved_plugin)
 }
 fn active_device(uuid: &str) -> Result<String> {
     let kind = nm(&["-g", "connection.type", "connection", "show", "uuid", uuid])?;
