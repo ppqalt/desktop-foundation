@@ -28,6 +28,7 @@ pub mod media;
 pub mod monitor;
 pub mod monitor_config;
 pub mod monitor_shader;
+pub mod niri_features;
 pub mod niri_package;
 pub mod packages;
 pub mod performance;
@@ -118,3 +119,5 @@ pub mod locking;
 pub mod authentication;
 
 pub mod screensaver;
+
+pub mod scheduler;

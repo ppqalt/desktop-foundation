@@ -43,6 +43,12 @@ fn merge(base: &mut Value, change: Value, key: &str) -> Result<()> {
     if let (Some(table), Some(values)) = (base.as_object_mut(), change.as_object()) {
         for (name, value) in values {
             let key = format!("{key}.{name}");
+            if (key == format!("niri.outputs.{name}") || key.starts_with("niri.outputs."))
+                && !table.contains_key(name)
+            {
+                table.insert(name.clone(), value.clone());
+                continue;
+            }
             let target = table
                 .get_mut(name)
                 .ok_or_else(|| invalid(format!("Unknown setting {key}")))?;

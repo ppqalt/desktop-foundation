@@ -1,0 +1,16 @@
+# Managed Niri-spicy defaults. Profile and ~/.config/desktop-foundation/niri.toml
+# overrides are partial. Existing native output settings keep priority.
+renderer = "auto" # Vulkan on the primary physical GPU, otherwise GLES.
+hdr = false
+hdr_mode = "on" # "auto" enables HDR only for fullscreen HDR content.
+sdr_white_nits = 203
+peak_luminance_nits = 0 # Use the monitor's EDID; zero never overrides it.
+tearing = "always"
+vrr = true
+minimize_shortcut = "Ctrl+Shift+F" # Empty disables the managed binding.
+minimized_strip = true
+
+[outputs]
+# [outputs."DP-1"]
+# hdr = false
+# vrr = false

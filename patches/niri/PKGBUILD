@@ -3,7 +3,7 @@
 # replace the compositor with a build that rejects the Foundation config.
 pkgname=niri-foundation
 pkgver=26.04
-pkgrel=10
+pkgrel=11
 pkgdesc='Niri-spicy with Desktop Foundation overview input, workspace edges and shadow fixes'
 arch=('x86_64' 'x86_64_v3')
 url='https://github.com/losnoco/niri'
@@ -27,12 +27,14 @@ source=("niri::git+https://github.com/losnoco/niri.git#commit=$_nirirev"
         'overview-ctrl-scroll.patch'
         'shadow-stacking.patch'
         'overview-feather.patch'
-        'highest-refresh.patch')
+        'highest-refresh.patch'
+        'vulkan-fallback.patch')
 sha256sums=('SKIP' 'SKIP'
             'be8e7244374577a0d8c08b732e986ec7de7a794c3234938899dbb58f50fc1c9a'
             '22fdd60623bb2e198704961908092510b51394a5988c909e83c3cd58da06f320'
             'b3982a334e4bb309636bb2d7906639f712957db4174d5c7c2ce6f98b7ce6a996'
-            'ed1560ba5a426f5e8d0e900dbb309894e83d5630431b255ecf18205fc5963cb4')
+            'ed1560ba5a426f5e8d0e900dbb309894e83d5630431b255ecf18205fc5963cb4'
+            '1c01c49fcab850094a5ddf10a104c66b90c06c18489f30b16a0facbc7393596b')
 
 prepare() {
   if [[ $(git -C "$srcdir/niri" rev-parse --verify HEAD) != "$_nirirev" ||
@@ -49,6 +51,8 @@ prepare() {
   git apply "$srcdir/overview-feather.patch"
   git apply --check "$srcdir/highest-refresh.patch"
   git apply "$srcdir/highest-refresh.patch"
+  git apply --check "$srcdir/vulkan-fallback.patch"
+  git apply "$srcdir/vulkan-fallback.patch"
   cargo +1.98.1 fetch --locked
 }
 

@@ -226,6 +226,7 @@ fn generated_revision_keeps_owner_and_uses_revision_config() {
     }
     for name in [
         "input.toml",
+        "niri.toml",
         "window-appearance.toml",
         "monitor.toml",
         "desktop.toml",

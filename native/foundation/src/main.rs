@@ -89,7 +89,7 @@ fn run() -> Result<()> {
     if args.iter().any(|s| s == "--help" || s == "-h") {
         println!(
             "Foundation commands:\n  clipboard [--state DIRECTORY] init|watch|store text|store image|store --mime MIME\n  clipboard [--state DIRECTORY] copy|copy-plain|pin|unpin|delete ID\n  clipboard [--state DIRECTORY] clear|clear-all\n  apps launch [terminal|browser|files|pdf|image|text] [--check]\n  app-roles roles|apply|check [--personal]\n  app-roles validate ROLE|desktop NAME|conflicts|restore\n  volume up|down\n  bluetooth power on|off\n  bluetooth codecs DEVICE_PATH\n  bluetooth connect|disconnect|reconnect DEVICE_PATH\n  bluetooth codec DEVICE_PATH --codec sbc|sbc_xq|aac|ldac\n  screenshot [--backend niri] region|window|output\n  power suspend|logout|reboot|poweroff [--check]\n  actions list|plan ID|invoke ID\n  cache plan|prune\n  theme generate IMAGE\n  theme derive --source SOURCE --hash HASH (material JSON on stdin)\n  theme gtk-accent (palette JSON on stdin)\n  install [--minimal|--focused|--standard|--everything|--personal] [--extra NAME] [--profile NAME] [--performance-profile lucky38|off] [--no-packages] [--no-greeter] [--clean-boot] [--dry-run|--check]\n  deploy [install|restore] [--profile NAME] [--compositor niri] [--dry-run] [--update]\n  dns plan|status|verify|journals|apply|restore
-  config input|appearance [--profile NAME]\n  config desktop|reload\n  preferences-setup install [--theme-only]|restore\n  ui-preferences\n  screensaver settings|set KEY VALUE|start|stop\n  widget-performance on|off|toggle|status\n  lock-screen lock|suspend|settings\n  authentication install|restore\n  system-setup install|restore\n  preflight [--profile NAME] [--compositor niri] [--update]\n  keyring status|unlock|preserve-locked-login\n  refresh-rate [--apply]\n  theme-runtime generate|apply|reset|wallpaper|wallpaper-only|wallpaper-clear|rollback|promote|ensure\n  wallpapers list|probe FILE\n  preferences [--state DIRECTORY] set TYPE KEY VALUE|check|prepare-restore|restore|gtk-refresh\n  wallpaper start\n  notifications start|check-owner\n  system packages [--config FILE]\n  shell call METHOD [ARGS...]\n  local-ai start|status|plan\n  control-center toggle|snapshot|volume|mute|select|bluetooth|networking|wifi|connection|device|network-settings\n  update [--dry-run|--check] [--branch NAME] [--version TAG] [--select|--local]\n  app-mods install|check|restore|plan [spicetify|geode] [--skip-unavailable]\n  geode install|status|restore [--game-dir PATH]\n  build-info\n  doctor [--installation] [--personal|--core] [--no-greeter]|--json\n  doctor --startup [--save LABEL] [--compare] [--benchmark]\n  boot-report [--boots COUNT] [--save LABEL]\n  workload-startup plan|apply\n  session-acceptance\n  spotify-check\n  transparency toggle|monitor|check|recover\n  monitor toggle|close|status|refresh\n  niri-package status|install [--package FILE] [--gui-auth]|restore [--gui-auth]|activate\n  browser-theme status|apply COLOR|remove"
+  config input|appearance|niri [--profile NAME]\n  config desktop|reload\n  preferences-setup install [--theme-only]|restore\n  ui-preferences\n  screensaver settings|set KEY VALUE|start|stop\n  widget-performance on|off|toggle|status\n  lock-screen lock|suspend|settings\n  authentication install|restore\n  system-setup install|restore\n  preflight [--profile NAME] [--compositor niri] [--update]\n  keyring status|unlock|preserve-locked-login\n  refresh-rate [--apply]\n  theme-runtime generate|apply|reset|wallpaper|wallpaper-only|wallpaper-clear|rollback|promote|ensure\n  wallpapers list|probe FILE\n  preferences [--state DIRECTORY] set TYPE KEY VALUE|check|prepare-restore|restore|gtk-refresh\n  wallpaper start\n  notifications start|check-owner\n  system packages [--config FILE]\n  shell call METHOD [ARGS...]\n  local-ai start|status|plan\n  control-center toggle|snapshot|volume|mute|select|bluetooth|networking|wifi|connection|device|network-settings\n  update [--dry-run|--check] [--branch NAME] [--version TAG] [--select|--local]\n  app-mods install|check|restore|plan [spicetify|geode] [--skip-unavailable]\n  geode install|status|restore [--game-dir PATH]\n  build-info\n  doctor [--installation] [--personal|--core] [--no-greeter]|--json\n  doctor --startup [--save LABEL] [--compare] [--benchmark]\n  boot-report [--boots COUNT] [--save LABEL]\n  workload-startup plan|apply\n  session-acceptance\n  spotify-check\n  transparency toggle|monitor|check|recover\n  monitor toggle|close|status|refresh\n  scheduler apply\n  niri-package status|install [--package FILE] [--gui-auth]|restore [--gui-auth]|activate\n  browser-theme status|apply COLOR|remove"
         );
         return Ok(());
     }
@@ -140,10 +140,10 @@ fn run() -> Result<()> {
         }
         Some("config") if args.len() == 2 || args.len() == 4 => {
             if (args.len() == 4 && args[2] != "--profile")
-                || !["input", "appearance", "desktop"].contains(&args[1].as_str())
+                || !["input", "appearance", "desktop", "niri"].contains(&args[1].as_str())
             {
                 return Err(invalid(
-                    "Expected config input|appearance [--profile NAME], or config desktop",
+                    "Expected config input|appearance|niri [--profile NAME], or config desktop",
                 ));
             }
             let profile = if args.len() == 4 { &args[3] } else { "default" };
@@ -152,12 +152,18 @@ fn run() -> Result<()> {
                 "appearance" => {
                     serde_json::to_value(theme_render::effective_appearance(&root, profile)?)?
                 }
+                "niri" => serde_json::to_value(desktop_foundationctl::niri_features::settings(
+                    &root, profile,
+                )?)?,
                 "desktop" if args.len() == 2 => {
                     serde_json::to_value(desktop_foundationctl::config_layers::desktop(&root)?)?
                 }
                 _ => return Err(invalid("Desktop settings do not take a profile")),
             };
             print_json(&value)
+        }
+        Some("niri-features") if args.as_slice() == ["niri-features", "refresh"] => {
+            desktop_foundationctl::niri_features::refresh(&root)
         }
         Some("keyring") => desktop_foundationctl::keyring::run(&args[1..]),
         Some("refresh-rate") => desktop_foundationctl::refresh_rate::run(&args[1..]),
@@ -183,6 +189,13 @@ fn run() -> Result<()> {
         Some("backdrop") if args.len() == 3 => {
             backdrop::prepare_legacy(&PathBuf::from(&args[1]), &args[2])
         }
+        Some("scheduler") if args[1..] == ["register"] => {
+            desktop_foundationctl::scheduler::register(
+                &desktop_foundationctl::state::xdg("XDG_STATE_HOME", ".local/state")?
+                    .join("desktop-foundation"),
+            )
+        }
+        Some("scheduler") if args[1..] == ["apply"] => desktop_foundationctl::scheduler::apply(),
         Some("niri-package") => niri_package::run(&root, &args[1..]),
         Some("control-center") if args.as_slice() == ["control-center", "cachy-update"] => {
             if !apps::executable("cachy-update") {

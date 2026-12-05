@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "../../components"
 
 QtObject {
     id: root
@@ -22,14 +23,44 @@ QtObject {
     property int requestEpoch: 0
     property bool outputRefreshPending: false
     property int retryDelay: 1000
+    property string featureOutputNames: ""
+    property bool featureRefreshPending: false
+    onRawOutputsChanged: refreshOutputFeatures()
+    function refreshOutputFeatures(): void {
+        if (!ready || !Quickshell.env("DF_FOUNDATION_ROOT"))
+            return;
+        const names = Object.keys(rawOutputs).sort().join("\n");
+        if (names === featureOutputNames)
+            return;
+        featureOutputNames = names;
+        featureRefreshPending = true;
+        dispatchFeatureRefresh();
+    }
+    function dispatchFeatureRefresh(): void {
+        if (!featureRefreshPending || featureRefresh.running)
+            return;
+        featureRefreshPending = false;
+        featureRefresh.running = true;
+    }
+    property ControlRequest featureRefresh: ControlRequest {
+        command: [Quickshell.env("DF_FOUNDATION_ROOT") + "/scripts/foundation", "niri-features", "refresh"]
+        expectJson: false
+        onFinished: code => {
+            if (code !== 0)
+                console.warn("Output feature refresh failed:", failure);
+            Qt.callLater(root.dispatchFeatureRefresh);
+        }
+    }
     // Strict single-window policy. Niri's built-in option counts columns.
     property string centeredSingleWindow: ""
     onRawWindowsChanged: singleWindowCentering.restart()
     onRawWorkspacesChanged: singleWindowCentering.restart()
     onReadyChanged: {
         centeredSingleWindow = "";
-        if (ready)
+        if (ready) {
             singleWindowCentering.restart();
+            refreshOutputFeatures();
+        }
     }
     property Timer singleWindowCentering: Timer {
         interval: 80

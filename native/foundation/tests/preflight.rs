@@ -88,6 +88,7 @@ impl Fixture {
         Command::new(env!("CARGO_BIN_EXE_desktop-foundationctl"))
             .args(["--root", self.root.to_str().unwrap(), "preflight"])
             .args(args)
+            .env_remove("NIRI_SOCKET")
             .env("PATH", &self.bin)
             .env("DF_PREFLIGHT_LOG", &self.log)
             .output()
@@ -111,7 +112,7 @@ fn update_allows_missing_optional_tools_but_installer_rejects_them() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("playerctl"));
     assert!(String::from_utf8_lossy(&output.stdout).contains("PASS"));
     let log = fs::read_to_string(&f.log).unwrap();
-    assert_eq!(log.lines().count(), 2);
+    assert_eq!(log.lines().count(), 3);
     assert!(log.lines().all(|line| line.starts_with("validate -c ")));
     assert!(log.starts_with("validate -c "));
     fs::remove_file(&f.log).unwrap();

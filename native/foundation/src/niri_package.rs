@@ -193,6 +193,10 @@ fn recipe(root: &Path) -> Result<String> {
     if refresh.try_exists()? {
         data.extend(bytes(&refresh, 1024 * 1024)?);
     }
+    let fallback = root.join("patches/niri/vulkan-fallback.patch");
+    if fallback.try_exists()? {
+        data.extend(bytes(&fallback, 1024 * 1024)?);
+    }
     Ok(digest(&data))
 }
 fn identity(e: &mut impl Effects, path: &Path) -> Result<(String, String)> {

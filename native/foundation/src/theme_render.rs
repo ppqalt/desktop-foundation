@@ -361,7 +361,10 @@ pub fn niri(root: &Path, profile: &str, semantic: Option<&Value>) -> Result<Stri
     if host.is_file() {
         text.push_str(&format!("include {}\n", quoted(&host.to_string_lossy())));
     }
-    Ok(text.replace("} ", "}; "))
+    crate::niri_features::combine(
+        &crate::niri_features::render(root, profile)?,
+        &text.replace("} ", "}; "),
+    )
 }
 
 pub fn terminal(root: &Path) -> Result<()> {

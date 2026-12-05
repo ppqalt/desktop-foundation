@@ -1,0 +1,60 @@
+diff --git a/src/backend/tty.rs b/src/backend/tty.rs
+index 3bae6d10..33bb9134 100644
+--- a/src/backend/tty.rs
++++ b/src/backend/tty.rs
+@@ -562,7 +562,15 @@ impl Tty {
+ 
+         let gpu_manager = if config.borrow().debug.vulkan_renderer {
+             let api = VulkanBackend::default();
+-            TtyGpuManager::Vulkan(GpuManager::new(api).context("error creating the GPU manager")?)
++            match GpuManager::new(api) {
++                Ok(manager) => TtyGpuManager::Vulkan(manager),
++                Err(err) => {
++                    warn!("Vulkan GPU manager creation failed; retrying OpenGL: {err:?}");
++                    let api: GbmGlesBackend<GlesRenderer, DeviceFd> =
++                        GbmGlesBackend::with_context_priority(ContextPriority::High);
++                    TtyGpuManager::Gles(GpuManager::new(api).context("error creating fallback GPU manager")?)
++                }
++            }
+         } else {
+             let api: GbmGlesBackend<GlesRenderer, DeviceFd> =
+                 GbmGlesBackend::with_context_priority(ContextPriority::High);
+@@ -912,9 +920,35 @@ impl Tty {
+                 .ok()
+                 .flatten()
+                 .unwrap_or(node);
+-            self.gpu_manager
+-                .add_node(render_node, gbm.clone())
+-                .context("error adding render node to GPU manager")?;
++            let initialization = self.gpu_manager.add_node(render_node, gbm.clone()).and_then(|()| {
++                // Vulkan add_node only registers GBM. Force lazy device and pipeline
++                // creation now, while replacing the manager is still safe.
++                if render_node == self.primary_render_node {
++                    self.gpu_manager.single_renderer(&render_node).map(drop)
++                } else {
++                    Ok(())
++                }
++            });
++            if let Err(err) = initialization {
++                // Only replace an uninitialised primary renderer. Switching a live
++                // manager would invalidate the other outputs' renderer resources.
++                if matches!(self.gpu_manager, TtyGpuManager::Vulkan(_))
++                    && render_node == self.primary_render_node
++                    && self.dmabuf_global.is_none()
++                    && self.devices.is_empty()
++                {
++                    warn!("Vulkan initialization failed; retrying primary GPU with OpenGL: {err:?}");
++                    let api: GbmGlesBackend<GlesRenderer, DeviceFd> =
++                        GbmGlesBackend::with_context_priority(ContextPriority::High);
++                    self.gpu_manager = TtyGpuManager::Gles(
++                        GpuManager::new(api).context("error creating fallback GPU manager")?,
++                    );
++                    self.gpu_manager.add_node(render_node, gbm.clone())
++                        .context("error initializing OpenGL fallback")?;
++                } else {
++                    return Err(err).context("error adding render node to GPU manager");
++                }
++            }
+ 
+             Ok(render_node)
+         };

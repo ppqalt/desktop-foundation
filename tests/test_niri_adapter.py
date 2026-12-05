@@ -33,10 +33,10 @@ class NiriAdapter(unittest.TestCase):
            try:conn,_=server.accept();threading.Thread(target=client,args=(conn,),daemon=True).start()
            except socket.timeout:pass
            except OSError:break
-         threading.Thread(target=accept,daemon=True).start();(P/'adapter').symlink_to(adapters,target_is_directory=True)
+         threading.Thread(target=accept,daemon=True).start();(P/'shell').symlink_to(R/'shell',target_is_directory=True)
          (P/'shell.qml').write_text('''import Quickshell
         import Quickshell.Io
-        import "adapter"
+        import "shell/adapters/niri"
         ShellRoot {
          id: fixture
          property int timeouts: 0

@@ -977,6 +977,17 @@ pub fn execute(
             call(r, root, "niri-package", &["restore"])?;
         }
     }
+    if o.packages {
+        r.command(&[
+            "sudo".into(),
+            root.join("scripts/foundation")
+                .to_string_lossy()
+                .into_owned(),
+            "scheduler".into(),
+            "apply".into(),
+        ])?;
+        crate::scheduler::register(&paths.state)?;
+    }
     call(r, root, "preflight", &["--profile", &o.profile])?;
     call(
         r,
