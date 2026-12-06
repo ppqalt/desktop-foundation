@@ -363,6 +363,7 @@ fn run() -> Result<()> {
             "check-owner" => session::notifications_available(),
             _ => Err(invalid("Expected notifications start or check-owner")),
         },
+        Some("audio-service") if args.len() == 1 => desktop_foundationctl::audio_service::run(),
         Some("volume") if args.len() == 2 => volume::adjust(&root, &args[1]),
         Some("screenshot") => {
             let mut backend = std::env::var("DF_COMPOSITOR").unwrap_or_else(|_| "niri".into());

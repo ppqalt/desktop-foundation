@@ -2,6 +2,7 @@ pub mod actions;
 pub mod app_mods;
 pub mod application_roles;
 pub mod apps;
+pub mod audio_service;
 pub mod backdrop;
 pub mod bluetooth;
 pub mod boot_report;

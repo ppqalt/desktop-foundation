@@ -6,28 +6,16 @@ widget.
 
 ## Live audio and network
 
-A shell-owned Rust read model subscribes to PipeWire/PulseAudio (`pactl subscribe`)
-and NetworkManager (`nmcli monitor`). It reads current state at shell startup and
-on relevant events, including while Control Center is closed. Reopening projects
-those already-current values before the slide finishes; opening does not launch a
-new device scan. There is no Refreshing label. Cold startup or a disconnected
-service shows unavailable controls and neutral readouts rather than presenting
-saved values or 0% as current.
+A session-owned Rust audio service maintains one native PulseAudio connection to
+PipeWire-Pulse. Its asynchronous subscriptions read only the affected output,
+input or playback stream when its volume changes. Full discovery occurs at
+connection establishment; topology and volume updates use separate messages.
+The shell retains current values in memory while Control Center is closed.
+Reopening does not start a scan. Disconnected services show unavailable controls.
 
-The helper coalesces event bursts for 35 ms, ignores self-generated PulseAudio
-client events, and blocks when idle. Sink volume changes read only outputs;
-microphone and playback-stream changes read only their affected lists. Topology,
-default-device changes and explicit refreshes retain full audio discovery.
-Audio and network readbacks each have at most one worker in flight, with queued
-events coalesced. Device queries cannot block the volume-feedback poll loop. Failed
-subscriptions mark that domain unavailable and reconnect with bounded backoff;
-failed readbacks also retry only the unavailable domain with backoff, so recovery
-does not depend on a new external event. The other domain remains usable. Ctrl+R explicitly requests fresh readback. This
-is one stdio session owned by Quickshell and its two read-only subscriptions,
-not a detached daemon or periodic sampler. Closing stdin
-or stopping the shell helper reaps its owned children. Actual hardware state can
-still take an event delivery and readback to propagate; this does not claim
-instantaneous observation of a change that has not reached the services yet.
+NetworkManager retains its event-driven `nmcli monitor` read model. Both domains
+reconnect with bounded backoff. Audio processing runs independently of Quickshell,
+so restarting the shell does not interrupt queued audio commands.
 
 Actions retain their existing validated Rust operations and confirmed readback.
 Per-domain epochs invalidate watch results started before a newer action or
@@ -193,15 +181,15 @@ occurs on demand and is not claimed to be instantaneous.
 
 ### Volume-key feedback
 
-The existing native audio/network watcher also forwards volume readout messages
-through its stdout pipe. Volume shortcuts use a private, versioned Unix socket
-instead of starting a Quickshell IPC client for every update. The shell still
-calls the same `Volume.present()` implementation, with unchanged animations.
-This adds no process or polling while idle.
+Volume shortcuts enqueue 3% adjustments through a private same-user Unix socket
+and return without waiting for an acknowledgement. The native audio service
+serializes every adjustment against confirmed state using asynchronous libpulse
+operations. The key path performs no audio subprocesses, filesystem locking,
+revision-file writes or device enumeration. Mute and application-volume controls
+use the same connection.
 
-The socket accepts only bounded volume/mute packets from the same user. Restart
-ownership is locked; active foreign paths are preserved. When the watcher is
-unavailable or its acknowledgement times out, shortcuts retain the Quickshell IPC
-and notification fallback. Slow device readbacks run outside the feedback poll
-loop. This removes query-induced acknowledgement delays without extending the
-shortcut timeout; it does not guarantee a compositor frame deadline.
+Confirmed volume events reach the existing `Volume.present()` popup through the
+shell watcher. Visual updates are coalesced without coalescing audio adjustments.
+Volume-only changes update in-memory values without writing snapshot files.
+Device selection remains a separate topology operation. No compositor frame-time
+or CPU improvement is claimed without live measurement.

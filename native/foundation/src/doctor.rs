@@ -432,6 +432,7 @@ pub fn session(root: &Path, paths: &deploy::Paths, r: &impl Runtime) -> Report {
     for unit in [
         "desktop-foundation-wallpaper.service",
         "desktop-foundation-notifications.service",
+        "desktop-foundation-audio.service",
     ] {
         if no_wallpaper && unit == "desktop-foundation-wallpaper.service" {
             continue;

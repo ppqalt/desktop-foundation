@@ -12,6 +12,9 @@ QtObject {
     property bool stoppingWatch: false
     property var current: ({})
     property int audioEpoch: 0
+    property string audioSession: ""
+    property double audioRevision: -1
+    property var volumePending: ({})
     property int networkEpoch: 0
     property var snapshot: ({})
     property int revision: 0
@@ -36,6 +39,8 @@ QtObject {
         if (live)
             startWatch();
         else {
+            volumeFlush.stop();
+            volumePending = ({});
             current = ({});
             if (watcher.running) {
                 stoppingWatch = true;
@@ -66,13 +71,76 @@ QtObject {
             networkEpoch++;
         send(epochs());
     }
-    function publish(value): void {
+    function publish(value, persist = true): void {
         current = Object.assign({}, current, value);
-        remember(value);
+        if (persist)
+            remember(value);
+    }
+    function acceptAudioRevision(value): bool {
+        if (value.audio_session && value.audio_session !== audioSession) {
+            audioSession = value.audio_session;
+            audioRevision = -1;
+            volumePending = ({});
+        }
+        if (typeof value.audio_revision === "number") {
+            if (value.audio_revision < audioRevision)
+                return false;
+            audioRevision = value.audio_revision;
+        }
+        return true;
+    }
+    function settlePendingVolume(audio): void {
+        const show = Object.values(volumePending).some(value => value.show);
+        volumePending = ({});
+        volumeFlush.stop();
+        if (show && audio?.available === true) {
+            const output = (audio.outputs ?? []).find(value => value.name === audio.output);
+            if (output)
+                root.volumeFeedback(output.volume, output.muted);
+        }
+    }
+    function queueVolume(value): void {
+        const delta = value.audioVolume;
+        if (value.audio_epoch !== audioEpoch || !Number.isInteger(delta.level) || delta.level < 0 || delta.level > 100 || typeof delta.muted !== "boolean")
+            return;
+        const key = delta.kind + ":" + delta.id;
+        const previous = volumePending[key];
+        volumePending[key] = Object.assign({}, delta, {show: delta.show === true || previous?.show === true});
+        if (!volumeFlush.running)
+            volumeFlush.start();
+    }
+    property Timer volumeFlush: Timer {
+        interval: 16
+        onTriggered: root.flushVolumes()
+    }
+    function flushVolumes(): void {
+        const pending = volumePending;
+        volumePending = ({});
+        const audio = current.audio?.available === true ? Object.assign({}, current.audio) : null;
+        let changed = false;
+        for (const key of Object.keys(pending)) {
+            const delta = pending[key];
+            if (audio) {
+                const field = delta.kind === "output" ? "outputs" : delta.kind === "input" ? "inputs" : "applications";
+                const rows = audio[field] ?? [];
+                const index = rows.findIndex(row => delta.kind === "application" ? row.id === delta.id && row.serial === delta.serial : row.name === delta.name);
+                if (index >= 0 && (rows[index].volume !== delta.level || rows[index].muted !== delta.muted)) {
+                    const next = rows.slice();
+                    next[index] = Object.assign({}, rows[index], {volume: delta.level, muted: delta.muted});
+                    audio[field] = next;
+                    changed = true;
+                }
+            }
+            if (delta.show && delta.kind === "output")
+                root.volumeFeedback(delta.level, delta.muted);
+        }
+        if (changed)
+            publish({audio: audio}, false);
     }
     function confirm(value): void {
         const next = {};
-        if (value.audio) {
+        if (value.audio && acceptAudioRevision(value)) {
+            settlePendingVolume(value.audio);
             audioEpoch++;
             next.audio = value.audio;
         }
@@ -81,7 +149,7 @@ QtObject {
             next.network = value.network;
         }
         send(epochs());
-        publish(next);
+        publish(next, !!next.network);
     }
     function refreshLive(): void {
         send({
@@ -95,6 +163,12 @@ QtObject {
             return;
         try {
             const value = JSON.parse(line);
+            if ((value.audio || value.audioVolume) && !acceptAudioRevision(value))
+                return;
+            if (value.audioVolume) {
+                queueVolume(value);
+                return;
+            }
             if (value.volumeFeedback) {
                 const feedback = value.volumeFeedback;
                 if (Number.isInteger(feedback.level) && feedback.level >= 0 && feedback.level <= 100 && typeof feedback.muted === "boolean")
@@ -102,8 +176,10 @@ QtObject {
                 return;
             }
             const next = {};
-            if (value.audio && value.audio_epoch === audioEpoch)
+            if (value.audio && value.audio_epoch === audioEpoch) {
+                settlePendingVolume(value.audio);
                 next.audio = value.audio;
+            }
             if (value.network && value.network_epoch === networkEpoch)
                 next.network = value.network;
             if (Object.keys(next).length)

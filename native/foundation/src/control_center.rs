@@ -1,11 +1,7 @@
 //! Control-center read models and finite actions; device services own state.
-use crate::{Result, apps, bluetooth, invalid, process, state};
+use crate::{Result, apps, bluetooth, invalid, process};
 use serde_json::{Value, json};
-use std::{
-    env,
-    path::PathBuf,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 const QUERY: Duration = Duration::from_secs(3);
 pub mod live;
 mod snapshot_cache;
@@ -24,151 +20,8 @@ fn pulse(kind: &str) -> Result<Value> {
         QUERY,
     )?)?)
 }
-fn endpoint(value: &Value) -> Value {
-    // Port labels are intended for people (e.g. "Line Out" or "Headphones").
-    // Keep the complete description and stable name for the device picker.
-    let description = value["description"]
-        .as_str()
-        .or(value["name"].as_str())
-        .unwrap_or("Audio device");
-    let label = value["active_port"]
-        .as_str()
-        .and_then(|active| {
-            value["ports"]
-                .as_array()?
-                .iter()
-                .find(|port| port["name"] == active)?["description"]
-                .as_str()
-        })
-        .filter(|name| !name.is_empty())
-        .unwrap_or(description);
-    let channels = value["volume"].as_object();
-    let percent = channels
-        .map(|v| {
-            let values: Vec<_> = v.values().filter_map(|v| v["value"].as_f64()).collect();
-            if values.is_empty() {
-                0.0
-            } else {
-                values.iter().sum::<f64>() / values.len() as f64 / 655.36
-            }
-        })
-        .unwrap_or(0.0)
-        .round();
-    json!({"name":value["name"], "description":description, "label":label,
-        "volume":percent.clamp(0.0, 100.0) as u32, "muted":value["mute"].as_bool().unwrap_or(false)})
-}
-#[derive(Clone, Copy, Default)]
-struct AudioRefresh {
-    outputs: bool,
-    inputs: bool,
-    applications: bool,
-    defaults: bool,
-}
-impl AudioRefresh {
-    fn all() -> Self {
-        Self {
-            outputs: true,
-            inputs: true,
-            applications: true,
-            defaults: true,
-        }
-    }
-    fn event(&mut self, line: &[u8]) {
-        let line = String::from_utf8_lossy(line);
-        if !line.starts_with("Event 'change'") {
-            *self = Self::all();
-        } else if line.contains(" on sink-input ") {
-            self.applications = true;
-        } else if line.contains(" on sink ") {
-            self.outputs = true;
-        } else if line.contains(" on source ") {
-            self.inputs = true;
-        } else {
-            *self = Self::all();
-        }
-    }
-}
 fn audio() -> Result<Value> {
-    audio_refresh(None, AudioRefresh::all())
-}
-fn audio_refresh(previous: Option<&Value>, mut refresh: AudioRefresh) -> Result<Value> {
-    let mut result = previous
-        .filter(|value| value["available"] == true)
-        .cloned()
-        .unwrap_or_else(|| {
-            refresh = AudioRefresh::all();
-            json!({"available":true})
-        });
-    if refresh.defaults {
-        let info: Value =
-            serde_json::from_str(&request(&["pactl", "--format=json", "info"], QUERY)?)?;
-        result["output"] = info["default_sink_name"].clone();
-        result["input"] = info["default_source_name"].clone();
-    }
-    if refresh.outputs {
-        let sinks = pulse("sinks")?;
-        let outputs: Vec<_> = sinks
-            .as_array()
-            .ok_or_else(|| invalid("Invalid output list"))?
-            .iter()
-            .map(endpoint)
-            .collect();
-        result["outputs"] = outputs.into();
-    }
-    if refresh.inputs {
-        let sources = pulse("sources")?;
-        let inputs: Vec<_> = sources
-            .as_array()
-            .ok_or_else(|| invalid("Invalid microphone list"))?
-            .iter()
-            .filter(|s| !s["name"].as_str().unwrap_or("").ends_with(".monitor"))
-            .map(endpoint)
-            .collect();
-        result["inputs"] = inputs.into();
-    }
-    if refresh.applications {
-        let streams = pulse("sink-inputs")?;
-        let applications: Vec<_> = streams
-            .as_array()
-            .ok_or_else(|| invalid("Invalid playback stream list"))?
-            .iter()
-            .filter_map(|stream| {
-                let id = stream["index"].as_u64()?;
-                let serial = stream["properties"]["object.serial"].as_str().filter(|s| {
-                    !s.is_empty() && s.len() <= 32 && s.bytes().all(|b| b.is_ascii_digit())
-                })?;
-                let properties = &stream["properties"];
-                let name = properties["application.name"]
-                    .as_str()
-                    .or_else(|| properties["application.process.binary"].as_str())
-                    .filter(|s| !s.trim().is_empty())
-                    .unwrap_or("Application");
-                let lower = name.to_ascii_lowercase();
-                let node = properties["node.name"].as_str().unwrap_or("");
-                if lower.contains("easy effects")
-                    || lower.contains("easyeffects")
-                    || node.starts_with("ee_")
-                    || node.starts_with("easyeffects")
-                {
-                    return None;
-                }
-                let mut item = endpoint(stream);
-                item["name"] = name.into();
-                let detail = properties["media.name"]
-                    .as_str()
-                    .filter(|s| !s.trim().is_empty() && *s != name);
-                item["label"] = detail
-                    .map_or_else(|| name.to_owned(), |s| format!("{name} · {s}"))
-                    .into();
-                item["id"] = id.into();
-                item["serial"] = serial.into();
-                Some(item)
-            })
-            .take(256)
-            .collect();
-        result["applications"] = applications.into();
-    }
-    Ok(result)
+    crate::audio_service::snapshot()
 }
 // nmcli's escaped terse fields may contain colons and backslashes in names.
 fn fields(line: &str) -> Vec<String> {
@@ -272,80 +125,10 @@ fn on_off(value: &str) -> Result<bool> {
     }
 }
 fn audio_action(args: &[String]) -> Result<()> {
-    let runtime = env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute() && p.is_dir())
-        .ok_or_else(|| invalid("XDG_RUNTIME_DIR is unavailable"))?;
-    // Same lock as the keyboard volume backend; no competing read/modify/write.
-    let _lock = state::lock(&runtime.join("desktop-foundation-volume.lock"), QUERY)?;
+    if args.first().is_none_or(|action| action != "select") {
+        return crate::audio_service::action(args);
+    }
     match args {
-        [action, id, serial, value] if action == "stream-volume" => {
-            let id_num: u32 = id.parse().map_err(|_| invalid("Invalid playback stream"))?;
-            let percent: u32 = value.parse().map_err(|_| invalid("Invalid volume"))?;
-            if percent > 100
-                || serial.is_empty()
-                || serial.len() > 32
-                || !serial.bytes().all(|b| b.is_ascii_digit())
-            {
-                return Err(invalid("Invalid playback stream or volume"));
-            }
-            let streams = pulse("sink-inputs")?;
-            if !streams.as_array().is_some_and(|streams| {
-                streams.iter().any(|s| {
-                    s["index"].as_u64() == Some(id_num.into())
-                        && s["properties"]["object.serial"].as_str() == Some(serial)
-                })
-            }) {
-                return Err(invalid("Playback stream has changed or disappeared"));
-            }
-            request(
-                &[
-                    "pactl",
-                    "set-sink-input-volume",
-                    &id_num.to_string(),
-                    &format!("{percent}%"),
-                ],
-                QUERY,
-            )?;
-        }
-        [action, kind, value]
-            if action == "volume" && ["output", "input"].contains(&kind.as_str()) =>
-        {
-            let percent: u32 = value.parse().map_err(|_| invalid("Invalid volume"))?;
-            if percent > 100 {
-                return Err(invalid("Volume must be between 0 and 100"));
-            }
-            let command = if kind == "output" {
-                "set-sink-volume"
-            } else {
-                "set-source-volume"
-            };
-            let target = if kind == "output" {
-                "@DEFAULT_SINK@"
-            } else {
-                "@DEFAULT_SOURCE@"
-            };
-            request(&["pactl", command, target, &format!("{percent}%")], QUERY)?;
-        }
-        [action, kind, value]
-            if action == "mute" && ["output", "input"].contains(&kind.as_str()) =>
-        {
-            let enabled = on_off(value)?;
-            let command = if kind == "output" {
-                "set-sink-mute"
-            } else {
-                "set-source-mute"
-            };
-            let target = if kind == "output" {
-                "@DEFAULT_SINK@"
-            } else {
-                "@DEFAULT_SOURCE@"
-            };
-            request(
-                &["pactl", command, target, if enabled { "1" } else { "0" }],
-                QUERY,
-            )?;
-        }
         [action, kind, name]
             if action == "select" && ["output", "input"].contains(&kind.as_str()) =>
         {
@@ -445,7 +228,9 @@ pub fn run(args: &[String]) -> Result<Value> {
         }
         ["volume" | "mute" | "select" | "stream-volume", ..] => {
             audio_action(args)?;
-            return Ok(json!({"success":true,"audio":audio()?}));
+            let mut response = crate::audio_service::client::request(&json!({"op":"snapshot"}))?;
+            response["success"] = true.into();
+            return Ok(response);
         }
         ["networking", value] => {
             on_off(value)?;
@@ -484,17 +269,6 @@ pub fn run(args: &[String]) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn friendly_port_label_preserves_device_identity() {
-        let mut value = json!({"name":"alsa_output.card", "description":"Hardware Digital Stereo",
-            "active_port":"digital", "ports":[{"name":"digital","description":"Digital Output (S/PDIF)"}]});
-        let device = endpoint(&value);
-        assert_eq!(device["name"], "alsa_output.card");
-        assert_eq!(device["description"], "Hardware Digital Stereo");
-        assert_eq!(device["label"], "Digital Output (S/PDIF)");
-        value["active_port"] = json!("missing");
-        assert_eq!(endpoint(&value)["label"], "Hardware Digital Stereo");
-    }
     #[test]
     fn escaped_network_fields() {
         assert_eq!(

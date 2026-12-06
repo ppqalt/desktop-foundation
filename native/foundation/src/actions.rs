@@ -169,10 +169,10 @@ pub fn list(root: &Path) -> Vec<DesktopAction> {
                  invocation_policy,
              }| {
                 let availability: Result<()> = if id.starts_with("volume.") {
-                    if apps::executable("wpctl") {
+                    if crate::audio_service::client::path().is_ok_and(|path| path.exists()) {
                         Ok(())
                     } else {
-                        Err(invalid("wpctl is unavailable"))
+                        Err(invalid("Native audio service is unavailable"))
                     }
                 } else {
                     plan(root, id).and_then(|p| {
