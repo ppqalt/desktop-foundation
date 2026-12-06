@@ -184,13 +184,8 @@ PopupWindow {
         rememberSelection();
     }
     function keyboardNavigate(delta: int): void {
-        if (confirmClear)
+        if (confirmClear || (clearSelected && delta < 0))
             return;
-        if (clearSelected && delta < 0) {
-            clearSelected = false;
-            search.forceActiveFocus();
-            return;
-        }
         panel.forceActiveFocus();
         actionFocus = 0;
         if (history.entries.length && (!results.length || (!clearSelected && delta < 0 && selectedIndex === 0)))

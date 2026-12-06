@@ -111,6 +111,15 @@ ShellRoot {
                 fixture.check(!clip.closing && clip.actionFocus === 0, "Escape cannot return to normal row selection");
                 keyboard.keyClick(Qt.Key_Up);
                 fixture.check(clip.clearSelected, "Up cannot reach header Clear history");
+                for (let repeat = 0; repeat < 4; repeat++) {
+                    keyboard.keyClick(Qt.Key_Up);
+                    fixture.check(clip.clearSelected && !clip.snapshot().inputFocused,
+                        "Repeated Up leaves Clear history and highlights the first row");
+                }
+                keyboard.keyClick(Qt.Key_W);
+                fixture.check(clip.clearSelected, "W leaves the top navigation boundary");
+                keyboard.keyClick(Qt.Key_P, Qt.ControlModifier);
+                fixture.check(clip.clearSelected, "Ctrl+P leaves the top navigation boundary");
                 keyboard.keyClick(Qt.Key_Down);
                 fixture.check(!clip.clearSelected && clip.selectedIndex === 0, "Down cannot return to first item");
                 clip.navigate(4);
