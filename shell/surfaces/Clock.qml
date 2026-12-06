@@ -46,9 +46,6 @@ PanelWindow {
         color: Theme.surface(Material.colors.surface_container_low)
         border.width: 1
         border.color: Qt.alpha(Material.colors.primary, 0.65)
-        SurfaceOutline {
-            cornerRadius: parent.radius
-        }
         opacity: root.entered ? 1 : 0
         Behavior on opacity {
             SurfaceAnimation {
