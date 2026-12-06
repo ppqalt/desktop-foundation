@@ -7,8 +7,10 @@ Item {
     property real cornerRadius: Material.shape.extraLarge
     property bool hovered: pointerHover.hovered
     property bool focused: false
+    property var glowStyle: Material.outlineGlow.surface
+    property color glowColor: Material.colors.primary
     anchors.fill: parent
-    opacity: !enabled ? 0 : focused ? Material.outlineGlow.focus : hovered ? Material.outlineGlow.hover : Material.outlineGlow.idle
+    opacity: !enabled ? 0 : focused ? glowStyle.focus : hovered ? glowStyle.hover : glowStyle.idle
     Behavior on opacity {
         SurfaceAnimation {
             duration: Material.motion.fastEffects
@@ -18,7 +20,7 @@ Item {
         id: pointerHover
     }
     Repeater {
-        model: Material.outlineGlow.bands
+        model: root.glowStyle.bands
         Rectangle {
             required property int index
             required property real modelData
@@ -27,7 +29,7 @@ Item {
             radius: root.cornerRadius + index + 1
             color: "transparent"
             border.width: 1
-            border.color: Qt.alpha(Material.colors.primary, modelData)
+            border.color: Qt.alpha(root.glowColor, modelData)
         }
     }
 }
