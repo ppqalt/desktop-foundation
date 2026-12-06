@@ -112,7 +112,8 @@ fn update_allows_missing_optional_tools_but_installer_rejects_them() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("playerctl"));
     assert!(String::from_utf8_lossy(&output.stdout).contains("PASS"));
     let log = fs::read_to_string(&f.log).unwrap();
-    assert_eq!(log.lines().count(), 3);
+    // Capability probes depend on the host; deployment must validate the final candidate.
+    assert!(log.lines().last().unwrap().ends_with("/candidate.kdl"));
     assert!(log.lines().all(|line| line.starts_with("validate -c ")));
     assert!(log.starts_with("validate -c "));
     fs::remove_file(&f.log).unwrap();
