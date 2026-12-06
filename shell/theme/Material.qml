@@ -81,6 +81,13 @@ QtObject {
             disabledContainer: 0.12,
             disabledContent: 0.38
         })
+    // Foundation's restrained edge glow, in logical pixels and alpha values.
+    readonly property var outlineGlow: ({
+            bands: [0.85, 0.62, 0.40, 0.23, 0.11, 0.04],
+            idle: 0.12,
+            hover: 0.24,
+            focus: 0.36
+        })
     readonly property var motion: ({
             fastSpatial: Theme.reducedMotion ? 0 : 350,
             fastEffects: Theme.reducedMotion ? 0 : 150

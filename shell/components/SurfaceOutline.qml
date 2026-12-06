@@ -1,16 +1,33 @@
 import QtQuick
 import "../theme"
 
-// A cheap tonal halo, not a blurred shadow/offscreen effect.
+// Thin transparent bands keep the glow outside the edge without an offscreen pass.
 Item {
+    id: root
     property real cornerRadius: Material.shape.extraLarge
+    property bool hovered: pointerHover.hovered
+    property bool focused: false
     anchors.fill: parent
-    Rectangle {
-        anchors.fill: parent
-        anchors.margins: -1
-        radius: parent.cornerRadius + 1
-        color: "transparent"
-        border.width: 3
-        border.color: Qt.alpha(Material.colors.primary, 0.10)
+    opacity: !enabled ? 0 : focused ? Material.outlineGlow.focus : hovered ? Material.outlineGlow.hover : Material.outlineGlow.idle
+    Behavior on opacity {
+        SurfaceAnimation {
+            duration: Material.motion.fastEffects
+        }
+    }
+    HoverHandler {
+        id: pointerHover
+    }
+    Repeater {
+        model: Material.outlineGlow.bands
+        Rectangle {
+            required property int index
+            required property real modelData
+            anchors.fill: parent
+            anchors.margins: -(index + 1)
+            radius: root.cornerRadius + index + 1
+            color: "transparent"
+            border.width: 1
+            border.color: Qt.alpha(Material.colors.primary, modelData)
+        }
     }
 }
