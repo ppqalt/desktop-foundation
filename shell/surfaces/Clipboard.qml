@@ -555,10 +555,10 @@ PopupWindow {
             FocusScope {
                 id: confirmation
                 visible: root.confirmationShown
-                x: 28
-                y: 32
+                anchors.centerIn: parent
                 width: panel.width - 56
                 implicitHeight: confirmationBody.implicitHeight
+                height: implicitHeight
                 Keys.priority: Keys.BeforeItem
                 Keys.onPressed: event => root.handleKey(event)
                 ColumnLayout {
@@ -569,6 +569,7 @@ PopupWindow {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
                         text: root.clearChoice === 2 ? "Clear everything?" : "Clear clipboard history?"
+                        horizontalAlignment: Text.AlignHCenter
                         color: Material.colors.on_surface
                         font.family: Theme.typography.family
                         font.pixelSize: Material.type.titleLarge
@@ -576,6 +577,7 @@ PopupWindow {
                     Text {
                         Layout.fillWidth: true
                         text: root.clearChoice === 2 ? "All saved items, including pins, will be removed." : (root.pinnedCount ? "Unpinned items are removed. Pins stay saved." : "This removes the saved history.")
+                        horizontalAlignment: Text.AlignHCenter
                         color: Material.colors.on_surface_variant
                         font.family: Theme.typography.family
                         font.pixelSize: Material.type.bodyMedium

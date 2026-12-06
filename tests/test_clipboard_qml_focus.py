@@ -147,6 +147,7 @@ ShellRoot {
                 fixture.check(s.confirmationFocused && !s.inputFocused, "Confirmation has no actual Qt button focus");
                 keyboard.tryVerify(() => clip.fixtureClearLabelsFit(), 1000);
                 fixture.check(clip.fixtureClearLabelsFit(), "Confirmation action labels are clipped");
+                fixture.check(clip.fixtureConfirmationCentered(), "Confirmation contents are not centered");
                 const entries = clip.fixtureEntries();
                 keyboard.keyClick(Qt.Key_End);
                 fixture.check(clip.clearChoice === 2, "Fixture cannot choose pinned cleanup");
@@ -223,6 +224,10 @@ class ClipboardFocus(unittest.TestCase):
         return [clearAction, cancelButton, clearButton, clearAllButton]
             .filter(button => button.visible)
             .every(button => button.width >= button.minimumContentWidth);
+    }
+    function fixtureConfirmationCentered() {
+        return Math.abs(confirmation.x + confirmation.width / 2 - panel.width / 2) < 1
+            && Math.abs(confirmation.y + confirmation.height / 2 - panel.height / 2) < 1;
     }
     function fixtureEntries() { return JSON.parse(JSON.stringify(history.entries)); }
     function fixtureProject(entries) { history.aboutToUpdate(); history.entries = entries; }
