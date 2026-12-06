@@ -48,7 +48,15 @@ activeOpacity = 1.0
 inactiveOpacity = 1.0
 [opacity]
 active = 0.94
+[blur]
+popupEnabled = false
 ```
+
+`blur.popupEnabled` controls the shared backdrop blur for centered popups,
+including Clipboard, app search, Power and Bluetooth. It defaults to `false`.
+Set it to `true` in `~/.config/desktop-foundation/window-appearance.toml` to
+enable it, then run `./scripts/foundation config reload`. The dim layer and
+the popups' own translucency retain their separate settings.
 
 Feathering defaults to a subtle **4 logical pixels**. It affects confirmed fullscreen
 workspace previews only. Corner radius and feather width accept 0–128 logical
@@ -103,9 +111,8 @@ Other existing settings remain in their existing TOML files: `input.toml`,
 `screenshots.toml`, `dns.toml` and `session-security.toml`. Their existing loading
 rules are unchanged. Not every legacy field in window appearance has a Niri
 equivalent: `falloffPower`, `inactiveDim`, `opacity.inactive`,
-`opacity.fullscreen`, `fullscreen.decorated`, blur `enabled`, `contrast`,
-`brightness` and `popupEnabled` are not activated by this change. Native
-fullscreen remains opaque; popup blur rules remain explicit in the Niri template.
+`opacity.fullscreen`, `fullscreen.decorated`, blur `enabled`, `contrast` and
+`brightness` are not activated by this change. Native fullscreen remains opaque.
 
 Screensaver selection, idle policy, OLED brightness and renderer controls use
 `config/screensaver.toml` with matching partial user overrides. Matrix and DVD use independent tables;

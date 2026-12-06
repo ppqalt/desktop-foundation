@@ -643,6 +643,48 @@ fn notification_layers_do_not_blur_makos_transparent_margins() {
 }
 
 #[test]
+fn popup_backdrop_blur_respects_toml_overrides_and_rejects_invalid_values() {
+    let f = Fixture::new();
+    let config = f.path("config/desktop-foundation");
+    fs::create_dir_all(&config).unwrap();
+    for (value, expected) in [
+        ("false", Some(false)),
+        ("true", Some(true)),
+        ("\"yes\"", None),
+    ] {
+        fs::write(
+            config.join("window-appearance.toml"),
+            format!("[blur]\npopupEnabled = {value}\n"),
+        )
+        .unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_desktop-foundationctl"))
+            .arg("--root")
+            .arg(root())
+            .args(["render", "niri", "default"])
+            .env("XDG_CONFIG_HOME", f.path("config"))
+            .env("XDG_STATE_HOME", f.path("state"))
+            .output()
+            .unwrap();
+        if let Some(enabled) = expected {
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            let text = String::from_utf8(output.stdout).unwrap();
+            let rule = text
+                .lines()
+                .find(|line| line.contains("namespace=\"^desktop-foundation-modal-backdrop$\""))
+                .unwrap();
+            assert!(rule.contains(&format!("blur {enabled}")));
+        } else {
+            assert!(!output.status.success());
+            assert!(String::from_utf8_lossy(&output.stderr).contains("popupEnabled"));
+        }
+    }
+}
+
+#[test]
 fn rollback_rejects_foreign_active_owner_before_preparing_any_qt_assets() {
     use std::os::unix::fs::symlink;
     let f = Fixture::new();

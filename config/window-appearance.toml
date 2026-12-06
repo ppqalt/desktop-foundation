@@ -16,6 +16,7 @@ noise = 0.012
 contrast = 1.0
 brightness = 1.0
 saturationBoost = 0.06
+# Centered-popup backdrop blur, including Clipboard and app search.
 popupEnabled = false
 [shadow]
 enabled = true

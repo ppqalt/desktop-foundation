@@ -11,8 +11,9 @@ Kitty uses its own background opacity so text remains opaque.
 Niri centers a single tiled column; multiple columns retain scrolling behavior.
 Super+C centers the current column manually.
 
-Shortcut menus use graphite cards and dimmed backgrounds. Their blur samples
-underlying applications. Normal windows retain the configured wallpaper blur.
+Shortcut menus use graphite cards and dimmed backgrounds. Their optional backdrop
+blur samples underlying applications when `[blur] popupEnabled = true`; it is
+disabled by default. Normal windows retain their configured blur.
 Fullscreen uses native output geometry and opaque content; popup effects have separate rules.
 
 Output settings belong in `profiles/NAME/niri.kdl`. The default profile selects

@@ -159,6 +159,9 @@ pub fn effective_appearance(root: &Path, profile: &str) -> Result<crate::config_
     if !v["overview"]["feather_enabled"].is_boolean() {
         return Err(invalid("overview.feather_enabled must be boolean"));
     }
+    if !v["blur"]["popupEnabled"].is_boolean() {
+        return Err(invalid("blur.popupEnabled must be boolean"));
+    }
     Ok(result)
 }
 pub fn niri(root: &Path, profile: &str, semantic: Option<&Value>) -> Result<String> {
@@ -299,6 +302,7 @@ pub fn niri(root: &Path, profile: &str, semantic: Option<&Value>) -> Result<Stri
         ("blur_offset", offset.to_string()),
         ("blur_noise", number(&v["blur"]["noise"])?),
         ("blur_saturation", saturation.to_string()),
+        ("popup_blur", v["blur"]["popupEnabled"].to_string()),
         ("rounding", number(&v["rounding"])?),
         ("opacity", number(&v["opacity"]["active"])?),
         ("monitor_radius", radius.to_string()),
