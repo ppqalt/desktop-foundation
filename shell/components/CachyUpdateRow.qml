@@ -81,7 +81,7 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.maximumWidth: Infinity
         columns: root.width >= 560 ? 4 : 3
-        columnSpacing: 4
+        columnSpacing: 12
         rowSpacing: 0
         ColumnLayout {
             Layout.fillWidth: true

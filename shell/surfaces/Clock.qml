@@ -16,16 +16,17 @@ PanelWindow {
     property string recordingPhase: "idle"
     property bool replayActive: false
     readonly property bool recordingVisible: ["starting", "recording", "stopping", "error", "replay-recording"].includes(recordingPhase)
+    readonly property real glowPadding: Material.outlineGlow.clock.bands.length + 1
     screen: targetScreen
     visible: true
-    implicitWidth: 76 + (recordingVisible ? 18 : 0) + (replayActive ? 14 : 0)
-    implicitHeight: 34
+    implicitWidth: 76 + (recordingVisible ? 18 : 0) + (replayActive ? 14 : 0) + 2 * glowPadding
+    implicitHeight: 34 + 2 * glowPadding
     anchors {
         left: true
         top: true
     }
-    margins.left: 24
-    margins.top: 24
+    margins.left: 24 - glowPadding
+    margins.top: 24 - glowPadding
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.namespace: "desktop-foundation-clock"
     WlrLayershell.layer: WlrLayer.Overlay
@@ -41,11 +42,17 @@ PanelWindow {
         enabled: root.visible
     }
     Rectangle {
+        objectName: "clockPill"
         anchors.fill: parent
+        anchors.margins: root.glowPadding
         radius: height / 2
         color: Theme.surface(Material.colors.surface_container_low)
         border.width: 1
         border.color: Qt.alpha(Material.colors.primary, 0.65)
+        SurfaceOutline {
+            cornerRadius: parent.radius
+            glowStyle: Material.outlineGlow.clock
+        }
         opacity: root.entered ? 1 : 0
         Behavior on opacity {
             SurfaceAnimation {

@@ -13,6 +13,7 @@ Rectangle {
     border.color: Material.colors.primary
     SurfaceOutline {
         cornerRadius: root.radius
+        glowStyle: Material.outlineGlow.control
         focused: true
     }
     // Caller controls visibility; this decoration never owns input or focus.
