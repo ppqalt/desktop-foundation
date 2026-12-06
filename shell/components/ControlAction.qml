@@ -11,6 +11,7 @@ ControlButton {
     property bool toggle: false
     property bool iconOnly: false
     property bool destructive: false
+    readonly property bool centeredLabel: compact && !symbol && !badge && !detail
     // Compact = M3 small button, 40dp visual in a 48dp input target.
     // Otherwise use M3 one/two-line list items, 56/72dp.
     readonly property real labelHeight: compact ? Material.type.labelLine : Material.type.bodyLargeLine
@@ -71,13 +72,14 @@ ControlButton {
             visible: !root.iconOnly
             anchors.left: parent.left
             anchors.leftMargin: root.symbol ? root.compact ? 44 : 56 : 16
-            anchors.right: badgeLabel.left
-            anchors.rightMargin: 8
+            anchors.right: root.centeredLabel ? parent.right : badgeLabel.left
+            anchors.rightMargin: root.centeredLabel ? 16 : 8
             anchors.verticalCenter: parent.verticalCenter
             Text {
                 id: actionLabel
                 width: parent.width
                 text: root.text
+                horizontalAlignment: root.centeredLabel ? Text.AlignHCenter : Text.AlignLeft
                 textFormat: Text.PlainText
                 color: root.ink
                 elide: Text.ElideRight
