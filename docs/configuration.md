@@ -49,13 +49,16 @@ inactiveOpacity = 1.0
 [opacity]
 active = 0.94
 [blur]
-popupEnabled = false
+radius = 2
+qualityPasses = 1
+popupEnabled = true
 ```
 
 `blur.popupEnabled` controls the shared backdrop blur for centered popups,
-including Clipboard, app search, Power and Bluetooth. It defaults to `false`.
-Set it to `true` in `~/.config/desktop-foundation/window-appearance.toml` to
-enable it, then run `./scripts/foundation config reload`. The dim layer and
+including Clipboard, app search, Power and Bluetooth. It defaults to a light blur.
+Set it to `false` in `~/.config/desktop-foundation/window-appearance.toml` to
+disable it, then run `./scripts/foundation config reload`. Blur radius and pass
+count are shared with sidebars. The dim layer and
 the popups' own translucency retain their separate settings.
 
 Feathering defaults to a subtle **4 logical pixels**. It affects confirmed fullscreen

@@ -12,8 +12,8 @@ Niri centers a single tiled column; multiple columns retain scrolling behavior.
 Super+C centers the current column manually.
 
 Shortcut menus use graphite cards and dimmed backgrounds. Their optional backdrop
-blur samples underlying applications when `[blur] popupEnabled = true`; it is
-disabled by default. Normal windows retain their configured blur.
+blur samples underlying applications when `[blur] popupEnabled = true`.
+The default is a light blur using radius 2 and one pass, shared with sidebars.
 Fullscreen uses native output geometry and opaque content; popup effects have separate rules.
 
 Output settings belong in `profiles/NAME/niri.kdl`. The default profile selects

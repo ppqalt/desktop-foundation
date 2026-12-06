@@ -9,15 +9,15 @@ betweenWindows = 12
 desktopEdge = 18
 [blur]
 enabled = true
-radius = 7
-qualityPasses = 3
+radius = 2
+qualityPasses = 1
 strength = 1.0
 noise = 0.012
 contrast = 1.0
 brightness = 1.0
 saturationBoost = 0.06
 # Centered-popup backdrop blur, including Clipboard and app search.
-popupEnabled = false
+popupEnabled = true
 [shadow]
 enabled = true
 color = "#000000"
