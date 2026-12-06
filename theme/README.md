@@ -234,3 +234,20 @@ The theme reload binding also accepts `Brave-Origin-Nightly` explicitly; stable
 and Nightly retain independent browser roots. Managed BrowserThemeColor policy
 uses the upstream shared Brave policy directory and refreshes either running
 channel without opening a browser.
+
+## Video wallpapers
+
+`wallpaper-set /path/to/video.mp4` saves the original video in the same immutable
+revision as its palette and overview background. FFmpeg extracts one cached
+representative frame for Matugen, static overview backgrounds and picker previews.
+The picker discovers video files without decoding them during inventory; visible
+tiles request previews asynchronously.
+
+The managed wallpaper service plays the original through mpvpaper with hardware
+decoding, infinite looping and no audio. `fill` crops to the display and `fit`
+preserves the complete frame. mpvpaper pauses when the compositor stops requesting
+frames for an obscured wallpaper. Fullscreen windows on other workspaces do not
+explicitly pause playback. Actual suspension depends on compositor frame callbacks.
+Standard, Personal and Focused installations include mpvpaper. Existing installations need
+the package before selecting a video. Theme rollback restores the previous
+wallpaper, including an earlier video selection.

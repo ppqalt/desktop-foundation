@@ -201,3 +201,36 @@ fn jpeg_xl_discovery_and_preview_use_available_decoder() {
     let rendered = fs::read_to_string(f.0.join("rendered-path")).unwrap();
     assert_eq!(image::open(rendered).unwrap().width(), 32);
 }
+
+#[test]
+fn video_wallpaper_frame_and_lazy_preview_decode_real_video() {
+    let f = Fixture::new();
+    let source = f.0.join("wallpaper.mp4");
+    ffmpeg(
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=green:s=64x36:r=10:d=1",
+            "-c:v",
+            "mpeg4",
+        ],
+        &source,
+    );
+    let frame = media::video_frame(&source).unwrap();
+    assert_eq!(image::open(&frame).unwrap().width(), 1280);
+    assert_eq!(
+        desktop_foundationctl::backdrop::compatible_image(&source).unwrap(),
+        frame
+    );
+    let preview = wallpapers::preview_for(&source, &f.0, &f.0.join("previews")).unwrap();
+    assert!(preview["url"].as_str().unwrap().ends_with(".png"));
+    let catalog = wallpapers::catalog(&f.0, Some(&source)).unwrap();
+    assert!(
+        catalog["images"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["video"] == true && entry["selected"] == true)
+    );
+}

@@ -1,5 +1,6 @@
 packages = [
     "paru",
+    "mpvpaper",
     "brave-origin-bin",
     "chatgpt-desktop-bin",
     "vesktop-bin",

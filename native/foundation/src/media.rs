@@ -68,3 +68,76 @@ pub fn first_frame(path: &Path) -> Result<image::DynamicImage> {
     image::load_from_memory_with_format(&output.stdout, image::ImageFormat::Png)
         .map_err(|e| invalid(format!("Media frame decode failed: {e}")))
 }
+
+pub fn is_video(path: &Path) -> bool {
+    path.extension().and_then(|v| v.to_str()).is_some_and(|v| {
+        [
+            "mp4", "m4v", "mkv", "webm", "mov", "avi", "mpeg", "mpg", "ogv", "ts", "mts", "m2ts",
+            "vob", "wmv", "flv", "3gp", "3g2", "mxf",
+        ]
+        .contains(&v.to_ascii_lowercase().as_str())
+    })
+}
+
+/// One content-addressed image feeds Matugen, picker previews and the overview.
+pub fn video_frame(path: &Path) -> Result<std::path::PathBuf> {
+    use std::io::Cursor;
+    let digest = crate::theme::wallpaper_hash(&path.canonicalize()?)?;
+    let cache =
+        crate::state::xdg("XDG_CACHE_HOME", ".cache")?.join("desktop-foundation/video-frames");
+    crate::state::private_directory(&cache)?;
+    let output = cache.join(format!("{digest}-representative-v1.png"));
+    if output.is_symlink() {
+        return Err(invalid("Video frame cache must not be a symlink"));
+    }
+    if output.is_file() && image::ImageReader::open(&output)?.into_dimensions().is_ok() {
+        return Ok(output);
+    }
+    let info = probe(path)?;
+    if info["hasVideo"] != true {
+        return Err(invalid("Wallpaper media contains no video stream"));
+    }
+    let seconds = info["format"]["duration"]
+        .as_str()
+        .and_then(|v| v.parse::<f64>().ok())
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .map(|v| (v * 0.1).min(5.0))
+        .unwrap_or(0.0);
+    let file = local_file(path)?;
+    let args = vec![
+        "ffmpeg".into(),
+        "-v".into(),
+        "error".into(),
+        "-nostdin".into(),
+        "-protocol_whitelist".into(),
+        "file,pipe".into(),
+        "-ss".into(),
+        seconds.to_string(),
+        "-i".into(),
+        file,
+        "-map".into(),
+        "0:v:0".into(),
+        "-frames:v".into(),
+        "1".into(),
+        "-an".into(),
+        "-vf".into(),
+        "scale=1280:-2".into(),
+        "-f".into(),
+        "image2pipe".into(),
+        "-vcodec".into(),
+        "png".into(),
+        "pipe:1".into(),
+    ];
+    let result = process::checked_image(&args, Duration::from_secs(20))?;
+    let frame = image::load_from_memory_with_format(&result.stdout, image::ImageFormat::Png)
+        .map_err(|e| invalid(format!("Video wallpaper frame decode failed: {e}")))?;
+    if crate::theme::wallpaper_hash(&path.canonicalize()?)? != digest {
+        return Err(invalid("Video wallpaper changed during frame extraction"));
+    }
+    let mut bytes = Cursor::new(Vec::new());
+    frame
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .map_err(|e| invalid(e.to_string()))?;
+    crate::state::atomic(&output, &bytes.into_inner(), 0o600)?;
+    Ok(output)
+}

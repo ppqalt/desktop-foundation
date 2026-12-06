@@ -194,6 +194,32 @@ pub fn wallpaper(root: &Path) -> Result<()> {
         return Ok(());
     }
     let image = image_path(root, &config, runtime)?;
+    if crate::media::is_video(&image) {
+        let executable = env::var_os("PATH")
+            .into_iter()
+            .flat_map(|p| env::split_paths(&p).collect::<Vec<_>>())
+            .map(|p| p.join("mpvpaper"))
+            .find(|p| executable(p))
+            .ok_or_else(|| {
+                invalid("Video wallpaper requires mpvpaper; install the wallpaper dependencies")
+            })?;
+        let runtime =
+            crate::state::xdg("XDG_RUNTIME_DIR", ".runtime")?.join("desktop-foundation-wallpaper");
+        crate::state::private_directory(&runtime)?;
+        let options = format!(
+            "no-config panscan={} hwdec=auto-safe loop-file=inf no-audio mute=yes input-default-bindings=no input-vo-keyboard=no stop-screensaver=no terminal=no input-ipc-server={}",
+            if config.mode == "fill" { 1 } else { 0 },
+            runtime.join("mpv.sock").display()
+        );
+        return process::replace(&[
+            text_path(&executable)?,
+            "--auto-pause".into(),
+            "--mpv-options".into(),
+            options,
+            "ALL".into(),
+            text_path(&image)?,
+        ]);
+    }
     let executable = swaybg(&state)?;
     if !current.exists() {
         crate::backdrop::prepare_legacy(&image, &config.mode)?;

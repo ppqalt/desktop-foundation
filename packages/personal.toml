@@ -1,6 +1,7 @@
 packages = [
     "base-devel",
     "git",
+    "mpvpaper",
     "binutils",
     "gtk3",
     "nss",

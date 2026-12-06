@@ -22,6 +22,9 @@ pub fn hash(path: &Path) -> Result<String> {
     Ok(format!("{:x}", hash.finalize()))
 }
 pub fn decode(path: &Path) -> Result<DynamicImage> {
+    if crate::media::is_video(path) {
+        return decode(&crate::media::video_frame(path)?);
+    }
     let native = ImageReader::open(path)?
         .with_guessed_format()?
         .decode()
@@ -39,6 +42,9 @@ pub fn decode(path: &Path) -> Result<DynamicImage> {
 /// Convert expanded image formats once for consumers with narrower decoder support.
 /// The source remains authoritative for hashing, selection and rollback.
 pub fn compatible_image(path: &Path) -> Result<PathBuf> {
+    if crate::media::is_video(path) {
+        return crate::media::video_frame(path);
+    }
     let extension = path
         .extension()
         .and_then(|s| s.to_str())

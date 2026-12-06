@@ -148,26 +148,33 @@ pub fn catalog_with_previews(
             "pbm", "pgm", "ppm", "pam", "ico", "hdr", "exr", "ff", "jxl", "heic", "heif",
         ]
         .contains(&extension.as_str())
+            && !crate::media::is_video(&path)
         {
             continue;
         }
         let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
             continue;
         };
-        let dimensions = ImageReader::open(&path)
-            .and_then(|r| r.with_guessed_format())
-            .ok()
-            .and_then(|r| r.into_dimensions().ok())
-            .or_else(|| {
-                ["jxl", "heic", "heif"]
-                    .contains(&extension.as_str())
-                    .then(|| {
-                        backdrop::decode(&path)
-                            .ok()
-                            .map(|image| (image.width(), image.height()))
-                    })
-                    .flatten()
-            });
+        let video = crate::media::is_video(&path);
+        let dimensions = if video {
+            // Inventory stays cheap; the existing visible-tile job decodes previews.
+            Some((0, 0))
+        } else {
+            ImageReader::open(&path)
+                .and_then(|r| r.with_guessed_format())
+                .ok()
+                .and_then(|r| r.into_dimensions().ok())
+                .or_else(|| {
+                    ["jxl", "heic", "heif"]
+                        .contains(&extension.as_str())
+                        .then(|| {
+                            backdrop::decode(&path)
+                                .ok()
+                                .map(|image| (image.width(), image.height()))
+                        })
+                        .flatten()
+                })
+        };
         let Some((width, height)) = dimensions else {
             continue;
         };
@@ -186,7 +193,7 @@ pub fn catalog_with_previews(
         } else {
             resolved.clone()
         };
-        images.push(json!({"name":name,"path":resolved,"url":state::file_uri(&image)?,"width":width,"height":height,"selected":active.is_some_and(|active|active==resolved)}));
+        images.push(json!({"name":name,"path":resolved,"url":if video && cache.is_none() { String::new() } else { state::file_uri(&image)? },"width":width,"height":height,"video":crate::media::is_video(&resolved),"selected":active.is_some_and(|active|active==resolved)}));
     }
     // Reproducible previews for replaced/deleted images need not accumulate.
     // Unknown files and symlinks are never cleanup candidates.

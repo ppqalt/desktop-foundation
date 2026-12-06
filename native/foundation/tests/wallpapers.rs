@@ -283,3 +283,15 @@ esac
         "{log}"
     );
 }
+
+#[test]
+fn video_inventory_defers_decoding_to_visible_preview_requests() {
+    let f = Fixture::new();
+    let source = f.0.join("pending.MP4");
+    fs::write(&source, b"inventory must not probe or decode this file").unwrap();
+    let result = wallpapers::catalog(&f.0, Some(&source)).unwrap();
+    assert_eq!(result["images"].as_array().unwrap().len(), 1);
+    assert_eq!(result["images"][0]["video"], true);
+    assert_eq!(result["images"][0]["url"], "");
+    assert_eq!(result["images"][0]["selected"], true);
+}
