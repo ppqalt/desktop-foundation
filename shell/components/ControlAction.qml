@@ -52,8 +52,9 @@ ControlButton {
         SurfaceOutline {
             anchors.fill: fill
             cornerRadius: fill.radius
+            glowStyle: Material.outlineGlow.control
+            glowColor: root.destructive ? Material.colors.error : root.marked ? Material.colors.primary : Material.colors.secondary
             hovered: root.hovered
-            focused: root.visualFocus
             visible: root.compact && root.enabled
         }
         FocusIndicator {
