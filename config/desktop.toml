@@ -3,7 +3,7 @@
 # Use pure black shell surfaces with the current accent palette.
 oled = false
 # Background only; text/icons retain full opacity.
-surface_opacity = 0.50
+surface_opacity = 0.25
 nested_opacity = 0.04
 
 [motion]
