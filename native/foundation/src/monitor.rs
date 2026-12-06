@@ -480,9 +480,8 @@ fn kitty_environment(root: &Path, command: &mut Command) -> Result<()> {
     let cache = state::xdg("XDG_CACHE_HOME", ".cache")?.join("desktop-foundation/monitor/kitty");
     state::private_directory(&cache)?;
     let compiler = format!(
-        "{} --root {} monitor shader-compiler",
-        shell_words::quote(&config_path(&std::env::current_exe()?)?),
-        shell_words::quote(&config_path(root)?),
+        "{} monitor shader-compiler",
+        shell_words::quote(&config_path(&root.join("scripts/foundation"))?),
     );
     command
         .env("SLANGC", compiler)
@@ -1508,6 +1507,61 @@ fn serve_once(root: &Path, opening: bool) -> Result<Option<bool>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shader_compiler_uses_the_stable_launcher_and_current_backend() {
+        let root = std::env::temp_dir().join(format!(
+            "foundation-monitor-compiler-{} 'quoted checkout'",
+            std::process::id()
+        ));
+        let scripts = root.join("scripts");
+        let backend = root.join("native/foundation/target/release/desktop-foundationctl");
+        fs::create_dir_all(&scripts).unwrap();
+        fs::create_dir_all(backend.parent().unwrap()).unwrap();
+        let launcher = scripts.join("foundation");
+        fs::write(&launcher, include_bytes!("../../../scripts/foundation")).unwrap();
+        fs::set_permissions(&launcher, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::write(&backend, "#!/bin/sh\nprintf '%s\\n' old-backend \"$@\"\n").unwrap();
+        fs::set_permissions(&backend, fs::Permissions::from_mode(0o700)).unwrap();
+        let mut command = Command::new("kitty");
+        kitty_environment(&root, &mut command).unwrap();
+        let compiler = command
+            .get_envs()
+            .find_map(|(key, value)| (key == "SLANGC").then(|| value.unwrap().to_str().unwrap()))
+            .unwrap();
+        let args = shell_words::split(compiler).unwrap();
+        assert_eq!(args[0], launcher.to_str().unwrap());
+        // A retained process must resolve the replacement backend at invocation time.
+        let replacement = backend.with_extension("replacement");
+        fs::write(
+            &replacement,
+            "#!/bin/sh\nprintf '%s\\n' new-backend \"$@\"\n",
+        )
+        .unwrap();
+        fs::set_permissions(&replacement, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::rename(replacement, &backend).unwrap();
+        let result = Command::new(&args[0])
+            .args(&args[1..])
+            .arg("--help")
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(
+            String::from_utf8(result.stdout)
+                .unwrap()
+                .lines()
+                .collect::<Vec<_>>(),
+            [
+                "new-backend",
+                "--root",
+                root.to_str().unwrap(),
+                "monitor",
+                "shader-compiler",
+                "--help"
+            ]
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn frame_cadence_uses_the_advertised_refresh_without_millisecond_rounding() {
