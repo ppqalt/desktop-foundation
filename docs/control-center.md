@@ -15,12 +15,16 @@ service shows unavailable controls and neutral readouts rather than presenting
 saved values or 0% as current.
 
 The helper coalesces event bursts for 35 ms, ignores self-generated PulseAudio
-client events, and blocks when idle. Only the affected domain is queried. Failed
+client events, and blocks when idle. Sink volume changes read only outputs;
+microphone and playback-stream changes read only their affected lists. Topology,
+default-device changes and explicit refreshes retain full audio discovery.
+Audio and network readbacks each have at most one worker in flight, with queued
+events coalesced. Device queries cannot block the volume-feedback poll loop. Failed
 subscriptions mark that domain unavailable and reconnect with bounded backoff;
 failed readbacks also retry only the unavailable domain with backoff, so recovery
 does not depend on a new external event. The other domain remains usable. Ctrl+R explicitly requests fresh readback. This
 is one stdio session owned by Quickshell and its two read-only subscriptions,
-not a detached daemon, retained hidden panel or periodic sampler. Closing stdin
+not a detached daemon or periodic sampler. Closing stdin
 or stopping the shell helper reaps its owned children. Actual hardware state can
 still take an event delivery and readback to propagate; this does not claim
 instantaneous observation of a change that has not reached the services yet.
@@ -139,12 +143,12 @@ values come from the existing live read model before the first visible content. 
 before the first frame cancels entry, and deferred initialization respects that
 close rather than reopening the panel.
 
-The production panel does not poll device state. Closing finishes the slide,
-stops discovery, and disposes the view after finite actions finish; the read-only
-event owner remains with the shell. The earlier asynchronous retained-window experiment was removed after
-reported regressions; there is no hidden cached Control Center window. Existing
-animation duration/curve settings are unchanged. The event session performs no periodic sampling or background animation. Passwords remain in the native network editor rather
-than the Control Center's arguments, logs or state files.
+The production panel does not poll device state. Closing finishes the slide and
+parks the retained renderer. Hidden views do not project incoming audio/network
+snapshots or update their application rows. The shell's read model stays current;
+`present()` projects it synchronously before opening motion. Existing animation
+duration and curves are unchanged. Passwords remain in the native network editor
+rather than the Control Center's arguments, logs or state files.
 
 Isolated checks use simulated device services and an offscreen Qt window. They
 cover arrows/WASD, Enter/Space, menu/back focus, immediate volume changes,
@@ -198,5 +202,6 @@ This adds no process or polling while idle.
 The socket accepts only bounded volume/mute packets from the same user. Restart
 ownership is locked; active foreign paths are preserved. When the watcher is
 unavailable or its acknowledgement times out, shortcuts retain the Quickshell IPC
-and notification fallback. Slow device queries can still delay this shared
-watcher; this channel does not guarantee a frame deadline during service stalls.
+and notification fallback. Slow device readbacks run outside the feedback poll
+loop. This removes query-induced acknowledgement delays without extending the
+shortcut timeout; it does not guarantee a compositor frame deadline.

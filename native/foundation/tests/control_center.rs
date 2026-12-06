@@ -444,7 +444,7 @@ if name == 'pactl':
     elif args[-1] == 'sinks':
         if (base / 'slow').exists():
             (base / 'entered').touch()
-            time.sleep(.25)
+            time.sleep(.6)
         print(json.dumps([{'index':1,'name':'speakers','description':'Speakers','mute':False,'volume':{'mono':{'value':state['volume'] * 65536 // 100}}}]))
     elif args[-1] == 'sources': print('[]')
     elif args[-1] == 'sink-inputs': print('[]')
@@ -525,8 +525,18 @@ fn live_state_updates_while_views_are_closed_without_idle_polling_and_recovers()
     };
     let first = receive();
     let second = receive();
-    assert_eq!(first["audio"]["outputs"][0]["volume"], 27);
-    assert_eq!(second["network"]["enabled"], false);
+    let audio = if first.get("audio").is_some() {
+        &first
+    } else {
+        &second
+    };
+    let network = if first.get("network").is_some() {
+        &first
+    } else {
+        &second
+    };
+    assert_eq!(audio["audio"]["outputs"][0]["volume"], 27);
+    assert_eq!(network["network"]["enabled"], false);
     for name in ["pactl", "nmcli"] {
         wait_for(|| f.base.join(format!("{name}.pid")).exists());
     }
@@ -541,7 +551,10 @@ fn live_state_updates_while_views_are_closed_without_idle_polling_and_recovers()
     };
     std::thread::sleep(Duration::from_millis(80));
     let calls = f.calls();
-    event("pactl", "Event 'new' on client #1\n");
+    event(
+        "pactl",
+        "Event 'new' on client #1\nEvent 'change' on source-output #2\n",
+    );
     std::thread::sleep(Duration::from_millis(180));
     assert_eq!(
         f.calls(),
@@ -549,14 +562,34 @@ fn live_state_updates_while_views_are_closed_without_idle_polling_and_recovers()
         "idle/client events must not query devices"
     );
     state(63, true);
+    let before_volume = f.calls().len();
     event("pactl", "Event 'change' on sink #1\n");
     assert_eq!(receive()["audio"]["outputs"][0]["volume"], 63);
+    assert_eq!(
+        &f.calls()[before_volume..],
+        &[vec!["pactl", "--format=json", "list", "sinks"]],
+        "volume changes must not enumerate microphones or application streams"
+    );
     event("nmcli", "enp4s0: connected\n");
     assert_eq!(receive()["network"]["enabled"], true);
     // A command arriving during a slow read invalidates the obsolete result.
     fs::write(f.base.join("slow"), "").unwrap();
     event("pactl", "Event 'change' on sink #1\n");
     wait_for(|| f.base.join("entered").exists());
+    // A slow device query must never block the volume readout acknowledgement.
+    use std::{io::Read, os::unix::net::UnixStream};
+    let mut feedback =
+        UnixStream::connect(f.runtime.join("desktop-foundation-volume-feedback.sock")).unwrap();
+    feedback
+        .set_read_timeout(Some(Duration::from_millis(200)))
+        .unwrap();
+    feedback
+        .write_all(b"{\"version\":1,\"level\":63,\"muted\":false}\n")
+        .unwrap();
+    let mut acknowledgement = [0; 12];
+    feedback.read_exact(&mut acknowledgement).unwrap();
+    assert_eq!(&acknowledgement, b"{\"ok\":true}\n");
+    assert_eq!(receive()["volumeFeedback"]["level"], 63);
     state(81, true);
     input.write_all(b"{\"audio_epoch\":1}\n").unwrap();
     fs::remove_file(f.base.join("slow")).unwrap();

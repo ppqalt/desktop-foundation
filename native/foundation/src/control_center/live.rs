@@ -17,6 +17,7 @@ use std::{
     },
     path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
+    thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
 
@@ -184,9 +185,36 @@ fn feedback_request(client: &mut UnixStream) -> Option<VolumeFeedback> {
     None
 }
 
+struct Query {
+    completion: UnixStream,
+    worker: Option<JoinHandle<Value>>,
+    epoch: u64,
+    generation: u64,
+}
+impl Query {
+    fn finish(mut self) -> Value {
+        self.worker
+            .take()
+            .unwrap()
+            .join()
+            .unwrap_or_else(|_| json!({"available":false,"error":"Device query failed"}))
+    }
+}
+impl Drop for Query {
+    fn drop(&mut self) {
+        // Queries have bounded subprocess deadlines. Reap them on shell teardown.
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
 struct Source {
     key: &'static str,
+    audio_refresh: super::AudioRefresh,
     epoch: u64,
+    generation: u64,
+    query: Option<Query>,
     subscription: Option<Subscription>,
     buffer: Vec<u8>,
     due: Option<Instant>,
@@ -198,7 +226,10 @@ impl Source {
     fn new(key: &'static str) -> Self {
         Self {
             key,
+            audio_refresh: super::AudioRefresh::all(),
             epoch: 0,
+            generation: 0,
+            query: None,
             subscription: None,
             buffer: Vec::new(),
             due: None,
@@ -230,6 +261,8 @@ impl Source {
         }
     }
     fn disconnect(&mut self) -> Result<()> {
+        self.generation = self.generation.wrapping_add(1);
+        self.audio_refresh = super::AudioRefresh::all();
         self.subscription = None; // Reap only this owned process group.
         self.buffer.clear();
         self.due = None;
@@ -269,6 +302,7 @@ impl Source {
                 while let Some(end) = self.buffer.iter().position(|b| *b == b'\n') {
                     let line: Vec<_> = self.buffer.drain(..=end).collect();
                     if relevant(self.key, &line) {
+                        self.audio_refresh.event(&line);
                         self.dirty();
                     }
                 }
@@ -278,16 +312,66 @@ impl Source {
             _ => self.disconnect(),
         }
     }
+    fn start_query(&mut self) -> Result<()> {
+        let (completion, mut wake) = UnixStream::pair()?;
+        let key = self.key;
+        let previous = self.last.as_ref().map(|(_, value)| value.clone());
+        let refresh = std::mem::take(&mut self.audio_refresh);
+        let worker = thread::Builder::new()
+            .name(format!("control-{key}"))
+            .spawn(move || {
+                let value = if key == "audio" {
+                    super::audio_refresh(previous.as_ref(), refresh)
+                } else {
+                    super::network()
+                }
+                .unwrap_or_else(|e| json!({"available":false,"error":e.to_string()}));
+                let _ = wake.write_all(&[1]);
+                value
+            })?;
+        self.query = Some(Query {
+            completion,
+            worker: Some(worker),
+            epoch: self.epoch,
+            generation: self.generation,
+        });
+        self.due = None;
+        Ok(())
+    }
+    fn finish_query(&mut self) -> Result<()> {
+        let query = self.query.take().unwrap();
+        let current = query.epoch == self.epoch
+            && query.generation == self.generation
+            && self.subscription.is_some();
+        let value = query.finish();
+        if !current {
+            self.dirty();
+            return Ok(());
+        }
+        let available = value["available"] == true;
+        self.emit(value)?;
+        if available {
+            self.backoff = 1;
+        } else {
+            // Retry unavailable domains even when their event stream stays quiet.
+            self.audio_refresh = super::AudioRefresh::all();
+            let delay = Duration::from_secs(self.backoff);
+            self.due.get_or_insert(Instant::now() + delay);
+            self.backoff = (self.backoff * 2).min(8);
+        }
+        Ok(())
+    }
 }
 fn relevant(key: &str, bytes: &[u8]) -> bool {
     if key == "network" {
         return bytes.iter().any(|b| !b.is_ascii_whitespace());
     }
     [
-        b" on sink".as_slice(),
-        b" on source",
-        b" on server",
-        b" on card",
+        b" on sink ".as_slice(),
+        b" on sink-input ",
+        b" on source ",
+        b" on server ",
+        b" on card ",
     ]
     .iter()
     .any(|topic| bytes.windows(topic.len()).any(|part| part == *topic))
@@ -315,9 +399,11 @@ fn controls(buffer: &mut Vec<u8>, sources: &mut [Source; 2]) -> Result<bool> {
                     && epoch > source.epoch
                 {
                     source.epoch = epoch;
+                    source.audio_refresh = super::AudioRefresh::all();
                     source.dirty();
                 }
                 if message["refresh"] == source.key || message["refresh"] == "all" {
+                    source.audio_refresh = super::AudioRefresh::all();
                     source.dirty();
                 }
             }
@@ -354,7 +440,7 @@ pub fn run() -> Result<()> {
         }
         let next = sources
             .iter()
-            .flat_map(|s| [s.due, s.retry])
+            .flat_map(|s| [s.due.filter(|_| s.query.is_none()), s.retry])
             .flatten()
             .min();
         let timeout = next.map_or(-1, |at| {
@@ -391,6 +477,22 @@ pub fn run() -> Result<()> {
                 events: libc::POLLIN,
                 revents: 0,
             },
+            libc::pollfd {
+                fd: sources[0]
+                    .query
+                    .as_ref()
+                    .map_or(-1, |query| query.completion.as_raw_fd()),
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: sources[1]
+                    .query
+                    .as_ref()
+                    .map_or(-1, |query| query.completion.as_raw_fd()),
+                events: libc::POLLIN,
+                revents: 0,
+            },
         ];
         // SAFETY: every subscribed descriptor stays owned throughout this poll.
         if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, timeout) } < 0 {
@@ -414,34 +516,13 @@ pub fn run() -> Result<()> {
             }
         }
         for index in 0..2 {
-            if sources[index].due.is_some_and(|at| at <= Instant::now()) {
-                sources[index].due = None;
-                let epoch = sources[index].epoch;
-                let value = if index == 0 {
-                    super::audio()
-                } else {
-                    super::network()
-                }
-                .unwrap_or_else(|e| json!({"available":false,"error":e.to_string()}));
-                // Commands arriving during a query invalidate its old result.
-                if !controls(&mut input, &mut sources)? {
-                    return Ok(());
-                }
-                if epoch == sources[index].epoch {
-                    let available = value["available"] == true;
-                    sources[index].emit(value)?;
-                    if available {
-                        sources[index].backoff = 1;
-                    } else {
-                        // A transient read failure need not produce another
-                        // service event. Retry only the unavailable domain.
-                        let delay = Duration::from_secs(sources[index].backoff);
-                        sources[index].due.get_or_insert(Instant::now() + delay);
-                        sources[index].backoff = (sources[index].backoff * 2).min(8);
-                    }
-                } else {
-                    sources[index].dirty();
-                }
+            if fds[index + 4].revents != 0 && sources[index].query.is_some() {
+                sources[index].finish_query()?;
+            }
+            if sources[index].query.is_none()
+                && sources[index].due.is_some_and(|at| at <= Instant::now())
+            {
+                sources[index].start_query()?;
             }
         }
     }

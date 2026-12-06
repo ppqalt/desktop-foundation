@@ -42,7 +42,7 @@ PanelWindow {
     property bool networkFresh: false
     readonly property bool refreshingRemembered: Object.keys(stateData).length > 0 && (!receivedSnapshot || ((!audioFresh || !networkFresh) && status.running))
     function applyRemembered(): void {
-        if ((closing && !retainWhileHidden) || superseded || !rememberedState)
+        if (closing || parked || superseded || !rememberedState)
             return;
         if (rememberedState.live) {
             applyLive();
@@ -58,7 +58,7 @@ PanelWindow {
         stateData = next;
     }
     function applyLive(): void {
-        if ((closing && !retainWhileHidden) || superseded || !rememberedState?.live)
+        if (closing || parked || superseded || !rememberedState?.live)
             return;
         const value = rememberedState.current;
         const next = {};
@@ -71,7 +71,6 @@ PanelWindow {
         else if (value.network && stateData.network)
             next.network = stateData.network;
         stateData = next;
-        syncApplications();
         audioFresh = next.audio?.available === true;
         networkFresh = next.network?.available === true;
         receivedSnapshot = !!value.audio && !!value.network;
@@ -248,6 +247,7 @@ PanelWindow {
         closeReported = false;
         initialFocus = true;
         closing = false;
+        applyRemembered();
         contentReady = false;
         nextSurface = "";
         motion.move(true);

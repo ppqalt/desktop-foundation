@@ -78,11 +78,11 @@ ShellRoot {
             compare(panel.snapshot().animationState, "closed");
             compare(panel.snapshot().blurWidth, 0);
             compare(panel.snapshot().inputWidth, 0);
-            compare(panel.output.volume, 42);
             verify(!panel.snapshot().polling);
             const identity = panel;
             for (let cycle = 0; cycle < 3; cycle++) {
                 panel.present();
+                compare(panel.output.volume, 42);
                 compare(panel, identity);
                 compare(panel.snapshot().progress, 0);
                 tryVerify(() => {
@@ -124,7 +124,12 @@ ShellRoot {
                     "inputs": []
                 }
             });
-            tryCompare(panel.output, "volume", 17, 1000);
+            wait(30);
+            compare(panel.output.volume, 42);
+            panel.present();
+            compare(panel.output.volume, 17);
+            panel.dismiss();
+            tryVerify(() => panel.parked, 1000);
             for (let count = 0; count < 20; count++) {
                 panel.present();
                 wait(3);
