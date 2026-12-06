@@ -82,6 +82,7 @@ ShellRoot {
             if (s.changingView) return;
             if (fixture.stage === 0) {
                 if (s.loading) return;
+                fixture.check(clip.fixtureClearLabelsFit(), "Clear history header label is clipped");
                 clip.entered = false;
                 clip.width = 220;
                 Qt.callLater(() => {
@@ -144,6 +145,8 @@ ShellRoot {
                 fixture.check(fixture.card().width > 440 && fixture.card().height > 268, "Clear confirmation lost its size morph");
             } else if (fixture.stage === 6) {
                 fixture.check(s.confirmationFocused && !s.inputFocused, "Confirmation has no actual Qt button focus");
+                keyboard.tryVerify(() => clip.fixtureClearLabelsFit(), 1000);
+                fixture.check(clip.fixtureClearLabelsFit(), "Confirmation action labels are clipped");
                 const entries = clip.fixtureEntries();
                 keyboard.keyClick(Qt.Key_End);
                 fixture.check(clip.clearChoice === 2, "Fixture cannot choose pinned cleanup");
@@ -216,7 +219,12 @@ class ClipboardFocus(unittest.TestCase):
             base = Path(directory)
             surface = base / 'shell/surfaces'; surface.mkdir(parents=True)
             source = window_transport((ROOT / 'shell/surfaces/Clipboard.qml').read_text())
-            source = source.replace('    function snapshot(): var {', '''    function fixtureEntries() { return JSON.parse(JSON.stringify(history.entries)); }
+            source = source.replace('    function snapshot(): var {', '''    function fixtureClearLabelsFit() {
+        return [clearAction, cancelButton, clearButton, clearAllButton]
+            .filter(button => button.visible)
+            .every(button => button.width >= button.minimumContentWidth);
+    }
+    function fixtureEntries() { return JSON.parse(JSON.stringify(history.entries)); }
     function fixtureProject(entries) { history.aboutToUpdate(); history.entries = entries; }
     function snapshot(): var {''', 1)
             (surface / 'ClipboardFixture.qml').write_text(source)

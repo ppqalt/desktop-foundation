@@ -392,8 +392,8 @@ PopupWindow {
     PopupCard {
         id: panel
         Keys.onPressed: event => root.handleKey(event)
-        width: Material.popupWidth(root.confirmClear ? 440 : Theme.dimensions.launcherWidth, root.width)
-        height: Material.popupHeight(root.confirmClear ? Math.max(268, confirmation.implicitHeight + 112) : 144 + (history.loading ? 6 : Math.max(2, Math.min(6, root.results.length))) * 76 + (root.results.slice(0, 6).some(entry => entry.pinned) && root.results.slice(0, 6).some(entry => !entry.pinned) ? 12 : 0), root.height)
+        width: Material.popupWidth(root.confirmClear ? 540 : Theme.dimensions.launcherWidth, root.width)
+        height: Material.popupHeight(root.confirmClear ? Math.max(200, confirmation.implicitHeight + 72) : 144 + (history.loading ? 6 : Math.max(2, Math.min(6, root.results.length))) * 76 + (root.results.slice(0, 6).some(entry => entry.pinned) && root.results.slice(0, 6).some(entry => !entry.pinned) ? 12 : 0), root.height)
         Behavior on width {
             // Initial output geometry uses the shared fade/scale entrance.
             // Keep the existing confirmation morph once opened (or requested).
@@ -439,7 +439,7 @@ PopupWindow {
                 anchors.right: parent.right
                 anchors.rightMargin: 22
                 y: 6
-                width: 120
+                width: Math.max(144, minimumContentWidth)
                 height: 48
                 visible: !root.confirmationShown
                 compact: true
@@ -469,7 +469,7 @@ PopupWindow {
                 visible: !root.confirmationShown
                 x: 68
                 y: 11
-                width: panel.width - 244
+                width: Math.max(0, clearAction.x - x - 12)
                 height: 38
                 placeholderText: "Search clipboard…"
                 readOnly: root.confirmClear
@@ -556,7 +556,7 @@ PopupWindow {
                 id: confirmation
                 visible: root.confirmationShown
                 x: 28
-                y: 64
+                y: 32
                 width: panel.width - 56
                 implicitHeight: confirmationBody.implicitHeight
                 Keys.priority: Keys.BeforeItem
@@ -564,7 +564,7 @@ PopupWindow {
                 ColumnLayout {
                     id: confirmationBody
                     width: parent.width
-                    spacing: 8
+                    spacing: 12
                     Text {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
@@ -590,8 +590,8 @@ PopupWindow {
                             id: cancelButton
                             objectName: "clipboardCancelClear"
                             Layout.fillWidth: true
-                            Layout.preferredWidth: 1
-                            Layout.minimumWidth: 0
+                            Layout.preferredWidth: minimumContentWidth
+                            Layout.minimumWidth: Math.min(minimumContentWidth, confirmation.width)
                             compact: true
                             text: "Cancel"
                             marked: root.clearChoice === 0
@@ -608,8 +608,8 @@ PopupWindow {
                             id: clearButton
                             objectName: "clipboardClearUnpinned"
                             Layout.fillWidth: true
-                            Layout.preferredWidth: 1
-                            Layout.minimumWidth: 0
+                            Layout.preferredWidth: minimumContentWidth
+                            Layout.minimumWidth: Math.min(minimumContentWidth, confirmation.width)
                             compact: true
                             destructive: true
                             text: "Clear history"
@@ -631,8 +631,8 @@ PopupWindow {
                             id: clearAllButton
                             objectName: "clipboardClearAll"
                             Layout.fillWidth: true
-                            Layout.preferredWidth: 1
-                            Layout.minimumWidth: 0
+                            Layout.preferredWidth: minimumContentWidth
+                            Layout.minimumWidth: Math.min(minimumContentWidth, confirmation.width)
                             visible: root.pinnedCount > 0
                             compact: true
                             destructive: true
