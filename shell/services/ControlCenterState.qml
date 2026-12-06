@@ -21,6 +21,7 @@ QtObject {
     property string saved: ""
     property string failed: ""
     property string error: ""
+    signal volumeFeedback(int level, bool muted)
     readonly property bool busy: reader.running || writer.running || pending !== ""
     property string backend: Quickshell.env("DF_FOUNDATION_ROOT") + "/native/foundation/target/release/desktop-foundationctl"
     Component.onCompleted: {
@@ -94,6 +95,12 @@ QtObject {
             return;
         try {
             const value = JSON.parse(line);
+            if (value.volumeFeedback) {
+                const feedback = value.volumeFeedback;
+                if (Number.isInteger(feedback.level) && feedback.level >= 0 && feedback.level <= 100 && typeof feedback.muted === "boolean")
+                    root.volumeFeedback(feedback.level, feedback.muted);
+                return;
+            }
             const next = {};
             if (value.audio && value.audio_epoch === audioEpoch)
                 next.audio = value.audio;

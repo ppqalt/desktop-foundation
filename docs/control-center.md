@@ -186,3 +186,17 @@ unknown toggle outcome is never retried. Other shell commands retain their
 bounded readiness path. This reduces launch-path work without changing the
 existing opening/closing animation durations. Native Kitty/btop startup still
 occurs on demand and is not claimed to be instantaneous.
+
+### Volume-key feedback
+
+The existing native audio/network watcher also forwards volume readout messages
+through its stdout pipe. Volume shortcuts use a private, versioned Unix socket
+instead of starting a Quickshell IPC client for every update. The shell still
+calls the same `Volume.present()` implementation, with unchanged animations.
+This adds no process or polling while idle.
+
+The socket accepts only bounded volume/mute packets from the same user. Restart
+ownership is locked; active foreign paths are preserved. When the watcher is
+unavailable or its acknowledgement times out, shortcuts retain the Quickshell IPC
+and notification fallback. Slow device queries can still delay this shared
+watcher; this channel does not guarantee a frame deadline during service stalls.

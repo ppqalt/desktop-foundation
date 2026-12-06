@@ -9,9 +9,11 @@ import "shell/theme"
 ShellRoot {
     id: fixture
     property int closed: 0
+    property var volumeMessages: []
     ControlCenterState {
         id: state
         live: true
+        onVolumeFeedback: (level, muted) => fixture.volumeMessages.push({level, muted})
     }
     FileView {
         id: calls
@@ -59,6 +61,15 @@ ShellRoot {
             panel.destroy();
         }
         function test_current_before_first_frame_and_while_closed() {
+            const currentBefore = JSON.stringify(state.current);
+            state.accept('{"volumeFeedback":{"level":52,"muted":true}}');
+            compare(fixture.volumeMessages.length, 1);
+            compare(fixture.volumeMessages[0].level, 52);
+            verify(fixture.volumeMessages[0].muted);
+            state.accept('{"volumeFeedback":{"level":101,"muted":false}}');
+            state.accept('{"volumeFeedback":{"level":52,"muted":"false"}}');
+            compare(fixture.volumeMessages.length, 1);
+            compare(JSON.stringify(state.current), currentBefore);
             const cold = createTemporaryObject(panelComponent, null);
             verify(!cold.audioFresh && !cold.networkFresh);
             compare(cold.refreshError, "");

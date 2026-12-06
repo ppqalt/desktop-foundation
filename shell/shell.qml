@@ -119,6 +119,7 @@ ShellRoot {
     Services.ControlCenterState {
         id: controlCenterState
         live: desktopSettings.settings.widgets?.wallpaper_only !== true && (!root.widgetPerformance || root.controlCenterEnabled)
+        onVolumeFeedback: (level, muted) => volumeReadout.present(level, muted)
     }
     ControlRequest {
         id: sidebarSettings
