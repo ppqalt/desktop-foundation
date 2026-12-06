@@ -1,10 +1,11 @@
-# The monitor runs only while its sidebar is open.
+# Keep the renderer warm; stop the owned sampler while the sidebar is hidden.
+keep_alive = true
 width = 720
 font_size = 10.0
 animation_ms = 240
 closing_animation_ms = 180
 corner_radius = 14
 padding = 12
-background_opacity = 0.75
+# background_opacity overrides appearance.surface_opacity when specified.
 # Initial value only; btop's saved profile controls subsequent update intervals.
 update_ms = 2000

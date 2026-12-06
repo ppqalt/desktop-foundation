@@ -72,7 +72,7 @@ PanelWindow {
         anchors.fill: parent
         anchors.margins: 3
         radius: Material.shape.extraLarge
-        color: Material.colors.surface_container_low
+        color: Theme.surface(Material.colors.surface_container_low)
         border.width: 1
         border.color: Qt.alpha(Material.colors.primary, 0.65)
         SurfaceOutline {

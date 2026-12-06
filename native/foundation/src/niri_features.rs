@@ -561,6 +561,86 @@ pub fn refresh(root: &Path) -> Result<()> {
     crate::theme_runtime::reconfigure(root)
 }
 
+/// Query the running compositor, never infer IPC support from an installed binary.
+pub fn layer_slide_supported() -> Result<bool> {
+    if std::env::var_os("NIRI_SOCKET").is_none() {
+        return Ok(false);
+    }
+    let reply = layer_slide_request(&serde_json::json!("LayerShellSlides"))?;
+    if reply.get("Err").and_then(serde_json::Value::as_str) == Some("error parsing request") {
+        return Ok(false);
+    }
+    if reply
+        .get("Ok")
+        .and_then(|v| v.get("LayerShellSlides"))
+        .is_some_and(serde_json::Value::is_array)
+    {
+        return Ok(true);
+    }
+    Err(invalid(
+        "Niri returned an invalid layer slide capability reply",
+    ))
+}
+
+pub fn set_layer_slide(pid: u32, progress: f64) -> Result<()> {
+    if !progress.is_finite() || !(0.0..=1.0).contains(&progress) {
+        return Err(invalid(
+            "Sidebar progress must be finite and between zero and one",
+        ));
+    }
+    let reply = layer_slide_request(&serde_json::json!({"LayerShellSlide": {
+        "namespace":"desktop-foundation:monitor", "pid":pid, "progress":progress
+    }}))?;
+    if reply.get("Ok") == Some(&serde_json::json!("Handled")) {
+        Ok(())
+    } else {
+        Err(invalid(format!(
+            "Niri layer slide: {}",
+            reply.get("Err").unwrap_or(&reply)
+        )))
+    }
+}
+
+fn layer_slide_request(request: &serde_json::Value) -> Result<serde_json::Value> {
+    use std::{
+        io::{BufRead, BufReader, Write},
+        os::{fd::AsRawFd, unix::net::UnixStream},
+    };
+    let socket =
+        std::env::var_os("NIRI_SOCKET").ok_or_else(|| invalid("Niri socket unavailable"))?;
+    let mut stream = UnixStream::connect(socket)?;
+    let mut credentials: libc::ucred = unsafe { std::mem::zeroed() };
+    let mut length = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    if unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&mut credentials as *mut libc::ucred).cast(),
+            &mut length,
+        )
+    } != 0
+    {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    if credentials.uid != unsafe { libc::geteuid() } {
+        return Err(invalid("Niri socket has a different owner"));
+    }
+    stream.set_read_timeout(Some(Duration::from_millis(250)))?;
+    stream.set_write_timeout(Some(Duration::from_millis(250)))?;
+    writeln!(stream, "{request}")?;
+    let mut reply = Vec::new();
+    BufReader::new(stream)
+        .take(65_537)
+        .read_until(b'\n', &mut reply)?;
+    if reply.len() > 65_536 || reply.last() != Some(&b'\n') {
+        return Err(invalid(
+            "Niri layer slide reply exceeded its bound or was incomplete",
+        ));
+    }
+    Ok(serde_json::from_slice(&reply)?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

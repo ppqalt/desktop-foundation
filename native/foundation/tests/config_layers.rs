@@ -268,3 +268,35 @@ fn focused_install_selects_wallpaper_only_defaults_and_filters_shortcuts() {
     fs::write(state.join("window-appearance.toml"), "rounding=8\n").unwrap();
     assert!(run(&["render", "niri", "default"]).contains("geometry-corner-radius 8\n"));
 }
+
+#[test]
+fn shared_surface_opacity_preserves_overrides_and_rejects_invalid_alpha() {
+    let dir = Directory::new();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let config = dir.path().join("desktop-foundation");
+    fs::create_dir_all(&config).unwrap();
+    let path = config.join("desktop.toml");
+    let run = || {
+        Command::new(env!("CARGO_BIN_EXE_desktop-foundationctl"))
+            .args(["--root", root.to_str().unwrap(), "config", "desktop"])
+            .env("HOME", dir.path())
+            .env("XDG_CONFIG_HOME", dir.path())
+            .output()
+            .unwrap()
+    };
+    for value in ["0.0", "0.5", "1.0"] {
+        let text = format!("[appearance]\nsurface_opacity={value}\nnested_opacity=0.02\n");
+        fs::write(&path, &text).unwrap();
+        let result = run();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+    }
+    for value in ["-0.1", "1.1", "nan", "inf"] {
+        fs::write(&path, format!("[appearance]\nsurface_opacity={value}\n")).unwrap();
+        assert!(!run().status.success());
+    }
+}

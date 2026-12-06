@@ -828,6 +828,11 @@ pub fn activate_with(
     println!("Patched Niri session verified; overview Ctrl+Scroll integration activated.");
     Ok(())
 }
+pub fn stock_recovery_active() -> Result<bool> {
+    Ok(read(&Paths::environment()?)?
+        .is_some_and(|journal| matches!(journal.phase, Phase::Restoring | Phase::Restored)))
+}
+
 pub fn activate(root: &Path) -> Result<()> {
     let paths = Paths::environment()?;
     if !paths.journal().try_exists()? {

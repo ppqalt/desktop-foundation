@@ -91,24 +91,71 @@ ShellRoot {
             replayActive: recordingState.replayActive
         }
     }
+    Timer {
+        interval: 1000
+        running: true
+        onTriggered: {
+            if (!root.widgetPerformance)
+                monitorWarm.running = true;
+        }
+    }
+    ControlRequest {
+        id: monitorWarm
+        command: [Quickshell.env("DF_FOUNDATION_ROOT") + "/scripts/foundation", "monitor", "warm"]
+        expectJson: false
+        onFinished: code => {
+            if (code !== 0)
+                console.warn("Monitor warmup deferred:", failure);
+        }
+    }
     readonly property ControlCenter controlCenter: controlCenterLoader.item as ControlCenter
     property bool controlCenterEnabled: false
+    property bool controlCenterWarmed: false
+    Timer {
+        interval: 250
+        running: true
+        onTriggered: root.controlCenterWarmed = true
+    }
     Services.ControlCenterState {
         id: controlCenterState
         live: desktopSettings.settings.widgets?.wallpaper_only !== true && (!root.widgetPerformance || root.controlCenterEnabled)
+    }
+    ControlRequest {
+        id: sidebarSettings
+        command: [Quickshell.env("DF_FOUNDATION_ROOT") + "/scripts/foundation", "monitor", "style"]
+        running: true
+        onFinished: code => {
+            if (code === 0 && typeof response.width === "number" && typeof response.openingMs === "number")
+                root.controlCenterStyle = response;
+            else if (code !== 0)
+                console.warn("Sidebar settings retained:", failure);
+        }
+    }
+    FileView {
+        path: Quickshell.env("DF_FOUNDATION_ROOT") + "/config/monitor.toml"
+        blockLoading: false
+        watchChanges: true
+        printErrors: false
+        onFileChanged: {
+            reload();
+            if (!sidebarSettings.running)
+                sidebarSettings.running = true;
+        }
     }
     property var controlCenterStyle: ({
             width: 720,
             padding: 12,
             radius: 14,
-            opacity: 0.75,
+            opacity: Theme.surfaceOpacity,
             openingMs: 240,
             closingMs: 180
         })
     LazyLoader {
         id: controlCenterLoader
-        active: root.controlCenterEnabled
+        active: root.controlCenterEnabled || (root.controlCenterWarmed && !root.widgetPerformance)
         ControlCenter {
+            autoPresent: root.controlCenterEnabled
+            retainWhileHidden: true
             wallpaperOnly: desktopSettings.settings.widgets?.wallpaper_only === true
             recordingEnabled: desktopSettings.settings.widgets?.recording !== false
             rememberedState: controlCenterState
@@ -196,6 +243,7 @@ ShellRoot {
     property string handoffSurface: ""
     ExternalSurface {
         id: monitorSurface
+        socketPath: Quickshell.env("XDG_RUNTIME_DIR") + "/desktop-foundation-monitor/control.sock"
         toggleAction: "toggle-native"
         commandPrefix: [Quickshell.env("DF_FOUNDATION_ROOT") + "/native/foundation/target/release/desktop-foundationctl", "--root", Quickshell.env("DF_FOUNDATION_ROOT"), "monitor"]
         onFailed: message => console.warn("Monitor: " + message)
@@ -261,7 +309,10 @@ ShellRoot {
                         root.controlCenterEnabled = true;
                     },
                     dismiss: () => controlCenterLoader.item?.dismiss(),
-                    present: () => controlCenterLoader.item?.present()
+                    present: () => {
+                        root.controlCenterEnabled = true;
+                        controlCenterLoader.item?.present();
+                    }
                 }
             })
     }
@@ -317,6 +368,8 @@ ShellRoot {
             screensaverState.refresh();
             Theme.reload();
             Theme.refreshMotionPreference();
+            if (!sidebarSettings.running)
+                sidebarSettings.running = true;
             desktopSettings.refresh();
             if (backdropLoader.item)
                 backdropLoader.item.reload();
@@ -345,8 +398,10 @@ ShellRoot {
             });
         }
         function toggleControlCenter(style: string): void {
-            Theme.refreshMotionPreference();
             root.controlCenterStyle = JSON.parse(style);
+            surfaceRouter.request("controlCenter");
+        }
+        function toggleControlCenterFast(): void {
             surfaceRouter.request("controlCenter");
         }
         function toggleMonitor(): void {

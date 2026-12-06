@@ -51,7 +51,12 @@ pub(crate) fn thread_switches(proc: &Path) -> Result<BTreeMap<String, u64>> {
         let entry = entry?;
         let text = match fs::read_to_string(entry.path().join("status")) {
             Ok(text) => text,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e)
+                if e.kind() == std::io::ErrorKind::NotFound
+                    || e.raw_os_error() == Some(libc::ESRCH) =>
+            {
+                continue;
+            }
             Err(e) => return Err(e.into()),
         };
         let mut sum = 0_u64;

@@ -352,7 +352,7 @@ fn network_actions_validate_identifiers_and_use_separate_arguments() {
     assert_eq!(f.calls(), before);
 }
 #[test]
-fn toggle_sends_shared_style_without_starting_monitor() {
+fn toggle_dispatches_once_without_style_or_preference_discovery() {
     let f = Fixture::new();
     let output = f.call(&["toggle"], None);
     assert!(
@@ -363,12 +363,8 @@ fn toggle_sends_shared_style_without_starting_monitor() {
     let calls = f.calls();
     assert!(calls.iter().all(|call| call[0] == "quickshell"));
     let last = calls.last().unwrap();
-    assert_eq!(last[last.len() - 2], "toggleControlCenter");
-    let style: Value = serde_json::from_str(last.last().unwrap()).unwrap();
-    assert_eq!(
-        style,
-        serde_json::json!({"width":720,"padding":12,"radius":14,"opacity":0.75,"openingMs":240,"closingMs":180})
-    );
+    assert_eq!(last.last().unwrap(), "toggleControlCenterFast");
+    assert_eq!(calls.len(), 1);
 }
 
 #[test]

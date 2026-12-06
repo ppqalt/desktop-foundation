@@ -103,6 +103,20 @@ fn renderers_keep_semantic_roles_and_reject_injection() {
     let p = render::read(&root.join("theme/generated.json")).unwrap();
     render::render(&root, &f.0, &p, "default", false).unwrap();
     assert_eq!(render::read(&f.path("semantic.json")).unwrap(), p);
+    let niri = fs::read_to_string(f.path("niri.kdl")).unwrap();
+    let sidebar = niri
+        .split("match namespace=\"^desktop-foundation:control-center$\"")
+        .nth(1)
+        .unwrap()
+        .split("layer-rule")
+        .next()
+        .unwrap();
+    assert!(sidebar.contains("background-effect { xray false; }"));
+    assert!(
+        !sidebar.contains("blur true"),
+        "an empty client region must disable blur"
+    );
+
     let shell_palette = render::read(&f.path("shell-palette.json")).unwrap();
     let kitty = fs::read_to_string(f.path("terminal/kitty/colors.conf")).unwrap();
     assert!(kitty.contains(&format!("background {}", p["background"].as_str().unwrap())));

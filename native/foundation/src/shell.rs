@@ -84,6 +84,7 @@ fn opens_widget(method: &str) -> bool {
             | "showClipboard"
             | "toggleClock"
             | "toggleControlCenter"
+            | "toggleControlCenterFast"
             | "toggleMonitor"
             | "toggleBluetooth"
             | "togglePower"

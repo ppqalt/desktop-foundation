@@ -1,10 +1,10 @@
-//! An on-demand, real Kitty layer-shell panel running btop. No hidden sampler.
+//! Retained Kitty sidebar; its owned btop sampler is stopped while parked.
 use crate::{Result, apps, invalid, monitor_config, process, state};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     fs::{self, OpenOptions},
-    io::{Read, Write},
+    io::{BufRead, BufReader, Read, Write},
     os::{
         fd::{AsRawFd, FromRawFd, OwnedFd},
         unix::{
@@ -42,9 +42,11 @@ extern "C" fn stop(_: libc::c_int) {
     STOP.store(true, Ordering::Relaxed);
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct Settings {
+    #[serde(default = "keep_alive")]
+    keep_alive: bool,
     width: u32,
     font_size: f32,
     animation_ms: u64,
@@ -63,6 +65,9 @@ fn closing_animation_ms() -> u64 {
     180
 }
 
+fn keep_alive() -> bool {
+    true
+}
 fn corner_radius() -> u32 {
     14
 }
@@ -72,7 +77,7 @@ fn padding() -> u32 {
 }
 
 fn background_opacity() -> f32 {
-    0.75
+    0.50
 }
 
 struct Paths {
@@ -217,8 +222,11 @@ pub fn toggle(_: &Path) -> Result<()> {
     )?;
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
-        if request(&paths, "status")?.is_some() {
-            return Ok(()); // A new service starts opening; do not toggle it closed.
+        if let Some(status) = request(&paths, "status")? {
+            if status["state"] == "closed" || status["state"] == "warming" {
+                request(&paths, "toggle")?;
+            }
+            return Ok(());
         }
         if Instant::now() >= deadline {
             return Err(invalid(
@@ -229,6 +237,40 @@ pub fn toggle(_: &Path) -> Result<()> {
     }
 }
 
+/// Warm only the new parked service; an older installed unit must never open.
+pub fn warm(root: &Path) -> Result<()> {
+    if !settings(root)?.keep_alive || request(&Paths::new()?, "status")?.is_some() {
+        return Ok(());
+    }
+    let unit = process::checked(
+        &[
+            "systemctl".into(),
+            "--user".into(),
+            "show".into(),
+            "--property=ExecStart".into(),
+            "--value".into(),
+            UNIT.into(),
+        ],
+        None,
+        Duration::from_secs(3),
+        true,
+    )?;
+    if !String::from_utf8_lossy(&unit.stdout).contains("serve-warm") {
+        return Ok(());
+    }
+    process::checked(
+        &[
+            "systemctl".into(),
+            "--user".into(),
+            "start".into(),
+            UNIT.into(),
+        ],
+        None,
+        Duration::from_secs(5),
+        true,
+    )?;
+    Ok(())
+}
 pub fn close(_: &Path) -> Result<()> {
     let paths = Paths::new()?;
     if request(&paths, "close")?.is_none() {
@@ -274,8 +316,17 @@ fn settings(root: &Path) -> Result<Settings> {
     if text.len() > 4096 {
         return Err(invalid("Monitor settings exceed 4 KiB"));
     }
-    let settings: Settings = toml::from_str(&text)
+    let mut settings: Settings = toml::from_str(&text)
         .map_err(|error| invalid(format!("Invalid monitor settings: {error}")))?;
+    if !toml::from_str::<toml::Table>(&text)
+        .map_err(|error| invalid(error.to_string()))?
+        .contains_key("background_opacity")
+    {
+        settings.background_opacity =
+            crate::config_layers::desktop(root)?.settings["appearance"]["surface_opacity"]
+                .as_f64()
+                .unwrap_or(0.5) as f32;
+    }
     if !(480..=1600).contains(&settings.width)
         || !settings.font_size.is_finite()
         || !(8.0..=18.0).contains(&settings.font_size)
@@ -304,14 +355,34 @@ pub fn sidebar_style(root: &Path) -> Result<Value> {
     )
 }
 
+fn niri_reply(stream: &mut UnixStream, action: &str) -> Result<Value> {
+    stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(2)))?;
+    writeln!(stream, "{}", serde_json::to_string(action)?)?;
+    let mut reply = Vec::new();
+    BufReader::new(stream)
+        .take(1_048_577)
+        .read_until(b'\n', &mut reply)?;
+    if reply.len() > 1_048_576 || reply.last() != Some(&b'\n') {
+        return Err(invalid("Niri reply exceeded its bound or was incomplete"));
+    }
+    let value: Value = serde_json::from_slice(&reply)?;
+    value
+        .get("Ok")
+        .and_then(|v| v.get(action))
+        .cloned()
+        .ok_or_else(|| invalid("Niri returned an invalid output reply"))
+}
 fn niri(action: &str) -> Result<Value> {
-    let output = process::checked(
-        &["niri".into(), "msg".into(), "-j".into(), action.into()],
-        None,
-        Duration::from_secs(2),
-        true,
-    )?;
-    Ok(serde_json::from_slice(&output.stdout)?)
+    let action = match action {
+        "outputs" => "Outputs",
+        "focused-output" => "FocusedOutput",
+        _ => return Err(invalid("Unknown monitor output query")),
+    };
+    let path = std::env::var_os("NIRI_SOCKET").ok_or_else(|| invalid("Niri socket unavailable"))?;
+    let mut stream = UnixStream::connect(path)?;
+    peer(&stream, None)?;
+    niri_reply(&mut stream, action)
 }
 
 fn config_path(path: &Path) -> Result<String> {
@@ -501,15 +572,11 @@ fn config(
     let kitty = paths.directory.join("kitty.conf");
     let oled = crate::ui_preferences::oled(root)?;
     let background = if oled { "background #000000\n" } else { "" };
-    let opacity = if oled {
-        1.0
-    } else {
-        settings.background_opacity
-    };
+    let opacity = settings.background_opacity;
     write_changed(
         &kitty,
         format!(
-            "include {}\n{background}linux_display_server wayland\nfont_family GoogleSansCode Nerd Font Mono\nfont_size {}\nbackground_opacity {}\nwindow_padding_width {}\nwindow_margin_width 0\nwindow_border_width 0px\nscrollback_lines 0\ncursor_blink_interval 0\nconfirm_os_window_close 0\nclose_on_child_death yes\nclear_all_shortcuts yes\nallow_remote_control password\nremote_control_password \"\" resize-os-window close-window load-config signal-child\n{}",
+            "include {}\n{background}linux_display_server wayland\nfont_family GoogleSansCode Nerd Font Mono\nfont_size {}\nbackground_opacity {}\nwindow_padding_width {}\nwindow_margin_width 0\nwindow_border_width 0px\nscrollback_lines 0\ncursor_blink_interval 0\nconfirm_os_window_close 0\nclose_on_child_death yes\nclear_all_shortcuts yes\nallow_remote_control password\nremote_control_password \"\" resize-os-window close-window load-config signal-child get-text\n{}",
             config_path(&colors)?, settings.font_size, opacity,
             // Kitty padding uses points; Wayland uses 96 DPI at scale one.
             f64::from(settings.padding) * 0.75, shaders,
@@ -519,13 +586,139 @@ fn config(
     Ok((kitty, btop, themes))
 }
 
+#[derive(Clone, Copy)]
+enum Placement {
+    Legacy,
+    Scene { shown: i32, hidden: i32 },
+}
+
 struct OwnedPanel<'a> {
     child: Child,
     paths: &'a Paths,
     shutdown_started: bool,
+    paused: bool,
+    sampler: Option<OwnedFd>,
+    placement: Placement,
+    interactive: bool,
+}
+impl OwnedPanel<'_> {
+    fn place(&mut self, x: i32, interactive: bool) -> Result<()> {
+        match self.placement {
+            Placement::Legacy => place(self.paths, self.child.id(), x, interactive),
+            Placement::Scene { shown, hidden } => {
+                let progress = (f64::from(hidden - x) / f64::from(hidden - shown)).clamp(0.0, 1.0);
+                crate::niri_features::set_layer_slide(self.child.id(), progress)?;
+                if self.interactive != interactive {
+                    rpc(
+                        self.paths,
+                        self.child.id(),
+                        "resize-os-window",
+                        json!({
+                            "match":"all", "action":"os-panel", "incremental":true,
+                            "os_panel":[format!("focus-policy={}", if interactive { "on-demand" } else { "not-allowed" })]
+                        }),
+                    )?;
+                    self.interactive = interactive;
+                }
+                Ok(())
+            }
+        }
+    }
+    fn render_ready(&self) -> Result<bool> {
+        let text = rpc_mode(
+            self.paths,
+            self.child.id(),
+            "get-text",
+            json!({"match":"all", "extent":"screen"}),
+            true,
+        )?;
+        let text = text.as_str().unwrap_or("");
+        Ok(text.contains("GiB")
+            || text.contains("MiB")
+            || text.contains("Bytes")
+            || text
+                .as_bytes()
+                .windows(2)
+                .any(|pair| pair[0].is_ascii_digit() && pair[1] == b'%'))
+    }
+    fn prepare_placement(&mut self) -> Result<bool> {
+        if let Placement::Scene { shown, .. } = self.placement {
+            // Initial zero is idempotent. Config activation may still be adding
+            // the opt-in rule; keep the client offscreen until it is acknowledged.
+            if crate::niri_features::set_layer_slide(self.child.id(), 0.0).is_err() {
+                return Ok(false);
+            }
+            return initial_place(self.paths, self.child.id(), shown);
+        }
+        Ok(true)
+    }
+
+    fn capture_sampler(&mut self) -> Result<bool> {
+        if self.sampler.is_some() {
+            return Ok(true);
+        }
+        let children = fs::read_to_string(format!("/proc/{0}/task/{0}/children", self.child.id()))?;
+        for pid in children
+            .split_whitespace()
+            .filter_map(|s| s.parse::<u32>().ok())
+        {
+            // Pin before inspecting identity: PID reuse cannot redirect later signals.
+            let raw = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
+            if raw < 0 {
+                continue;
+            }
+            let fd = unsafe { OwnedFd::from_raw_fd(raw as i32) };
+            let Ok(status) = fs::read_to_string(format!("/proc/{pid}/status")) else {
+                continue;
+            };
+            let fields: std::collections::BTreeMap<_, _> = status
+                .lines()
+                .filter_map(|line| line.split_once(':'))
+                .collect();
+            if fields.get("Name").is_some_and(|s| s.trim() == "btop")
+                && fields
+                    .get("PPid")
+                    .is_some_and(|s| s.trim() == self.child.id().to_string())
+                && fields
+                    .get("Uid")
+                    .and_then(|s| s.split_whitespace().next())
+                    .is_some_and(|s| s == uid().to_string())
+            {
+                self.sampler = Some(fd);
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+    fn sampling(&mut self, active: bool) -> Result<()> {
+        if self.paused == !active {
+            return Ok(());
+        }
+        if let Some(fd) = &self.sampler {
+            let signal = if active { libc::SIGCONT } else { libc::SIGSTOP };
+            // Only the pinned, verified child can receive this signal.
+            if unsafe {
+                libc::syscall(
+                    libc::SYS_pidfd_send_signal,
+                    fd.as_raw_fd(),
+                    signal,
+                    std::ptr::null::<libc::siginfo_t>(),
+                    0,
+                )
+            } != 0
+            {
+                return Err(std::io::Error::last_os_error().into());
+            }
+        } else {
+            return Err(invalid("Monitor sampler identity is not ready"));
+        }
+        self.paused = !active;
+        Ok(())
+    }
 }
 impl Drop for OwnedPanel<'_> {
     fn drop(&mut self) {
+        let _ = self.sampling(true); // A parked child must resume to save on SIGINT.
         // btop saves on SIGINT/q, but not SIGTERM or terminal hangup. Keep its
         // PTY alive until it saves and close_on_child_death lets Kitty exit.
         if !self.shutdown_started && matches!(self.child.try_wait(), Ok(None)) {
@@ -572,6 +765,9 @@ impl Drop for Cleanup<'_> {
 }
 
 fn rpc(paths: &Paths, pid: u32, command: &str, payload: Value) -> Result<()> {
+    rpc_mode(paths, pid, command, payload, true).map(|_| ())
+}
+fn rpc_mode(paths: &Paths, pid: u32, command: &str, payload: Value, wait: bool) -> Result<Value> {
     if !socket(&paths.kitty)? {
         return Err(invalid("The monitor terminal is not ready"));
     }
@@ -583,16 +779,24 @@ fn rpc(paths: &Paths, pid: u32, command: &str, payload: Value) -> Result<()> {
     serde_json::to_writer(
         &mut stream,
         &json!({
-            "cmd":command,"version":[0,49,2],"no_response":false,"payload":payload,
+            "cmd":command,"version":[0,49,2],"no_response":!wait,"payload":payload,
         }),
     )?;
     stream.write_all(b"\x1b\\")?;
     stream.shutdown(std::net::Shutdown::Write)?;
+    if !wait {
+        return Ok(Value::Null);
+    }
+    let limit = if command == "get-text" {
+        1024 * 1024
+    } else {
+        16384
+    };
     let mut response = Vec::new();
     Read::by_ref(&mut stream)
-        .take(16385)
+        .take(limit as u64 + 1)
         .read_to_end(&mut response)?;
-    if response.len() > 16384 {
+    if response.len() > limit {
         return Err(invalid("The monitor terminal response exceeds its limit"));
     }
     let response = response
@@ -609,12 +813,15 @@ fn rpc(paths: &Paths, pid: u32, command: &str, payload: Value) -> Result<()> {
                 .unwrap_or("command failed")
         )));
     }
-    Ok(())
+    Ok(response.get("data").cloned().unwrap_or(Value::Null))
 }
 
 fn place(paths: &Paths, pid: u32, x: i32, interactive: bool) -> Result<()> {
     // Enable user-directed focus after mapping; never monopolize the keyboard.
-    rpc(
+    place_mode(paths, pid, x, interactive, interactive)
+}
+fn place_mode(paths: &Paths, pid: u32, x: i32, interactive: bool, wait: bool) -> Result<()> {
+    rpc_mode(
         paths,
         pid,
         "resize-os-window",
@@ -622,7 +829,8 @@ fn place(paths: &Paths, pid: u32, x: i32, interactive: bool) -> Result<()> {
             "match":"all","action":"os-panel","incremental":true,
             "os_panel":[format!("margin-left={x}"), format!("focus-policy={}", if interactive { "on-demand" } else { "not-allowed" })],
         }),
-    )
+        wait,
+    ).map(|_| ())
 }
 
 // A bound socket can precede listen()/the remote-control event loop. The
@@ -633,7 +841,7 @@ fn initial_place(paths: &Paths, pid: u32, x: i32) -> Result<bool> {
     if !socket(&paths.kitty)? {
         return Ok(false);
     }
-    match place(paths, pid, x, false) {
+    match place_mode(paths, pid, x, false, true) {
         Ok(()) => Ok(true),
         Err(crate::Error::Io(error))
             if matches!(
@@ -652,11 +860,16 @@ fn initial_place(paths: &Paths, pid: u32, x: i32) -> Result<bool> {
     }
 }
 
+fn frame_period(refresh_millihz: u64) -> Duration {
+    Duration::from_nanos(1_000_000_000_000 / refresh_millihz.clamp(1_000, 1_000_000))
+}
+
 struct Motion {
     x: f64,
     velocity: f64,
     from: f64,
     initial_velocity: f64,
+    braking_seconds: f64,
     to: f64,
     shown: f64,
     hidden: f64,
@@ -674,6 +887,23 @@ impl Motion {
             self.x = self.to;
             self.velocity = 0.0;
             return true;
+        }
+        if self.braking_seconds > 0.0 {
+            let elapsed = self.started.elapsed().as_secs_f64();
+            if elapsed < self.braking_seconds {
+                self.x = self.from
+                    + self.initial_velocity
+                        * elapsed
+                        * (1.0 - elapsed / (2.0 * self.braking_seconds));
+                self.velocity = self.initial_velocity * (1.0 - elapsed / self.braking_seconds);
+            } else {
+                let from = self.from + self.initial_velocity * self.braking_seconds / 2.0;
+                let remaining = seconds - self.braking_seconds;
+                let u = (elapsed - self.braking_seconds) / remaining;
+                self.x = from + (self.to - from) * (3.0 * u * u - 2.0 * u * u * u);
+                self.velocity = (self.to - from) * (6.0 * u - 6.0 * u * u) / remaining;
+            }
+            return false;
         }
         // Cubic Hermite interpolation starts from the current position and
         // velocity, and arrives at rest. Reversals brake smoothly rather than
@@ -694,6 +924,9 @@ impl Motion {
         false
     }
     fn target(&mut self, opening: bool, shown: i32, hidden: i32) {
+        if self.opening == opening && self.to == f64::from(if opening { shown } else { hidden }) {
+            return;
+        }
         self.sample();
         self.from = self.x;
         self.initial_velocity = self.velocity;
@@ -703,6 +936,7 @@ impl Motion {
         } else {
             self.closing_duration
         };
+        self.braking_seconds = 0.0;
         let distance = self.to - self.from;
         let speed = self.initial_velocity.abs();
         if speed > 0.0 {
@@ -723,14 +957,14 @@ impl Motion {
                     // A normalized initial slope at most 3 stays monotonic.
                     3.0 * distance.abs() / speed
                 };
-                let duration =
-                    Duration::from_secs_f64(self.duration.as_secs_f64().min(maximum_seconds));
-                if duration.is_zero() {
-                    // Sub-nanosecond braking cannot be represented by Instant.
-                    self.initial_velocity = 0.0;
-                    self.velocity = 0.0;
-                } else {
-                    self.duration = duration;
+                if self.duration.as_secs_f64() > maximum_seconds {
+                    let braking_room = if self.initial_velocity * distance > 0.0 {
+                        room.min(distance.abs() / 2.0)
+                    } else {
+                        room
+                    };
+                    self.braking_seconds =
+                        (self.duration.as_secs_f64() / 4.0).min(braking_room / speed);
                 }
             }
         }
@@ -792,28 +1026,53 @@ impl Lifecycle {
     }
 }
 
+fn trace_ns() -> u128 {
+    let mut value: libc::timespec = unsafe { std::mem::zeroed() };
+    // CLOCK_MONOTONIC is shared with the finite benchmark client's monotonic_ns.
+    if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut value) } == 0 {
+        value.tv_sec as u128 * 1_000_000_000 + value.tv_nsec as u128
+    } else {
+        0
+    }
+}
+fn owned_monitor_unit(cgroup: &str) -> bool {
+    cgroup.lines().any(|line| {
+        line.rsplit_once(':').is_some_and(|(_, path)| {
+            let unit = path.rsplit('/').next().unwrap_or("");
+            unit == UNIT
+                || unit
+                    .strip_prefix("desktop-foundation-monitor-bench-")
+                    .and_then(|s| s.strip_suffix(".service"))
+                    .is_some_and(|s| s.len() == 32 && s.bytes().all(|c| c.is_ascii_hexdigit()))
+        })
+    })
+}
 pub fn serve(root: &Path) -> Result<()> {
+    serve_with(root, true)
+}
+pub fn serve_warm(root: &Path) -> Result<()> {
+    serve_with(root, false)
+}
+fn serve_with(root: &Path, mut opening: bool) -> Result<()> {
     STOP.store(false, Ordering::Relaxed);
     loop {
-        if !serve_once(root)? || STOP.load(Ordering::Relaxed) {
-            return Ok(());
+        match serve_once(root, opening)? {
+            Some(next) if !STOP.load(Ordering::Relaxed) => opening = next,
+            _ => return Ok(()),
         }
     }
 }
 
-fn serve_once(root: &Path) -> Result<bool> {
+fn serve_once(root: &Path, opening: bool) -> Result<Option<bool>> {
     let initializing = Instant::now();
+    let trace = std::env::var_os("DF_SIDEBAR_TRACE").is_some();
     let cgroup = fs::read_to_string("/proc/self/cgroup")?;
-    if std::env::var_os("INVOCATION_ID").is_none()
-        || !cgroup.lines().any(|line| {
-            line.rsplit_once(':')
-                .is_some_and(|(_, path)| path.ends_with(&format!("/{UNIT}")))
-        })
-    {
+    if std::env::var_os("INVOCATION_ID").is_none() || !owned_monitor_unit(&cgroup) {
         return Err(invalid(
             "Start the monitor through its user service so child cleanup is owned",
         ));
     }
+    let benchmark = cgroup.contains("/desktop-foundation-monitor-bench-");
     let paths = Paths::new()?;
     let _owner = state::lock(
         &paths.directory.join("owner.lock"),
@@ -865,6 +1124,15 @@ fn serve_once(root: &Path) -> Result<bool> {
     let content_size = |outer: u32| (f64::from(outer) - spacing - 1.0).ceil().max(1.0) as u32;
     let hidden = width as i32 + 12;
     let shown = (width - pane_width) as i32;
+    if trace {
+        eprintln!(
+            "DF_MONITOR_GEOMETRY {}",
+            json!({"shown":shown,"hidden":hidden,"output_width":width})
+        );
+    }
+
+    let scene_slide = !crate::niri_package::stock_recovery_active()?
+        && crate::niri_features::layer_slide_supported()?;
     let (kitty_config, btop_config, themes) = config(root, &paths, &settings, scale)?;
     let listener = UnixListener::bind(&paths.control)?;
     fs::set_permissions(&paths.control, fs::Permissions::from_mode(0o600))?;
@@ -918,6 +1186,14 @@ fn serve_once(root: &Path) -> Result<bool> {
             .spawn()?,
         paths: &paths,
         shutdown_started: false,
+        paused: false,
+        sampler: None,
+        placement: if scene_slide {
+            Placement::Scene { shown, hidden }
+        } else {
+            Placement::Legacy
+        },
+        interactive: false,
     };
     // SAFETY: pidfd_open receives the PID of our own newly spawned child.
     let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, panel.child.id(), 0) };
@@ -931,31 +1207,51 @@ fn serve_once(root: &Path) -> Result<bool> {
         velocity: 0.0,
         from: f64::from(hidden),
         initial_velocity: 0.0,
-        to: f64::from(shown),
+        braking_seconds: 0.0,
+        to: f64::from(if opening { shown } else { hidden }),
         shown: f64::from(shown),
         hidden: f64::from(hidden),
         started: Instant::now(),
         duration: opening_duration,
         opening_duration,
         closing_duration,
-        opening: true,
+        opening,
     };
     let startup = Instant::now() + Duration::from_secs(5);
     let mut ready = false;
     let mut settled = false;
     let mut last_x = hidden;
     let mut lifecycle = Lifecycle::new();
+    lifecycle.target(opening);
+    let refresh = output["current_mode"]
+        .as_u64()
+        .and_then(|i| output["modes"][i as usize]["refresh_rate"].as_u64())
+        .unwrap_or(60_000);
+    let frame_period = frame_period(refresh);
+    let mut next_frame = Instant::now();
+    let mut output_check_pending = false;
+    let mut refresh_pending = false;
+    let mut settings_restart_pending = false;
+    let mut workspace_outputs = std::collections::BTreeMap::new();
+    let mut focused_output = name.to_owned();
+    let mut retarget_requested = false;
     loop {
         if STOP.load(Ordering::Relaxed) {
-            return Ok(false);
+            return Ok(None);
         }
         let timeout = if let Some(wait) = lifecycle.wait_ms() {
-            wait
+            Some(Duration::from_millis(wait as u64))
         } else if ready && settled {
-            -1
+            None
+        } else if ready {
+            Some(next_frame.saturating_duration_since(Instant::now()))
         } else {
-            FRAME.as_millis() as i32
+            Some(FRAME)
         };
+        let timeout = timeout.map(|d| libc::timespec {
+            tv_sec: d.as_secs() as _,
+            tv_nsec: d.subsec_nanos() as _,
+        });
         let mut descriptors = [
             libc::pollfd {
                 fd: listener.as_raw_fd(),
@@ -975,10 +1271,11 @@ fn serve_once(root: &Path) -> Result<bool> {
         ];
         // SAFETY: descriptors is a writable array of pollfd records.
         let result = unsafe {
-            libc::poll(
+            libc::ppoll(
                 descriptors.as_mut_ptr(),
                 descriptors.len() as libc::nfds_t,
-                timeout,
+                timeout.as_ref().map_or(std::ptr::null(), |t| t as *const _),
+                std::ptr::null(),
             )
         };
         if result < 0 {
@@ -990,13 +1287,13 @@ fn serve_once(root: &Path) -> Result<bool> {
         }
         let child_exited = descriptors[1].revents != 0 || panel.child.try_wait()?.is_some();
         if descriptors[2].revents & (libc::POLLHUP | libc::POLLERR) != 0 {
-            return Ok(false);
+            return Ok(None);
         }
         if descriptors[2].revents & libc::POLLIN != 0 {
             let mut buffer = [0_u8; 8192];
             loop {
                 match events.read(&mut buffer) {
-                    Ok(0) => return Ok(false),
+                    Ok(0) => return Ok(None),
                     Ok(count) => event_buffer.extend_from_slice(&buffer[..count]),
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
                     Err(error) => return Err(error.into()),
@@ -1008,14 +1305,38 @@ fn serve_once(root: &Path) -> Result<bool> {
             while let Some(end) = event_buffer.iter().position(|byte| *byte == b'\n') {
                 // All other events are discarded without reading window titles or
                 // browser contents. Workspace changes include output removal.
-                if event_buffer[..end].starts_with(b"{\"WorkspacesChanged\":") {
-                    let outputs = niri("outputs")?;
-                    if outputs.get(name).and_then(|output| output.get("logical")) != Some(geometry)
+                let event = &event_buffer[..end];
+                if event.starts_with(b"{\"WorkspacesChanged\":") {
+                    output_check_pending = true;
+                    if let Ok(value) = serde_json::from_slice::<Value>(event)
+                        && let Some(workspaces) =
+                            value["WorkspacesChanged"]["workspaces"].as_array()
                     {
-                        // Recreate the panel on the current focused output only
-                        // if the user still intends it to be open.
-                        return Ok(lifecycle.output_changed());
+                        workspace_outputs.clear();
+                        for workspace in workspaces {
+                            if let (Some(id), Some(output)) =
+                                (workspace["id"].as_u64(), workspace["output"].as_str())
+                            {
+                                workspace_outputs.insert(id, output.to_owned());
+                                if workspace["is_focused"] == true {
+                                    focused_output = output.to_owned();
+                                }
+                            }
+                        }
                     }
+                } else if event.starts_with(b"{\"WorkspaceActivated\":") {
+                    if let Ok(value) = serde_json::from_slice::<Value>(event) {
+                        let value = &value["WorkspaceActivated"];
+                        if value["focused"] == true
+                            && let Some(output) = value["id"]
+                                .as_u64()
+                                .and_then(|id| workspace_outputs.get(&id))
+                        {
+                            focused_output = output.clone();
+                        }
+                    }
+                } else if event.starts_with(b"{\"ConfigLoaded\":") {
+                    output_check_pending = true;
                 }
                 event_buffer.drain(..=end);
             }
@@ -1038,57 +1359,61 @@ fn serve_once(root: &Path) -> Result<bool> {
                 let accepted = match action.as_deref() {
                     Some("toggle") | Some("close") => {
                         let opening = action.as_deref() == Some("toggle") && !lifecycle.opening;
+                        let changed = opening != lifecycle.opening;
                         lifecycle.target(opening);
+                        if opening && focused_output != name {
+                            retarget_requested = true;
+                        }
+                        if trace {
+                            eprintln!(
+                                "DF_MONITOR_REQUEST {}",
+                                json!({"ns":trace_ns(),"opening":opening})
+                            );
+                        }
                         if panel.shutdown_started {
                             // SIGINT cannot be undone; remember the latest intent
                             // while still acknowledging requests immediately.
                         } else if ready {
+                            if opening {
+                                panel.sampling(true)?;
+                            }
                             motion.target(opening, shown, hidden);
+                            next_frame = Instant::now();
                         } else {
                             motion.opening = opening;
                             motion.to = f64::from(if opening { shown } else { hidden });
                         }
-                        if !panel.shutdown_started {
+                        if !panel.shutdown_started && changed {
                             settled = false;
                         }
                         true
                     }
                     Some("status") => true,
                     Some("refresh") if !panel.shutdown_started && !child_exited => {
-                        if let Ok(preferences) = crate::ui_preferences::read(root) {
-                            let reduced = preferences["reducedMotion"].as_bool() == Some(true);
-                            (motion.opening_duration, motion.closing_duration) = durations(reduced);
-                            if reduced {
-                                motion.duration = Duration::ZERO;
-                            }
-                        }
-                        if ready {
-                            config(root, &paths, &settings, scale)?;
-                            rpc(
-                                &paths,
-                                panel.child.id(),
-                                "load-config",
-                                json!({"paths":[],"override":[],"ignore_overrides":false}),
-                            )?;
-                        }
-                        // SIGUSR2 would reload saved settings and discard any
-                        // unsaved btop changes. Its own theme updates next open.
+                        refresh_pending = true;
                         true
                     }
                     Some("refresh") => true,
                     _ => false,
                 };
-                let response = json!({"ok":accepted,"state":if panel.shutdown_started { "stopping" } else { motion.state(settled) },"output":name});
+                let response = json!({"ok":accepted,"state":if retarget_requested { "starting" } else if !ready { "warming" } else if panel.shutdown_started { "stopping" } else { motion.state(settled) },"output":name,"paused":panel.paused,"x":motion.x,"frame_period_ns":frame_period.as_nanos(),"renderer":if scene_slide { "scene" } else { "legacy" }});
                 let _ = writeln!(client, "{response}");
             }
         }
         // A toggle and child exit can become readable in the same poll. Apply
         // and acknowledge the pending intent before deciding whether to reopen.
+        if retarget_requested {
+            return Ok(Some(lifecycle.opening));
+        }
         if child_exited {
-            return Ok(panel.shutdown_started && lifecycle.opening);
+            return Ok((panel.shutdown_started && lifecycle.opening).then_some(true));
         }
         if !ready {
-            if initial_place(&paths, panel.child.id(), hidden)? {
+            if initial_place(&paths, panel.child.id(), hidden)?
+                && panel.capture_sampler()?
+                && panel.render_ready()?
+                && panel.prepare_placement()?
+            {
                 ready = true;
                 eprintln!(
                     "Monitor terminal ready in {} ms",
@@ -1097,7 +1422,11 @@ fn serve_once(root: &Path) -> Result<bool> {
                 motion.started = Instant::now();
                 if !lifecycle.opening {
                     settled = true;
-                    lifecycle.closed(Instant::now());
+                    if settings.keep_alive {
+                        panel.sampling(false)?;
+                    } else {
+                        lifecycle.closed(Instant::now());
+                    }
                 }
             } else if Instant::now() >= startup {
                 return Err(invalid(
@@ -1106,15 +1435,58 @@ fn serve_once(root: &Path) -> Result<bool> {
             }
             continue;
         }
-        if !settled {
+        if !settled && Instant::now() >= next_frame {
+            next_frame += frame_period;
+            if next_frame <= Instant::now() {
+                next_frame = Instant::now() + frame_period;
+            }
             settled = motion.sample();
             let x = motion.x.round() as i32;
             if x != last_x || settled {
-                place(&paths, panel.child.id(), x, settled && motion.opening)?;
+                if trace {
+                    eprintln!(
+                        "DF_MONITOR_FRAME {}",
+                        json!({"ns":trace_ns(),"x":x,"opening":motion.opening,"settled":settled})
+                    );
+                }
+                panel.place(x, settled && motion.opening && !benchmark)?;
                 last_x = x;
             }
             if settled && !motion.opening {
-                lifecycle.closed(Instant::now());
+                if settings.keep_alive {
+                    panel.sampling(false)?;
+                } else {
+                    lifecycle.closed(Instant::now());
+                }
+            }
+        }
+        if ready && settled && refresh_pending {
+            refresh_pending = false;
+            settings_restart_pending = self::settings(root)? != settings;
+            if let Ok(preferences) = crate::ui_preferences::read(root) {
+                let reduced = preferences["reducedMotion"].as_bool() == Some(true);
+                (motion.opening_duration, motion.closing_duration) = durations(reduced);
+            }
+            config(root, &paths, &settings, scale)?;
+            rpc(
+                &paths,
+                panel.child.id(),
+                "load-config",
+                json!({"paths":[],"override":[],"ignore_overrides":false}),
+            )?;
+        }
+        if ready && settled && !lifecycle.opening && settings_restart_pending {
+            return Ok(Some(false));
+        }
+        if settled && output_check_pending {
+            output_check_pending = false;
+            let outputs = niri("outputs")?;
+            if outputs.get(name).and_then(|output| output.get("logical")) != Some(geometry) {
+                return Ok(if settings.keep_alive {
+                    Some(lifecycle.output_changed())
+                } else {
+                    lifecycle.output_changed().then_some(true)
+                });
             }
         }
         if lifecycle.shutdown_due(Instant::now()) {
@@ -1128,7 +1500,7 @@ fn serve_once(root: &Path) -> Result<bool> {
             lifecycle.shutdown_until = Some(Instant::now() + Duration::from_secs(2));
         }
         if lifecycle.timed_out(Instant::now()) {
-            return Ok(lifecycle.opening);
+            return Ok(Some(lifecycle.opening));
         }
     }
 }
@@ -1136,6 +1508,45 @@ fn serve_once(root: &Path) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frame_cadence_uses_the_advertised_refresh_without_millisecond_rounding() {
+        assert_eq!(frame_period(279_961).as_nanos(), 3_571_926);
+        assert_eq!(frame_period(144_000).as_nanos(), 6_944_444);
+        assert_eq!(frame_period(60_000).as_nanos(), 16_666_666);
+        assert!(!frame_period(0).is_zero());
+    }
+
+    #[test]
+    fn compositor_queries_use_the_bounded_native_protocol() {
+        let (mut client, mut server) = UnixStream::pair().unwrap();
+        let thread = std::thread::spawn(move || {
+            assert_eq!(record(&mut server, 128).unwrap(), br#""Outputs""#);
+            server
+                .write_all(b"{\"Ok\":{\"Outputs\":{\"DP-1\":{\"current_mode\":0}}}}\n")
+                .unwrap();
+        });
+        assert_eq!(
+            niri_reply(&mut client, "Outputs").unwrap()["DP-1"]["current_mode"],
+            0
+        );
+        thread.join().unwrap();
+    }
+
+    #[test]
+    fn standalone_shells_cannot_claim_monitor_process_ownership() {
+        assert!(!owned_monitor_unit("0::/user.slice/session.scope"));
+        assert!(!owned_monitor_unit("0::/user.slice/other.service"));
+        assert!(!owned_monitor_unit(
+            "0::/user.slice/desktop-foundation-monitor-bench-fake.service"
+        ));
+        assert!(owned_monitor_unit(
+            "0::/user.slice/desktop-foundation-monitor.service"
+        ));
+        assert!(owned_monitor_unit(
+            "0::/user.slice/desktop-foundation-monitor-bench-0123456789abcdef0123456789abcdef.service"
+        ));
+    }
 
     #[test]
     fn startup_waits_for_listener_not_just_a_bound_socket() {
@@ -1272,12 +1683,57 @@ mod tests {
     }
 
     #[test]
+    fn repeated_reversals_keep_configured_duration_and_finite_motion() {
+        let mut motion = Motion {
+            x: 1920.0,
+            velocity: 0.0,
+            from: 1920.0,
+            initial_velocity: 0.0,
+            braking_seconds: 0.0,
+            to: 1920.0,
+            shown: 1200.0,
+            hidden: 1920.0,
+            started: Instant::now(),
+            duration: Duration::from_millis(180),
+            opening_duration: Duration::from_millis(240),
+            closing_duration: Duration::from_millis(180),
+            opening: false,
+        };
+        for index in 0..100 {
+            let opening = index % 2 == 0;
+            motion.target(opening, 1200, 1920);
+            let duration = if opening {
+                motion.opening_duration
+            } else {
+                motion.closing_duration
+            };
+            assert_eq!(motion.duration, duration);
+            assert_eq!(
+                motion.state(false),
+                if opening { "opening" } else { "closing" }
+            );
+            motion.started = Instant::now() - Duration::from_millis(3);
+            motion.sample();
+            assert!(motion.x.is_finite() && motion.velocity.is_finite());
+            assert!((1200.0..=1920.0).contains(&motion.x));
+            let started = motion.started;
+            motion.target(opening, 1200, 1920);
+            assert_eq!(motion.started, started);
+        }
+        motion.target(false, 1200, 1920);
+        motion.started = Instant::now() - Duration::from_secs(1);
+        assert!(motion.sample());
+        assert_eq!(motion.state(true), "closed");
+    }
+
+    #[test]
     fn reduced_motion_settles_at_each_endpoint_without_invalid_velocity() {
         let mut motion = Motion {
             x: 1200.0,
             velocity: 0.0,
             from: 1200.0,
             initial_velocity: 0.0,
+            braking_seconds: 0.0,
             to: 1920.0,
             shown: 1200.0,
             hidden: 1920.0,
@@ -1365,6 +1821,42 @@ mod tests {
     }
 
     #[test]
+    fn terminal_text_can_exceed_ack_limit_without_relaxing_acknowledgements() {
+        let directory =
+            std::env::temp_dir().join(format!("foundation-monitor-text-{}", std::process::id()));
+        fs::create_dir(&directory).unwrap();
+        let paths = Paths {
+            control: directory.join("control"),
+            kitty: directory.join("kitty"),
+            directory,
+        };
+        let listener = std::os::unix::net::UnixListener::bind(&paths.kitty).unwrap();
+        let worker = std::thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut client, _) = listener.accept().unwrap();
+                let mut request = Vec::new();
+                client.read_to_end(&mut request).unwrap();
+                let body =
+                    serde_json::to_vec(&json!({"ok":true,"data":"x".repeat(24000)})).unwrap();
+                client.write_all(b"\x1bP@kitty-cmd").unwrap();
+                client.write_all(&body).unwrap();
+                client.write_all(b"\x1b\\").unwrap();
+            }
+        });
+        assert_eq!(
+            rpc_mode(&paths, std::process::id(), "get-text", json!({}), true)
+                .unwrap()
+                .as_str()
+                .unwrap()
+                .len(),
+            24000
+        );
+        assert!(rpc_mode(&paths, std::process::id(), "load-config", json!({}), true).is_err());
+        worker.join().unwrap();
+        fs::remove_dir_all(&paths.directory).unwrap();
+    }
+
+    #[test]
     fn already_graceful_shutdown_does_not_wait_another_two_seconds() {
         let directory =
             std::env::temp_dir().join(format!("foundation-monitor-drop-{}", std::process::id()));
@@ -1380,6 +1872,10 @@ mod tests {
             child,
             paths: &paths,
             shutdown_started: true,
+            paused: false,
+            sampler: None,
+            placement: Placement::Legacy,
+            interactive: false,
         });
         assert!(started.elapsed() < Duration::from_secs(1));
         // SAFETY: checking whether our already-reaped child PID still exists.

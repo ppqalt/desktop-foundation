@@ -43,7 +43,7 @@ PanelWindow {
     Rectangle {
         anchors.fill: parent
         radius: height / 2
-        color: Material.colors.surface_container_low
+        color: Theme.surface(Material.colors.surface_container_low)
         border.width: 1
         border.color: Qt.alpha(Material.colors.primary, 0.65)
         SurfaceOutline {

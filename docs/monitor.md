@@ -10,7 +10,9 @@ and no shadow. Inner padding keeps the terminal content away from the edges.
 Both sidebars and the centered widgets use the same shell surface router.
 Sidebar shortcuts now send one shell IPC call without a preliminary readiness
 probe; failures are reported without retrying a toggle. Native Kitty/btop
-startup remains on demand, with no hidden sampler retained.
+renderer warms in the background. The owned btop process stops while hidden;
+the renderer and control socket remain available. Set `keep_alive = false` to
+restore retirement after close.
 Sidebars stay open while other widgets open, and can coexist with each other.
 Their own toggle or explicit close action dismisses them. Requests are serialized while
 the terminal starts, and btop's native save sequence remains intact. The monitor
@@ -26,7 +28,7 @@ input is disabled during the slide. No Kitty keyboard grab or hide-on-focus-loss
 `config/monitor.toml` sets the width, font size, opening and closing durations,
 corner radius, padding, background opacity and the initial btop update interval. The default is 720 logical pixels,
 a 10-point font, a 240 ms opening, a 180 ms close, 14-pixel corners, 12-pixel inner
-padding, 75% background opacity and two-second sampling for a new default profile.
+padding, the shared 50% background opacity and two-second sampling for a new default profile.
 Imported or saved btop settings control sampling after that. The panel fills the output's height with no top
 or bottom inset, and reaches the right edge. Only the inward-facing corners are
 rounded. btop's full layout needs at least
@@ -65,8 +67,8 @@ Deployment prepares the shader without opening a window. The panel has its own
 Kitty cache, so other terminal effects cannot evict it. A small Rust compiler
 proxy caches Slang's version query against the installed compiler and library
 metadata, and forwards compilation unchanged. Upgrading either invalidates the
-version cache. This avoids loading Slang on each warm open, without retaining a
-hidden terminal or system sampler.
+version cache. This avoids loading Slang on each warm open, without recompiling it on each opening. The retained sampler is stopped while
+hidden.
 
 Kitty's isolated configuration is stored in the desktop's runtime directory.
 btop owns a persistent `$XDG_CONFIG_HOME/desktop-foundation/monitor/btop.conf`
@@ -77,11 +79,12 @@ otherwise a default profile is created. The source files remain untouched.
 
 The initial import selects the wallpaper theme, sets `theme_background = false`
 and enables `save_config_on_exit`. Later launches never rewrite the profile or
-override its update interval. Adjust settings in btop's native menu; q or Super+X
-saves them. Disabling btop's save-on-exit option deliberately disables saving.
+override its update interval. Adjust settings in btop's native menu; q or session shutdown saves them. With `keep_alive = false`, Super+X also
+exits and saves. The default animated close preserves changes in memory until
+normal shutdown. Disabling btop's save-on-exit option deliberately disables saving.
 Kitty's `background_opacity` affects the background alone, retaining opaque text.
 
-New theme revisions are read on opening. `scripts/monitor refresh` updates the
+Theme revisions are coalesced after motion settles. `scripts/monitor refresh` updates the
 terminal palette without reloading btop's saved settings over unsaved changes;
 btop's own theme colors update next time it opens.
 

@@ -9,6 +9,7 @@ ColumnLayout {
     id: root
     required property string backend
     property bool active: true
+    property bool retainPreviews: false
     property var entries: []
     property string currentPath: ""
     property string requestedPath: ""
@@ -195,7 +196,7 @@ ColumnLayout {
                     Image {
                         id: image
                         anchors.fill: parent
-                        source: root.active && tile.nearViewport ? root.previewUrls[tile.modelData.path] || "" : ""
+                        source: (root.active || root.retainPreviews) && tile.nearViewport ? root.previewUrls[tile.modelData.path] || "" : ""
                         sourceSize.width: Math.ceil(tile.width * (Screen.devicePixelRatio || 1))
                         sourceSize.height: Math.ceil(tile.height * (Screen.devicePixelRatio || 1))
                         fillMode: Image.PreserveAspectCrop

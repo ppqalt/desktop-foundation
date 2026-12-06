@@ -28,7 +28,7 @@ printf '%s\n' 'repo-one 1 -> 2' 'repo-two 1 -> 2' >"$base/state/arch-update/last
 printf '%s\n' 'aur-one 1 -> 2' >"$base/state/arch-update/last_updates_check_aur"
 : >"$base/state/arch-update/last_updates_check_flatpak"
 printf '%s\n' '1000000000' '2026-11-08 00:00:00' >"$base/state/arch-update/last_updates_check_time"
-perl -0pe 's/PanelWindow \{/Window {/; s/    anchors \{\n        top: true\n        bottom: true\n        left: true\n    \}\n//; s/^    (?:screen:|implicitWidth:|margins.left:|exclusionMode:|WlrLayershell\.).*\n//mg' "$root/shell/surfaces/ControlCenter.qml" >"$base/shell/surfaces/ControlCenterFixture.qml"
+perl -0pe 's/PanelWindow \{/Window {/; s/    anchors \{\n        top: true\n        bottom: true\n        left: true\n    \}\n//; s/^    (?:screen:|implicitWidth:|margins.left:|mask:|BackgroundEffect\.|exclusionMode:|WlrLayershell\.).*\n//mg' "$root/shell/surfaces/ControlCenter.qml" >"$base/shell/surfaces/ControlCenterFixture.qml"
 if [[ ${DF_CONTROL_COALESCE_TEST:-0} == 1 ]]; then
 	cp "$root/tests/qml/control-center-coalescing.qml" "$base/shell.qml"
 elif [[ ${DF_CONTROL_KEYBOARD_TEST:-0} == 1 ]]; then
@@ -37,6 +37,8 @@ elif [[ ${DF_CONTROL_LIVE_TEST:-0} == 1 ]]; then
 	cp "$root/tests/qml/control-center-live.qml" "$base/shell.qml"
 elif [[ ${DF_CONTROL_MEMORY_TEST:-0} == 1 ]]; then
 	cp "$root/tests/qml/control-center-memory.qml" "$base/shell.qml"
+elif [[ ${DF_CONTROL_RETAINED_TEST:-0} == 1 ]]; then
+	cp "$root/tests/qml/sidebar-retained.qml" "$base/shell.qml"
 elif [[ ${DF_CONTROL_OPENING_TEST:-0} == 1 ]]; then
 	cp "$root/tests/qml/sidebar-opening.qml" "$base/shell.qml"
 else
@@ -155,6 +157,10 @@ fi
 if ! rg -q 'CONTROL_RESULT \{"failures":0\}' "$base/log" || rg -q 'CONTROL_FAIL|CONTROL_TIMEOUT|TypeError|ReferenceError|ERROR|QML (Warning|Error)|Qt Quick Layouts: Detected recursive|FAIL!|QtQuickTest::fail' "$base/log"; then
 	cat "$base/log" >&2
 	exit 1
+fi
+if [[ ${DF_CONTROL_RETAINED_TEST:-0} == 1 ]]; then
+	printf '%s\n' 'PASS retained sidebar lifecycle, reversal, parked rendering and fresh hidden state'
+	exit 0
 fi
 if [[ ${DF_CONTROL_COALESCE_TEST:-0} == 1 ]]; then
 	rg COALESCE_WRITES "$base/log"

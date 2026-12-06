@@ -75,7 +75,7 @@ verify measurements through Google's official implementation rather than guessin
 - Keep the graphite base with wallpaper-derived Material roles; never substitute
   an arbitrary blue or pink for a generated semantic role.
 - Left control center and right monitor use existing mirrored 720px/full-height
-  geometry, 12px padding, 14px inner corners and 75% panel opacity. Their existing
+  geometry, 12px padding, 14px inner corners and shared 50% background opacity. Their existing
   240ms/180ms reversible slide is a desktop adaptation, not a Google spring token.
 - Ordinary centered overlays use the common fade/scale presentation. Volume
   values and bar width update immediately; its only animation is a 100ms fade.

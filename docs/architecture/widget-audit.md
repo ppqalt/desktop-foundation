@@ -194,3 +194,17 @@ audio columns, Application volumes, Recording, Replay, all three Cachy Update
 buttons and Wallpapers, then back upward. No focus is assigned between those
 walk steps. Additional physical QMP key events in the VM confirm Details → Check
 → Update and reverse traversal, row-edge clamping and return through audio.
+
+## Sidebar retention and effect regions (2026-12-05)
+
+Control Center retains its QML tree, parks the unmapped surface after closing,
+and animates scene translation inside fixed surface geometry. Its rounded blur
+and input regions derive from the same progress value. Reversal brakes momentum
+without collapsing duration or jumping position and velocity. Shared surface opacity defaults to 50%; nested
+Control Center groups use a light tonal fill.
+
+The native monitor retains Kitty and stops its verified btop child while hidden.
+Warm controls use its socket; sampling and deferred settings work remain outside
+motion. It still moves layer margins because Kitty lacks a joint scene/input/blur
+transform API. This is a remaining architecture gap, not fixed-surface parity.
+See [sidebar consistency](../sidebar-consistency.md) for measurements and limits.

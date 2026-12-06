@@ -10,94 +10,137 @@ ShellRoot {
         visible: true
         width: 540
         height: 1300
+
         ControlAction {
             id: action
+
             objectName: "animated-action"
             x: 200
             width: 160
             text: "Open"
             compact: true
         }
+
         ControlSwitch {
             id: toggle
+
             text: "Motion switch"
             onClicked: marked = !marked
         }
+
         FoundationSlider {
             id: slider
+
             y: 60
             width: 400
             value: 50
         }
+
         ControlChoice {
             id: choice
+
             x: 410
             width: 120
             flat: true
             model: ["Desktop", "Microphone"]
         }
+
         MotionGallery {
             id: gallery
+
             y: 115
             width: 500
         }
+
         WallpaperGrid {
             id: wallpapers
+
             y: 900
             width: 500
             backend: Quickshell.env("DF_FOUNDATION_ROOT") + "/tools/fixtures/gallery-backend"
         }
+
         StateLayer {
             id: pulseExample
+
             width: 48
             height: 48
             anchors.fill: undefined
             color: "white"
         }
+
         Item {
             id: presentation
         }
+
         Rectangle {
             id: effects
+
             property bool lit: false
+
             color: lit ? "white" : "black"
             opacity: lit ? 1 : 0
+
             Behavior on color {
-                SurfaceColorAnimation {}
+                SurfaceColorAnimation {
+                }
+
             }
+
             Behavior on opacity {
-                SurfaceAnimation {}
+                SurfaceAnimation {
+                }
+
             }
+
         }
+
     }
+
     Component {
         id: springComponent
+
         SpringValue {
             property int completions: 0
+
             onSettled: completions++
         }
+
     }
+
     Component {
         id: transitionComponent
-        ContentTransition {}
+
+        ContentTransition {
+        }
+
     }
+
     SidebarMotion {
         id: sidebar
+
         property int completions: 0
+
         onSettled: completions++
     }
+
     PopupLifecycle {
         id: popup
-        targetItem: presentation
+
         property int completions: 0
+
+        targetItem: presentation
         onFinished: completions++
     }
+
     ContentTransition {
         id: pages
+
         property int commits: 0
         property int completions: 0
         property bool committedWhileVisible: false
         property string redirect: ""
+
         onCommitted: {
             commits++;
             committedWhileVisible = committedWhileVisible || opacity !== 0;
@@ -109,16 +152,17 @@ ShellRoot {
         }
         onSettled: completions++
     }
+
     TestCase {
-        name: "SharedMotion"
-        when: true
         function initTestCase() {
             tryCompare(Theme.motionPreference, "running", false, 1500);
             Theme.reducedMotion = false;
         }
+
         function init() {
             Theme.reducedMotion = false;
         }
+
         function test_button_pointer_keyboard_and_repeated_feedback() {
             const feedback = action.transform[0];
             mousePress(action, action.width / 2, action.height / 2);
@@ -137,6 +181,7 @@ ShellRoot {
             compare(feedback.compression, 0);
             verify(!feedback.pulsing);
         }
+
         function test_content_reveal_retains_exit_but_blocks_hidden_input() {
             const button = findChild(gallery, "motion-details-toggle");
             const reveal = findChild(gallery, "motion-details-reveal");
@@ -160,6 +205,7 @@ ShellRoot {
             compare(reveal.progress, 0);
             verify(!reveal.visible);
         }
+
         function test_page_pane_preserves_button_feedback_and_blocks_second_input() {
             const pane = findChild(gallery, "motion-page-transition");
             const button = findChild(gallery, "motion-page-toggle");
@@ -167,7 +213,9 @@ ShellRoot {
             pane.request("overview", false);
             Theme.reducedMotion = false;
             let activations = 0;
-            const count = () => activations++;
+            const count = () => {
+                return activations++;
+            };
             button.clicked.connect(count);
             button.forceActiveFocus(Qt.TabFocusReason);
             keyClick(Qt.Key_Return);
@@ -190,6 +238,7 @@ ShellRoot {
             tryCompare(pane, "phase", "idle", 1000);
             compare(pane.currentKey, "audio");
         }
+
         function test_hidden_page_never_steals_focus_on_exit_or_cancel() {
             const pane = findChild(gallery, "motion-page-transition");
             Theme.reducedMotion = true;
@@ -209,9 +258,10 @@ ShellRoot {
             pane.visible = true;
             verify(action.activeFocus);
         }
+
         function test_initial_page_does_not_animate_or_commit() {
             const pane = createTemporaryObject(transitionComponent, null, {
-                initialKey: "main"
+                "initialKey": "main"
             });
             compare(pane.currentKey, "main");
             compare(pane.requestedKey, "main");
@@ -220,6 +270,7 @@ ShellRoot {
             compare(pane.offset, 0);
             verify(!pane.running);
         }
+
         function test_page_commit_can_request_another_destination() {
             Theme.reducedMotion = true;
             pages.request("overview", false);
@@ -245,6 +296,7 @@ ShellRoot {
             compare(pages.commits, commits + 4);
             compare(pages.completions, completions + 2);
         }
+
         function test_page_back_slides_opposite_and_retargets_exit() {
             const pane = createTemporaryObject(transitionComponent, null);
             pane.request("audio", true);
@@ -266,12 +318,15 @@ ShellRoot {
             pane.request("network", false);
             compare(pane.offset, offset); // No jump when the latest intent reverses.
             compare(pane.opacity, opacity);
-            tryVerify(() => pane.offset > 0, 150);
+            tryVerify(() => {
+                return pane.offset > 0;
+            }, 150);
             tryCompare(pane, "currentKey", "network", 500);
             tryCompare(pane, "phase", "idle", 1000);
             compare(pane.offset, 0);
             compare(pane.opacity, 1);
         }
+
         function test_page_handoff_latest_intent_and_reversal() {
             Theme.reducedMotion = true;
             pages.request("overview", false);
@@ -307,6 +362,7 @@ ShellRoot {
             wait(180);
             compare(pages.completions, completions + 1);
         }
+
         function test_rapid_click_pulse_finishes_and_respects_reduced_motion() {
             pulseExample.pressed = true;
             pulseExample.pressed = false;
@@ -321,28 +377,33 @@ ShellRoot {
             verify(!pulseExample.pulse);
             compare(pulseExample.opacity, 0);
         }
+
         function test_wallpaper_pointer_does_not_leave_keyboard_outline() {
-            tryVerify(() => findChild(wallpapers, "wallpaper-1") !== null, 1500);
+            tryVerify(() => {
+                return findChild(wallpapers, "wallpaper-1") !== null;
+            }, 1500);
             const tile = findChild(wallpapers, "wallpaper-1");
             tile.forceActiveFocus(Qt.TabFocusReason);
             verify(tile.visualFocus);
             mouseClick(tile, tile.width / 2, tile.height / 2);
             verify(!tile.visualFocus);
-            tryVerify(() => !wallpapers.busy, 1500);
+            tryVerify(() => {
+                return !wallpapers.busy;
+            }, 1500);
             verify(!tile.visualFocus);
         }
+
         function test_spring_parameters_and_completion() {
             for (const name of Object.keys(Material.springs)) {
                 const spring = createTemporaryObject(springComponent, null, {
-                    motion: name,
-                    targetValue: 24
+                    "motion": name,
+                    "targetValue": 24
                 });
                 compare(spring.value, 24); // No unsolicited startup animation.
                 verify(!spring.running);
                 spring.targetValue = 8;
                 verify(spring.running);
-                for (let i = 0; i < 300 && spring.running; i++)
-                    spring.sample(1 / 144);
+                for (let i = 0; i < 300 && spring.running; i++) spring.sample(1 / 144)
                 compare(spring.value, 8);
                 compare(spring.velocity, 0);
                 compare(spring.completions, 1);
@@ -350,6 +411,7 @@ ShellRoot {
                 compare(spring.completions, 1);
             }
         }
+
         function test_retarget_preserves_position_and_velocity() {
             const spring = createTemporaryObject(springComponent, null);
             spring.targetValue = 100;
@@ -369,11 +431,12 @@ ShellRoot {
             compare(spring.completions, 1);
             verify(!spring.running);
         }
+
         function test_refresh_rates_and_non_bouncing_effects() {
             const values = [];
             for (const rate of [30, 60, 144]) {
                 const spring = createTemporaryObject(springComponent, null, {
-                    motion: "fastEffects"
+                    "motion": "fastEffects"
                 });
                 spring.targetValue = 1;
                 let previous = 0;
@@ -387,7 +450,41 @@ ShellRoot {
             fuzzyCompare(values[0], values[1], 0.001);
             fuzzyCompare(values[1], values[2], 0.001);
         }
+
+        function test_sidebar_reversal_preserves_duration_and_state() {
+            Theme.reducedMotion = false;
+            sidebar.move(false);
+            sidebar.sample(1);
+            compare(sidebar.phase, "closed");
+            sidebar.move(true);
+            compare(sidebar.phase, "opening");
+            sidebar.sample(0.08);
+            const position = sidebar.position;
+            sidebar.move(false);
+            compare(sidebar.position, position);
+            compare(sidebar.seconds, sidebar.closingMs / 1000);
+            compare(sidebar.phase, "closing");
+            sidebar.sample(0.01);
+            const elapsed = sidebar.elapsed;
+            sidebar.move(false);
+            compare(sidebar.elapsed, elapsed);
+            for (let i = 0; i < 100; ++i) {
+                const before = sidebar.position;
+                sidebar.move(i % 2 === 0);
+                compare(sidebar.position, before);
+                compare(sidebar.seconds, (i % 2 === 0 ? sidebar.openingMs : sidebar.closingMs) / 1000);
+                sidebar.sample(0.00357);
+                verify(sidebar.position >= 0 && sidebar.position <= 1);
+            }
+            sidebar.move(false);
+            sidebar.sample(1);
+            compare(sidebar.phase, "closed");
+        }
+
         function test_reduced_motion_during_spring_and_sidebar() {
+            Theme.reducedMotion = false;
+            sidebar.move(false);
+            sidebar.sample(1);
             const spring = createTemporaryObject(springComponent, null);
             spring.targetValue = 1;
             sidebar.move(true);
@@ -403,6 +500,7 @@ ShellRoot {
             compare(sidebar.position, 0);
             compare(sidebar.completions, done + 1);
         }
+
         function test_popup_reduced_motion_during_exit() {
             popup.present();
             popup.framePresented();
@@ -417,6 +515,7 @@ ShellRoot {
             compare(popup.completions, done + 1);
             verify(!popup.closing && !popup.finishedSent);
         }
+
         function test_real_switch_and_slider_hold() {
             toggle.marked = false;
             mousePress(toggle, 30, 24);
@@ -425,7 +524,9 @@ ShellRoot {
             mouseRelease(toggle, 30, 24);
             verify(toggle.marked);
             const thumb = findChild(toggle, "control-switch-thumb");
-            tryVerify(() => Math.abs(thumb.width - 24) < 0.01 && Math.abs(thumb.x - 24) < 0.01, 1500);
+            tryVerify(() => {
+                return Math.abs(thumb.width - 24) < 0.01 && Math.abs(thumb.x - 24) < 0.01;
+            }, 1500);
             mousePress(slider, 200, 24);
             mouseMove(slider, 280, 24, 40);
             verify(slider.pressed);
@@ -433,6 +534,7 @@ ShellRoot {
             mouseRelease(slider, 280, 24);
             verify(!slider.pressed);
         }
+
         function test_flat_choice_and_chevron_retarget() {
             compare(choice.background.color, Qt.rgba(0, 0, 0, 0));
             const chevron = findChild(choice, "choice-chevron");
@@ -450,12 +552,15 @@ ShellRoot {
             verify(choice.popup.visible && choice.popup.dismissing);
             verify(!choice.popup.contentItem.enabled);
             choice.popup.open();
-            tryVerify(() => Math.abs(chevron.rotation + 90) < 0.001, 1500);
+            tryVerify(() => {
+                return Math.abs(chevron.rotation + 90) < 0.001;
+            }, 1500);
             choice.popup.close();
             Theme.reducedMotion = true;
             compare(chevron.rotation, 90);
             tryCompare(choice.popup, "visible", false, 100);
         }
+
         function test_effects_complete_when_reduced_motion_changes() {
             effects.lit = true;
             wait(25);
@@ -467,6 +572,7 @@ ShellRoot {
             compare(effects.opacity, 0);
             compare(effects.color, Qt.rgba(0, 0, 0, 1));
         }
+
         function test_gallery_runs_production_lifecycle() {
             const button = findChild(gallery, "motion-sidebar-toggle");
             const popupButton = findChild(gallery, "motion-popup-toggle");
@@ -477,7 +583,9 @@ ShellRoot {
             button.clicked();
             wait(20);
             button.clicked();
-            tryVerify(() => gallery.sidebarCompletions > done, 1000);
+            tryVerify(() => {
+                return gallery.sidebarCompletions > done;
+            }, 1000);
             verify(gallery.sidebarOpen);
             popupButton.clicked();
             wait(40);
@@ -490,6 +598,7 @@ ShellRoot {
             popupButton.clicked();
             tryCompare(gallery, "popupCompletions", retired + 1, 1000);
         }
+
         function test_popup_reopen_and_blocked_cleanup() {
             popup.present();
             popup.framePresented();
@@ -509,9 +618,14 @@ ShellRoot {
             popup.finishIfReady();
             compare(popup.completions, done + 1);
         }
+
         function cleanupTestCase() {
             console.log("MOTION_TEST_OK");
             Quickshell.quit();
         }
+
+        name: "SharedMotion"
+        when: true
     }
+
 }

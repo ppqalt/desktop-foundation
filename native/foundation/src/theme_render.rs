@@ -187,6 +187,16 @@ pub fn niri(root: &Path, profile: &str, semantic: Option<&Value>) -> Result<Stri
         return Err(invalid("Monitor radius must be from 0 to 32"));
     }
     let mut text = fs::read_to_string(root.join("theme/templates/niri.kdl.in"))?;
+    text = text.replace(
+        "@monitor_slide@",
+        if !crate::niri_package::stock_recovery_active()?
+            && crate::niri_features::layer_slide_supported()?
+        {
+            "slide-from \"right\""
+        } else {
+            ""
+        },
+    );
     if crate::ui_preferences::animations_disabled(root)? {
         text = text.replacen("animations {", "animations {\n    off;", 1);
     }
@@ -684,6 +694,25 @@ pub fn render(root: &Path, target: &Path, p: &Value, profile: &str, reset: bool)
             notifications = notifications.replace(old, &value);
         }
     }
+    let alpha = crate::config_layers::desktop(root)?.settings["appearance"]["surface_opacity"]
+        .as_f64()
+        .unwrap_or(0.5);
+    notifications = notifications
+        .lines()
+        .map(|line| {
+            if let Some(color) = line.strip_prefix("background-color=") {
+                format!(
+                    "background-color={}{:02x}",
+                    &color[..7],
+                    (alpha * 255.0).round() as u8
+                )
+            } else {
+                line.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
     write(&target.join("notifications.conf"), &notifications)?;
     write_json(&target.join("semantic.json"), p)?;
     let mut shell_palette = p.clone();

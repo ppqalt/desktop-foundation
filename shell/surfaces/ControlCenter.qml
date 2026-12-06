@@ -23,9 +23,12 @@ PanelWindow {
     property bool handoff: false
     property bool superseded: false
     property bool closeReported: false
+    property bool autoPresent: true
+    property bool retainWhileHidden: false
     property bool contentReady: false
-    visible: !superseded
-    property bool closing: false
+    property bool parked: !autoPresent
+    visible: !superseded && !parked
+    property bool closing: !autoPresent
     property string nextSurface: ""
     property string page: "overview"
     property var returnFocus: null
@@ -39,7 +42,7 @@ PanelWindow {
     property bool networkFresh: false
     readonly property bool refreshingRemembered: Object.keys(stateData).length > 0 && (!receivedSnapshot || ((!audioFresh || !networkFresh) && status.running))
     function applyRemembered(): void {
-        if (closing || superseded || !rememberedState)
+        if ((closing && !retainWhileHidden) || superseded || !rememberedState)
             return;
         if (rememberedState.live) {
             applyLive();
@@ -55,7 +58,7 @@ PanelWindow {
         stateData = next;
     }
     function applyLive(): void {
-        if (closing || superseded || !rememberedState?.live)
+        if ((closing && !retainWhileHidden) || superseded || !rememberedState?.live)
             return;
         const value = rememberedState.current;
         const next = {};
@@ -144,9 +147,32 @@ PanelWindow {
         bottom: true
         left: true
     }
-    // Keep one pixel mapped during entrance so the Wayland frame clock can
-    // drive the first frame; closing reaches the edge and unloads the surface.
-    margins.left: Math.round(-width * (1 - motion.position)) + (!closing && motion.position === 0 ? 1 : 0)
+    // Keep the Wayland geometry fixed. Only the scene item translates: moving
+    // a parked layer outside the output throttles its first frame callbacks.
+    margins.left: 0
+    property Region sidebarInput: Region {
+        intersection: Intersection.Intersect
+        x: sidebarBlur.x
+        width: !root.parked && !root.closing ? sidebarBlur.width : 0
+        height: root.height
+        topLeftRadius: 0
+        bottomLeftRadius: 0
+        topRightRadius: root.sidebarStyle.radius
+        bottomRightRadius: root.sidebarStyle.radius
+    }
+    mask: sidebarInput
+    BackgroundEffect.blurRegion: sidebarBlur
+    property Region sidebarBlur: Region {
+        intersection: Intersection.Intersect
+        x: Math.round(-root.width * (1 - motion.position))
+        width: motion.position > 0 && !root.parked ? root.width : 0
+        height: root.height
+        topLeftRadius: 0
+        bottomLeftRadius: 0
+        topRightRadius: root.sidebarStyle.radius
+        bottomRightRadius: root.sidebarStyle.radius
+    }
+    readonly property string animationState: motion.phase
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.namespace: "desktop-foundation:control-center"
     WlrLayershell.layer: WlrLayer.Overlay
@@ -156,7 +182,7 @@ PanelWindow {
         // Project the shell's current values before the window's first frame.
         root.applyRemembered();
         Qt.callLater(() => {
-            if (root.closing || root.superseded)
+            if (!root.autoPresent || root.closing || root.superseded)
                 return;
             root.applyRemembered();
             if (!root.wallpaperOnly)
@@ -193,7 +219,11 @@ PanelWindow {
             visible: !closing,
             closing: closing,
             progress: motion.position,
+            animationState: motion.phase,
+            blurWidth: sidebarBlur.width,
+            inputWidth: sidebarInput.width,
             contentReady: contentReady,
+            parked: parked,
             moving: motion.running,
             audioFresh: audioFresh,
             networkFresh: networkFresh,
@@ -211,6 +241,9 @@ PanelWindow {
         };
     }
     function present(): void {
+        if (!closing && (motion.running || motion.position === 1))
+            return;
+        parked = false;
         requestRevision++;
         closeReported = false;
         initialFocus = true;
@@ -247,6 +280,7 @@ PanelWindow {
     function finishClose(): void {
         if (closing && !closeReported && !motion.running && !busy && queue.length === 0 && audioQueue.length === 0) {
             closeReported = true;
+            parked = true;
             dismissed(nextSurface);
         }
     }
@@ -348,9 +382,10 @@ PanelWindow {
         openingMs: root.sidebarStyle.openingMs
         closingMs: root.sidebarStyle.closingMs
         onSettled: open => {
-            if (!open)
+            if (!open) {
+                root.parked = true;
                 root.finishClose();
-            else {
+            } else {
                 root.contentReady = true;
                 root.refresh();
             }
@@ -456,7 +491,11 @@ PanelWindow {
     }
     Rectangle {
         id: card
+        opacity: motion.position > 0 ? 1 : 0
         anchors.fill: parent
+        transform: Translate {
+            x: -root.width * (1 - motion.position)
+        }
         topLeftRadius: 0
         bottomLeftRadius: 0
         topRightRadius: root.sidebarStyle.radius
@@ -477,7 +516,7 @@ PanelWindow {
         // The non-modal desktop frame retains its shared btop geometry/alpha.
         // M3 content cards are opaque so wallpaper never changes text contrast.
         property color baseColor: Material.colors.surface ?? "#141218"
-        color: Theme.oled ? baseColor : Qt.rgba(baseColor.r, baseColor.g, baseColor.b, root.sidebarStyle.opacity)
+        color: Qt.alpha(baseColor, root.sidebarStyle.opacity)
         FocusScope {
             id: focusScope
             objectName: "controlCenterFocusScope"
@@ -828,6 +867,7 @@ PanelWindow {
                                 visible: root.page === "overview"
                                 WallpaperGrid {
                                     id: wallpapers
+                                    retainPreviews: root.retainWhileHidden
                                     Layout.fillWidth: true
                                     active: !root.closing && root.contentReady && !motion.running && visible
                                     backend: root.backend

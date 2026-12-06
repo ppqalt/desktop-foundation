@@ -160,6 +160,17 @@ pub fn desktop(root: &Path) -> Result<Effective> {
     if !v["appearance"]["oled"].is_boolean() {
         return Err(invalid("appearance.oled must be true or false"));
     }
+    for key in ["surface_opacity", "nested_opacity"] {
+        if v["appearance"].get(key).is_some_and(|value| {
+            !value
+                .as_f64()
+                .is_some_and(|alpha| alpha.is_finite() && (0.0..=1.0).contains(&alpha))
+        }) {
+            return Err(invalid(format!(
+                "appearance.{key} must be between zero and one"
+            )));
+        }
+    }
     if !v["motion"]["animations"].is_boolean() {
         return Err(invalid("motion.animations must be true or false"));
     }

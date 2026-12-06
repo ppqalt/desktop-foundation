@@ -13,13 +13,17 @@ QtObject {
     property real velocity: 0
     property real start: 0
     property real initialVelocity: 0
+    property real brakingSeconds: 0
     property real destination: 0
     property real seconds: 0.24
     property real elapsed: 0
     property bool opening: false
     readonly property bool running: frames.running || awaitingFrame
+    readonly property string phase: running ? (opening ? "opening" : "closing") : (position === 1 ? "open" : "closed")
     signal settled(bool open)
     function move(open: bool): void {
+        if (!Theme.reducedMotion && ((running && opening === open) || (!running && position === (open ? 1 : 0))))
+            return;
         if (awaitingFrame && !open) {
             awaitingFrame = false;
             frames.running = false;
@@ -43,6 +47,7 @@ QtObject {
         initialVelocity = velocity;
         destination = open ? 1 : 0;
         seconds = (open ? openingMs : closingMs) / 1000;
+        brakingSeconds = 0;
         const distance = destination - start;
         const speed = Math.abs(initialVelocity);
         if (speed > 0) {
@@ -52,7 +57,10 @@ QtObject {
                 velocity = 0;
             } else {
                 const maximum = initialVelocity * distance < 0 ? 27 / 4 * room / speed : 3 * Math.abs(distance) / speed;
-                seconds = Math.min(seconds, maximum);
+                if (seconds > maximum) {
+                    const brakingRoom = initialVelocity * distance > 0 ? Math.min(room, Math.abs(distance) / 2) : room;
+                    brakingSeconds = Math.min(seconds / 4, brakingRoom / speed);
+                }
             }
         }
         elapsed = 0;
@@ -68,6 +76,19 @@ QtObject {
             velocity = 0;
             frames.running = false;
             settled(opening);
+            return;
+        }
+        if (brakingSeconds > 0) {
+            if (elapsed < brakingSeconds) {
+                position = start + initialVelocity * elapsed * (1 - elapsed / (2 * brakingSeconds));
+                velocity = initialVelocity * (1 - elapsed / brakingSeconds);
+            } else {
+                const from = start + initialVelocity * brakingSeconds / 2;
+                const remaining = seconds - brakingSeconds;
+                const u = (elapsed - brakingSeconds) / remaining;
+                position = from + (destination - from) * (3 * u * u - 2 * u * u * u);
+                velocity = (destination - from) * (6 * u - 6 * u * u) / remaining;
+            }
             return;
         }
         const distance = destination - start;

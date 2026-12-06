@@ -1124,7 +1124,7 @@ ShellRoot {
             }
             function test_shared_roles() {
                 compare(card.radius, Material.shape.extraLarge);
-                compare(card.color, Material.colors.surface_container_low);
+                compare(card.color, Theme.surface(Material.colors.surface_container_low));
                 compare(card.border.width, 1);
                 compare(card.border.color, Qt.alpha(Material.colors.primary, 0.65));
                 tryCompare(setting, "color", Material.colors.secondary_container);

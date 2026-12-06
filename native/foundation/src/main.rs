@@ -222,8 +222,7 @@ fn run() -> Result<()> {
             ])
         }
         Some("control-center") if args.as_slice() == ["control-center", "toggle"] => {
-            let style = monitor::sidebar_style(&root)?;
-            shell::call_now(&root, &["toggleControlCenter".into(), style.to_string()])
+            shell::call_now(&root, &["toggleControlCenterFast".into()])
         }
         Some("control-center") if args.as_slice() == ["control-center", "watch"] => {
             control_center::live::run()
@@ -251,6 +250,9 @@ fn run() -> Result<()> {
             "toggle-native" => monitor::toggle(&root),
             "close" => monitor::close(&root),
             "serve" => monitor::serve(&root),
+            "serve-warm" => monitor::serve_warm(&root),
+            "warm" => monitor::warm(&root),
+            "style" => print_json(&monitor::sidebar_style(&root)?),
             "status" => print_json(&monitor::status(&root)?),
             "refresh" => monitor::refresh(&root),
             "prepare" => monitor::prepare(&root),

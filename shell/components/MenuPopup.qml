@@ -25,6 +25,6 @@ Popup {
     }
     background: SurfaceCard {
         radius: Material.shape.small
-        color: Material.colors.surface_container
+        color: Theme.surface(Material.colors.surface_container)
     }
 }

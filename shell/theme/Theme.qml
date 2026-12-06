@@ -7,6 +7,9 @@ QtObject {
     id: root
     property bool reducedMotion: Quickshell.env("DF_REDUCED_MOTION") === "1"
     property bool oled: false
+    property real surfaceOpacity: 0.50
+    property real nestedOpacity: 0.04
+    function surface(color): color { return Qt.alpha(color, surfaceOpacity); }
     function refreshMotionPreference(): void {
         if (!motionPreference.running)
             motionPreference.running = true;
@@ -19,6 +22,10 @@ QtObject {
                     const preferences = JSON.parse(text);
                     if (typeof preferences.oled === "boolean")
                         root.oled = preferences.oled;
+                    if (typeof preferences.surfaceOpacity === "number")
+                        root.surfaceOpacity = preferences.surfaceOpacity;
+                    if (typeof preferences.nestedOpacity === "number")
+                        root.nestedOpacity = preferences.nestedOpacity;
                     const value = preferences.reducedMotion;
                     if (typeof value === "boolean")
                         root.reducedMotion = value;
@@ -71,7 +78,7 @@ QtObject {
     readonly property int easing: Easing.OutCubic
     readonly property var opacity: ({
             disabled: 0.45,
-            background: 0.94
+            background: surfaceOpacity
         })
     readonly property var dimensions: ({
             probeWidth: 440,
@@ -97,7 +104,7 @@ QtObject {
         })
     readonly property var colors: {
         const mapped = Object.assign({}, fallback, generated);
-        mapped.background = oled ? "#000000" : "#ed" + (generated.background ?? "#171b22").slice(1);
+        mapped.background = surface(oled ? "#000000" : (generated.background ?? "#171b22"));
         if (oled)
             mapped.elevated = "#000000";
         return mapped;

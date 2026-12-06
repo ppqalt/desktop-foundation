@@ -33,10 +33,12 @@ window-rule {
 // Keep terminal glyphs opaque; prefer native background alpha in Kitty.
 window-rule { match app-id="^kitty$"; opacity 1.0; }
 // Shortcut menus soften the applications behind them instead of bypassing them.
+layer-rule { match namespace="^notifications$"; background-effect { blur true; xray false; } }
 layer-rule { match namespace="^desktop-foundation-modal-backdrop$"; background-effect { blur true; xray false; } }
 layer-rule { match namespace="^desktop-foundation-(launcher|clipboard|power|bluetooth)$"; background-effect { blur false; } }
 layer-rule {
     match namespace="^desktop-foundation:monitor$"
+    @monitor_slide@
     geometry-corner-radius @monitor_radius@ 0 0 @monitor_radius@
     shadow { off; }
     background-effect { blur true; xray false; }
@@ -45,7 +47,7 @@ layer-rule {
     match namespace="^desktop-foundation:control-center$"
     geometry-corner-radius 0 @monitor_radius@ @monitor_radius@ 0
     shadow { off; }
-    background-effect { blur true; xray false; }
+    background-effect { xray false; }
 }
 layer-rule {
     match namespace="^desktop-foundation-overview-backdrop$"

@@ -9,7 +9,7 @@ Rectangle {
     implicitHeight: layout.implicitHeight + 32
     implicitWidth: 240
     radius: Material.shape.medium
-    color: Material.colors.surface_container_low ?? "#1d1b20"
+    color: Qt.alpha(Material.colors.surface_container_low, Theme.nestedOpacity)
     border.width: 1
     border.color: Qt.alpha(Material.colors.primary, 0.65)
     Behavior on color {
