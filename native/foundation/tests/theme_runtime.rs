@@ -626,6 +626,23 @@ fn niri_defaults_to_foundation_qt_backend_and_preserves_existing_choice() {
 }
 
 #[test]
+fn notification_layers_do_not_blur_makos_transparent_margins() {
+    let output = Command::new(env!("CARGO_BIN_EXE_desktop-foundationctl"))
+        .arg("--root")
+        .arg(root())
+        .args(["render", "niri", "default"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    let rule = text
+        .lines()
+        .find(|line| line.contains("namespace=\"^notifications$\""))
+        .unwrap();
+    assert!(rule.contains("blur false"));
+}
+
+#[test]
 fn rollback_rejects_foreign_active_owner_before_preparing_any_qt_assets() {
     use std::os::unix::fs::symlink;
     let f = Fixture::new();

@@ -33,7 +33,8 @@ window-rule {
 // Keep terminal glyphs opaque; prefer native background alpha in Kitty.
 window-rule { match app-id="^kitty$"; opacity 1.0; }
 // Shortcut menus soften the applications behind them instead of bypassing them.
-layer-rule { match namespace="^notifications$"; background-effect { blur true; xray false; } }
+// Mako has transparent margins and no client blur region. Whole-layer blur leaks outside its cards.
+layer-rule { match namespace="^notifications$"; background-effect { blur false; xray false; } }
 layer-rule { match namespace="^desktop-foundation-modal-backdrop$"; background-effect { blur true; xray false; } }
 layer-rule { match namespace="^desktop-foundation-(launcher|clipboard|power|bluetooth)$"; background-effect { blur false; } }
 layer-rule {
