@@ -49,6 +49,13 @@ ControlButton {
                 hovered: root.hovered
             }
         }
+        SurfaceOutline {
+            anchors.fill: fill
+            cornerRadius: fill.radius
+            hovered: root.hovered
+            focused: root.visualFocus
+            visible: root.compact && root.enabled
+        }
         FocusIndicator {
             anchors.fill: fill
             cornerRadius: fill.radius
