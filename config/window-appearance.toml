@@ -20,8 +20,8 @@ popupEnabled = false
 [shadow]
 enabled = true
 color = "#000000"
-activeOpacity = 1.0
-inactiveOpacity = 1.0
+activeOpacity = 0.85
+inactiveOpacity = 0.85
 range = 32
 spread = 12
 falloffPower = 3
