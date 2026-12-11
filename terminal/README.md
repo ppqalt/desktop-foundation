@@ -1,6 +1,6 @@
 # Terminal environment
 
-Kitty uses Google Sans Code Nerd Font Mono at 11 pt, 5 px padding, a steady beam
+Kitty uses Google Sans Code Nerd Font Mono at 15 pt, 5 px padding, a steady beam
 cursor and 10,000 lines of scrollback. Its 90% background opacity leaves text
 opaque. Colors come from the shared semantic palette.
 
