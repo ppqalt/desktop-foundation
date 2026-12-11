@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{fs, path::Path};
 
-pub const VERSION: &str = "rust-v6-neutral-oled";
+pub const VERSION: &str = "rust-v7-tower-fastfetch";
 
 fn grayscale(hex: &str) -> Option<String> {
     let hex = hex.strip_prefix('#')?;
@@ -470,9 +470,13 @@ pub fn terminal(root: &Path) -> Result<()> {
             .collect::<Vec<_>>()
             .join(";"))
     };
-    config["display"]["color"]["keys"] = json!(format!("38;2;{}", rgb("muted")?));
-    config["logo"]["color"] =
-        json!({"1":format!("38;2;{}",rgb("accent")?),"2":format!("38;2;{}",rgb("accent")?)});
+    if config["display"]["color"]["keys"].is_null() {
+        config["display"]["color"]["keys"] = json!(format!("38;2;{}", rgb("muted")?));
+    }
+    if config["logo"]["color"].is_null() {
+        config["logo"]["color"] =
+            json!({"1":format!("38;2;{}",rgb("accent")?),"2":format!("38;2;{}",rgb("accent")?)});
+    }
     write_json(&terminal.join("fastfetch/config.jsonc"), &config)
 }
 

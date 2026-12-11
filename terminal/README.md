@@ -28,9 +28,20 @@ startup.
 
 ## Fastfetch
 
-The package line combines Fastfetch's pacman total with a cached count of
-`pacman -Qqm` entries, labelled AUR. Zero remains visible. The foreign count
-includes local builds as well as AUR packages.
+The default is the Lucky38 Tower layout: gold tower ASCII, a centered heading,
+closed cyan sections, and memory and storage bars with percentages. System and
+hardware values are detected by Fastfetch on each invocation. Long OS, kernel,
+CPU and GPU names are truncated with an ellipsis to stay inside the frame.
+
+`terminal/fastfetch/config.jsonc` is the canonical preset. The theme fallback
+links to this file, so installation, updates and theme changes use the same
+layout. Its explicit gold and cyan colors are preserved by both terminal renderers.
+Missing or null key and logo colors fall back to the terminal palette.
+
+The package-count helper remains available as `scripts/foundation system packages`.
+The default layout does not show a package row. The helper combines Fastfetch's pacman
+total with a cached count of `pacman -Qqm` entries, labelled AUR. Zero remains
+visible. The foreign count includes local builds as well as AUR packages.
 
 The Rust backend invalidates that cache when the package databases or repository
 configuration change. It avoids cache reuse during a pacman transaction. The
@@ -38,9 +49,10 @@ native total is read fresh on each invocation.
 
 ## Configuration
 
-`palette.json` supplies the shipped colors. From the repository root, run
-`python3 scripts/render_terminal.py` after editing it. Wallpaper theme changes
-render the terminal from the active semantic palette.
+`palette.json` supplies the shipped terminal colors. From the repository root,
+run `./scripts/foundation render terminal "$PWD"` after editing it. Wallpaper
+theme changes render the terminal from the active semantic palette while
+preserving explicit Fastfetch preset colors.
 
 `scripts/deploy` deploys Kitty, Fish and Fastfetch together with the desktop.
 Open a new shell for Fish changes; Kitty supports native configuration reload.

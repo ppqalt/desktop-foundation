@@ -26,8 +26,10 @@ def render(root=ROOT):
     config = json.loads((terminal / 'fastfetch/config.jsonc').read_text())
     rgb = ';'.join(str(int(p['accent'][i:i + 2], 16)) for i in (0, 2, 4))
     muted_rgb = ';'.join(str(int(p['muted'][i:i + 2], 16)) for i in (0, 2, 4))
-    config['display']['color']['keys'] = '38;2;' + muted_rgb
-    config['logo']['color'] = {'1': '38;2;' + rgb, '2': '38;2;' + rgb}
+    if config['display']['color'].get('keys') is None:
+        config['display']['color']['keys'] = '38;2;' + muted_rgb
+    if config['logo'].get('color') is None:
+        config['logo']['color'] = {'1': '38;2;' + rgb, '2': '38;2;' + rgb}
     (terminal / 'fastfetch/config.jsonc').write_text(json.dumps(config, indent=2) + '\n')
 
 
