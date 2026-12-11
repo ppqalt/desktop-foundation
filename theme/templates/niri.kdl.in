@@ -6,7 +6,7 @@ environment {
     QT_QPA_PLATFORMTHEME @qt_platform_theme@
 }
 spawn-at-startup @session_start@
-input { keyboard { xkb { layout @layout@; } repeat-delay @repeat_delay@; repeat-rate @repeat_rate@; } }
+input { keyboard { xkb { layout @layout@; }; repeat-delay @repeat_delay@; repeat-rate @repeat_rate@; }; }
 screenshot-path null
 layout {
     gaps @gaps@
@@ -34,9 +34,9 @@ window-rule {
 window-rule { match app-id="^kitty$"; opacity 1.0; }
 // Centered widgets share an independently configurable backdrop.
 // Mako has transparent margins and no client blur region. Whole-layer blur leaks outside its cards.
-layer-rule { match namespace="^notifications$"; background-effect { blur false; xray false; } }
-layer-rule { match namespace="^desktop-foundation-modal-backdrop$"; background-effect { blur @popup_blur@; xray false; } }
-layer-rule { match namespace="^desktop-foundation-(launcher|clipboard|power|bluetooth)$"; background-effect { blur false; } }
+layer-rule { match namespace="^notifications$"; background-effect { blur false; xray false; }; }
+layer-rule { match namespace="^desktop-foundation-modal-backdrop$"; background-effect { blur @popup_blur@; xray false; }; }
+layer-rule { match namespace="^desktop-foundation-(launcher|clipboard|power|bluetooth)$"; background-effect { blur false; }; }
 layer-rule {
     match namespace="^desktop-foundation:monitor$"
     @monitor_slide@

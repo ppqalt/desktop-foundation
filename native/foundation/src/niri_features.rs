@@ -565,8 +565,8 @@ pub fn refresh(root: &Path) -> Result<()> {
     crate::theme_runtime::reconfigure(root)
 }
 
-const LIVE_OVERVIEW_MARKER: &str = "# DF live overview backdrop enabled";
-const LIVE_OVERVIEW_OLED_MARKER: &str = "# DF live overview backdrop disabled for OLED";
+const LIVE_OVERVIEW_MARKER: &str = "// DF live overview backdrop enabled";
+const LIVE_OVERVIEW_OLED_MARKER: &str = "// DF live overview backdrop disabled for OLED";
 const LIVE_OVERVIEW_RULE: &str =
     "layer-rule { match namespace=\"^mpvpaper$\"; overview-backdrop true; }\n";
 

@@ -233,7 +233,9 @@ pub fn bindings(path: &Path) -> Result<String> {
                 _ => None,
             };
             if let Some((endpoint, payload)) = endpoint {
-                let mut action = kdl::KdlNode::new("send-to-socket");
+                let mut action = action.clone();
+                action.set_name("send-to-socket");
+                action.entries_mut().clear();
                 action.push(endpoint);
                 action.push(payload.to_string());
                 let fallback = if endpoint == AUDIO {
