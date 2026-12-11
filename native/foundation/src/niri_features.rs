@@ -507,41 +507,44 @@ pub fn render(root: &Path, profile: &str) -> Result<String> {
         vulkan,
     )
 }
-/// KDL permits only one binds block per file. Included files remain separate.
+/// Merge singleton blocks when composing settings into one Niri file.
 pub fn combine(features: &str, base: &str) -> Result<String> {
     if features.is_empty() {
         return Ok(base.to_owned());
     }
     let mut extra = parse(features)?;
-    let position = extra
-        .nodes()
-        .iter()
-        .position(|node| node.name().value() == "binds");
-    let Some(position) = position else {
-        return Ok(features.to_owned() + base);
-    };
-    let binding = extra.nodes_mut().remove(position);
     let mut document = parse(base)?;
-    if let Some(target) = document.get_mut("binds") {
-        if let Some(children) = binding.children() {
-            let target = target.children_mut().get_or_insert_with(KdlDocument::new);
-            let occupied: BTreeSet<_> = target
-                .nodes()
-                .iter()
-                .filter_map(|n| shortcut(n.name().value()).ok())
-                .collect();
-            target.nodes_mut().extend(
-                children
-                    .nodes()
-                    .iter()
-                    .filter(|n| {
-                        shortcut(n.name().value()).is_ok_and(|key| !occupied.contains(&key))
-                    })
-                    .cloned(),
-            );
+    for block in ["binds", "overview"] {
+        let Some(position) = extra
+            .nodes()
+            .iter()
+            .position(|node| node.name().value() == block)
+        else {
+            continue;
+        };
+        let node = extra.nodes_mut().remove(position);
+        if let Some(target) = document.get_mut(block) {
+            if let Some(children) = node.children() {
+                let target = target.children_mut().get_or_insert_with(KdlDocument::new);
+                let key = |node: &KdlNode| {
+                    if block == "binds" {
+                        shortcut(node.name().value()).ok()
+                    } else {
+                        Some(node.name().value().to_owned())
+                    }
+                };
+                let occupied: BTreeSet<_> = target.nodes().iter().filter_map(key).collect();
+                target.nodes_mut().extend(
+                    children
+                        .nodes()
+                        .iter()
+                        .filter(|node| key(node).is_some_and(|key| !occupied.contains(&key)))
+                        .cloned(),
+                );
+            }
+        } else {
+            document.nodes_mut().push(node);
         }
-    } else {
-        document.nodes_mut().push(binding);
     }
     Ok(extra.to_string() + &document.to_string())
 }

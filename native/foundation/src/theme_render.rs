@@ -367,7 +367,7 @@ pub fn niri(root: &Path, profile: &str, semantic: Option<&Value>) -> Result<Stri
         ));
     }
     if !overview.is_empty() {
-        text.push_str(&format!("overview {{ {overview}}}\n"));
+        text = crate::niri_features::combine(&format!("overview {{ {overview}}}\n"), &text)?;
     }
     let desktop = crate::config_layers::desktop(root)?;
     let widgets = &desktop.settings["widgets"];
@@ -387,7 +387,7 @@ pub fn niri(root: &Path, profile: &str, semantic: Option<&Value>) -> Result<Stri
         }
     }
     if widgets["recording"] != false {
-        text.push_str(&crate::recording::bindings(root)?);
+        text = crate::niri_features::combine(&crate::recording::bindings(root)?, &text)?;
     }
     let host = root.join("profiles").join(profile).join("niri.kdl");
     if host.is_file() {
