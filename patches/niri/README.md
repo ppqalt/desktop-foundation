@@ -188,10 +188,14 @@ launches retain their existing path. Configuration generation checks both runnin
 and installed compositor capabilities, including stock recovery.
 
 `live-overview.patch` opts mpvpaper's existing Background surface into the overview
-backdrop. It samples the existing per-target Xray texture and GPU blur, using the
-configured light blur. The static QML backdrop remains underneath for unavailable
-playback. The additional copy receives normal visibility/frame-callback handling.
-It uses the same decoder and removes repeated backdrop-list capacity shrinking.
+backdrop. Package 26.04-13 uses the same per-target backdrop texture for the live
+background and rounded workspace perimeter, preventing static-image patches at
+the corners. Overview applies three GPU blur passes with offset four; workspace
+previews stay sharp and ordinary surfaces retain their configured light blur.
+The existing backdrop buffer returns to its static source outside overview or
+when playback is unavailable. Frame callbacks follow the buffer actually shown,
+so mpvpaper's automatic pause does not stop visible overview playback. It uses
+the same decoder and removes repeated backdrop-list capacity shrinking.
 
 These extensions activate on a fresh Niri login after installing the rebuilt
 package. Compilation establishes source compatibility. Playback, input and frame

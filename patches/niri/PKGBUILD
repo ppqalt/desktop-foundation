@@ -3,7 +3,7 @@
 # replace the compositor with a build that rejects the Foundation config.
 pkgname=niri-foundation
 pkgver=26.04
-pkgrel=12
+pkgrel=13
 pkgdesc='Niri-spicy with Desktop Foundation overview input, workspace edges and shadow fixes'
 arch=('x86_64' 'x86_64_v3')
 url='https://github.com/losnoco/niri'
@@ -38,7 +38,7 @@ sha256sums=('SKIP' 'SKIP'
             'ed1560ba5a426f5e8d0e900dbb309894e83d5630431b255ecf18205fc5963cb4'
             '1c01c49fcab850094a5ddf10a104c66b90c06c18489f30b16a0facbc7393596b'
             'e2f8491c76f2f41d856758419bc10fbb78401942b85a8360f82c91b72728a074'
-            '1a4d6a4d8053b067afaa11ad0058d3518a0196a397ba9b4f3eedf48c42f3d422')
+            'e4c86eb6bf227b254644e378654fbde18bc61c0c2dad9e59c1abf60243789ffd')
 
 prepare() {
   if [[ $(git -C "$srcdir/niri" rev-parse --verify HEAD) != "$_nirirev" ||

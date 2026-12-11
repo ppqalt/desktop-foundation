@@ -1,5 +1,5 @@
 diff --git a/niri-config/src/layer_rule.rs b/niri-config/src/layer_rule.rs
-index cf099b3a..2f752ccb 100644
+index cf099b3..2f752cc 100644
 --- a/niri-config/src/layer_rule.rs
 +++ b/niri-config/src/layer_rule.rs
 @@ -20,6 +20,8 @@ pub struct LayerRule {
@@ -29,7 +29,7 @@ index cf099b3a..2f752ccb 100644
 +    }
 +}
 diff --git a/niri-config/src/lib.rs b/niri-config/src/lib.rs
-index 5b51792a..161a1af5 100644
+index 5b51792..161a1af 100644
 --- a/niri-config/src/lib.rs
 +++ b/niri-config/src/lib.rs
 @@ -2004,6 +2004,7 @@ mod tests {
@@ -41,10 +41,10 @@ index 5b51792a..161a1af5 100644
                      background_effect: BackgroundEffectRule {
                          xray: None,
 diff --git a/niri-ipc/src/lib.rs b/niri-ipc/src/lib.rs
-index e5c52920..fa8a542d 100644
+index 836a045..721a726 100644
 --- a/niri-ipc/src/lib.rs
 +++ b/niri-ipc/src/lib.rs
-@@ -117,6 +117,8 @@ pub enum Request {
+@@ -119,6 +119,8 @@ pub enum Request {
      ReturnError,
      /// Request information about the overview.
      OverviewState,
@@ -53,7 +53,7 @@ index e5c52920..fa8a542d 100644
      /// Request information about screencasts.
      Casts,
  }
-@@ -163,6 +165,8 @@ pub enum Response {
+@@ -167,6 +169,8 @@ pub enum Response {
      OutputConfigChanged(OutputConfigChanged),
      /// Information about the overview.
      OverviewState(Overview),
@@ -62,7 +62,7 @@ index e5c52920..fa8a542d 100644
      /// Information about screencasts.
      Casts(Vec<Cast>),
  }
-@@ -175,6 +179,14 @@ pub struct Overview {
+@@ -179,6 +183,14 @@ pub struct Overview {
      pub is_open: bool,
  }
  
@@ -78,10 +78,10 @@ index e5c52920..fa8a542d 100644
  #[derive(Serialize, Deserialize, Debug, Clone)]
  #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 diff --git a/src/ipc/server.rs b/src/ipc/server.rs
-index b0d5ccd7..6c7aeea9 100644
+index 4b0a38d..0eda817 100644
 --- a/src/ipc/server.rs
 +++ b/src/ipc/server.rs
-@@ -451,6 +451,16 @@ async fn process(ctx: &ClientCtx, request: Request) -> Reply {
+@@ -452,6 +452,16 @@ async fn process(ctx: &ClientCtx, request: Request) -> Reply {
              let is_open = state.overview.is_open;
              Response::OverviewState(Overview { is_open })
          }
@@ -99,7 +99,7 @@ index b0d5ccd7..6c7aeea9 100644
              let state = ctx.event_stream_state.borrow();
              let casts = state.casts.casts.values().cloned().collect();
 diff --git a/src/layer/mapped.rs b/src/layer/mapped.rs
-index eec92bde..d2cc914e 100644
+index eec92bd..d2cc914 100644
 --- a/src/layer/mapped.rs
 +++ b/src/layer/mapped.rs
 @@ -241,6 +241,13 @@ impl MappedLayer {
@@ -117,7 +117,7 @@ index eec92bde..d2cc914e 100644
          if !self.rules.place_within_backdrop {
              return false;
 diff --git a/src/layer/mod.rs b/src/layer/mod.rs
-index 767a6b0e..201d56ef 100644
+index 767a6b0..201d56e 100644
 --- a/src/layer/mod.rs
 +++ b/src/layer/mod.rs
 @@ -25,6 +25,9 @@ pub struct ResolvedLayerRules {
@@ -141,19 +141,52 @@ index 767a6b0e..201d56ef 100644
                  resolved.baba_is_float = x;
              }
 diff --git a/src/niri.rs b/src/niri.rs
-index 97a1d454..8b49b416 100644
+index 97a1d45..3063c49 100644
 --- a/src/niri.rs
 +++ b/src/niri.rs
-@@ -5293,7 +5293,21 @@ impl Niri {
+@@ -4917,6 +4917,13 @@ impl Niri {
+ 
+                 state.xray.workspaces.clear();
+                 let mon = self.layout.monitor_for_output(out).unwrap();
++                let layer_map = layer_map_for_output(out);
++                state.xray.live_overview = mon.overview_zoom() != 1.
++                    && layer_map.layers_on(Layer::Background).any(|surface| {
++                        self.mapped_layer_surfaces
++                            .get(surface)
++                            .is_some_and(|mapped| mapped.overview_backdrop())
++                    });
+                 for (ws, geo) in mon.workspaces_with_render_geo() {
+                     let bg_color = ws.render_background().color();
+                     state.xray.workspaces.push((geo, bg_color));
+@@ -4931,10 +4938,16 @@ impl Niri {
+                 for buf in &state.xray.backdrop {
+                     let mut buffer = buf.borrow_mut();
+                     buffer.update_size(size, scale);
+-                    buffer.update_blur_options(blur_options);
++                    buffer.update_blur_options(if state.xray.live_overview {
++                        BlurOptions {
++                            passes: 3,
++                            offset: 4.,
++                        }
++                    } else {
++                        blur_options
++                    });
+                 }
+ 
+-                let layer_map = layer_map_for_output(out);
+                 for surface in layer_map.layers_on(Layer::Background) {
+                     let Some(mapped) = self.mapped_layer_surfaces.get_mut(surface) else {
+                         continue;
+@@ -5293,7 +5306,21 @@ impl Niri {
  
          mon.render_workspace_shadows(ctx.renderer, &mut |elem| push(elem.into()));
  
 -        // Then the backdrop.
-+        // Reuse the background's existing GPU texture/blur while overview is visible.
++        // Reuse the backdrop's cached GPU blur, including the workspace perimeter.
 +        // Static backdrop layers remain underneath as a fallback if the player unmaps.
-+        if zoom != 1. && self.has_live_overview_backdrop(&layer_map) {
++        if state.xray.live_overview {
 +            let geometry = Rectangle::from_size(
-+                state.xray.background[ctx.target as usize]
++                state.xray.backdrop[ctx.target as usize]
 +                    .borrow()
 +                    .logical_size(),
 +            );
@@ -167,7 +200,7 @@ index 97a1d454..8b49b416 100644
          push_popups_from_layer!(Layer::Background, true);
          push_normal_from_layer!(Layer::Background, true);
  
-@@ -5339,8 +5353,6 @@ impl Niri {
+@@ -5339,8 +5366,6 @@ impl Niri {
                  false,
                  &mut |elem| elements.push(elem),
              );
@@ -176,8 +209,12 @@ index 97a1d454..8b49b416 100644
          }
  
          let mut buffer = xray.backdrop[ctx.target as usize].borrow_mut();
-@@ -5356,8 +5368,6 @@ impl Niri {
-                 true,
+@@ -5353,11 +5378,9 @@ impl Niri {
+                 &layer_map,
+                 Layer::Background,
+                 XrayPos::default(),
+-                true,
++                !xray.live_overview,
                  &mut |elem| elements.push(elem),
              );
 -            // Avoid unused capacity remaining forever.
@@ -185,7 +222,7 @@ index 97a1d454..8b49b416 100644
          }
      }
  
-@@ -5390,6 +5400,21 @@ impl Niri {
+@@ -5390,6 +5413,13 @@ impl Niri {
          false
      }
  
@@ -196,35 +233,48 @@ index 97a1d454..8b49b416 100644
 +            .count()
 +    }
 +
-+    fn has_live_overview_backdrop(&self, layer_map: &LayerMap) -> bool {
-+        layer_map.layers_on(Layer::Background).any(|surface| {
-+            self.mapped_layer_surfaces
-+                .get(surface)
-+                .is_some_and(|mapped| mapped.overview_backdrop())
-+        })
-+    }
-+
      fn layers_in_render_order<'a>(
          &'a self,
          layer_map: &'a LayerMap,
-@@ -5784,7 +5809,15 @@ impl Niri {
-                         .render_element_states()
-                         .is_some_and(|s| s.element_was_presented(id.clone()))
-                     {
+@@ -5779,17 +5809,26 @@ impl Niri {
+                 // an xray background during its opening animation). But hopefully with the
+                 // refactor to draw background effects outside offscreens it won't be a problem.
+                 if is_background && !render_element_states.element_was_presented(id.clone()) {
+-                    // A layer may be present either in background or backdrop, never in both.
+-                    if xray_bg
+-                        .render_element_states()
+-                        .is_some_and(|s| s.element_was_presented(id.clone()))
+-                    {
 -                        id = xray_bg.id().clone();
-+                        let overview_id = xray_bg
-+                            .id()
-+                            .clone()
-+                            .namespaced(crate::render_helpers::xray::OVERVIEW_BACKGROUND_NAMESPACE);
-+                        id = if render_element_states.element_was_presented(overview_id.clone()) {
-+                            overview_id
-+                        } else {
-+                            xray_bg.id().clone()
-+                        };
-                     } else if xray_bd
-                         .render_element_states()
-                         .is_some_and(|s| s.element_was_presented(id.clone()))
-@@ -8046,6 +8079,7 @@ niri_render_elements! {
+-                    } else if xray_bd
+-                        .render_element_states()
+-                        .is_some_and(|s| s.element_was_presented(id.clone()))
+-                    {
+-                        id = xray_bd.id().clone();
++                    // Live overview reuses backdrop as another view of background layers.
++                    // Only attribute visibility through a buffer actually presented on output.
++                    for buffer in [&*xray_bg, &*xray_bd] {
++                        if !buffer
++                            .render_element_states()
++                            .is_some_and(|s| s.element_was_presented(id.clone()))
++                        {
++                            continue;
++                        }
++                        let overview_id = buffer.id().clone().namespaced(
++                            crate::render_helpers::xray::OVERVIEW_BACKGROUND_NAMESPACE,
++                        );
++                        if render_element_states.element_was_presented(overview_id.clone()) {
++                            id = overview_id;
++                            break;
++                        }
++                        if render_element_states.element_was_presented(buffer.id().clone()) {
++                            id = buffer.id().clone();
++                            break;
++                        }
+                     }
+                 }
+ 
+@@ -8046,6 +8085,7 @@ niri_render_elements! {
  niri_render_elements! {
      OutputRenderElements<R> => {
          OverviewFeather = crate::render_helpers::overview_feather::OverviewFeatherElement,
@@ -232,11 +282,61 @@ index 97a1d454..8b49b416 100644
          Monitor = MonitorRenderElement<R>,
          RescaledTile = RescaleRenderElement<TileRenderElement<R>>,
          LayerSurface = LayerSurfaceRenderElement<R>,
+diff --git a/src/render_helpers/overview_feather.rs b/src/render_helpers/overview_feather.rs
+index 2e5b022..c623b5b 100644
+--- a/src/render_helpers/overview_feather.rs
++++ b/src/render_helpers/overview_feather.rs
+@@ -27,6 +27,7 @@ use crate::backend::tty::{TtyFrame, TtyRenderer, TtyRendererError};
+ pub struct OverviewFeatherElement {
+     id: Id,
+     buffer: Rc<RefCell<EffectBuffer>>,
++    blur: bool,
+     program: NiriTexProgram,
+     geometry: Rectangle<f64, Logical>,
+     width: f64,
+@@ -59,14 +60,16 @@ pub fn render(
+         return;
+     }
+     let buffer = xray.backdrop[ctx.target as usize].clone();
+-    // Reuse the unblurred texture: DF's backdrop already contains its prepared
+-    // blurred wallpaper. This must not introduce another blur or capture pass.
+-    if !buffer.borrow_mut().prepare(ctx.renderer, false) {
++    // Both the perimeter and full-output backdrop reuse the same cached blur.
++    // Static fallback images already contain their prepared wallpaper blur.
++    let blur = xray.live_overview;
++    if !buffer.borrow_mut().prepare(ctx.renderer, blur) {
+         return;
+     }
+     push(OverviewFeatherElement {
+         id,
+         buffer,
++        blur,
+         program,
+         geometry,
+         width,
+@@ -150,7 +153,7 @@ impl RenderElement<GlesRenderer> for OverviewFeatherElement {
+             return Ok(());
+         };
+         let mut buffer = self.buffer.borrow_mut();
+-        let texture = match buffer.render_gles(frame, false) {
++        let texture = match buffer.render_gles(frame, self.blur) {
+             Ok(texture) => texture,
+             Err(err) => {
+                 warn!("error rendering overview feather backdrop: {err:?}");
+@@ -187,7 +190,7 @@ impl RenderElement<VulkanRenderer> for OverviewFeatherElement {
+             return Ok(());
+         };
+         let mut buffer = self.buffer.borrow_mut();
+-        let texture = match buffer.render_vulkan(frame, false) {
++        let texture = match buffer.render_vulkan(frame, self.blur) {
+             Ok(texture) => texture,
+             Err(err) => {
+                 warn!("error rendering Vulkan overview feather backdrop: {err:?}");
 diff --git a/src/render_helpers/xray.rs b/src/render_helpers/xray.rs
-index 2dadfeb5..ed3854cb 100644
+index 2dadfeb..0b7d35e 100644
 --- a/src/render_helpers/xray.rs
 +++ b/src/render_helpers/xray.rs
-@@ -21,6 +21,8 @@ use crate::render_helpers::shaders::{mat3_uniform, NiriTexProgram, Shaders};
+@@ -21,11 +21,14 @@ use crate::render_helpers::shaders::{mat3_uniform, NiriTexProgram, Shaders};
  use crate::render_helpers::{RenderCtx, RenderTarget};
  use crate::utils::region::TransformedRegion;
  
@@ -245,18 +345,30 @@ index 2dadfeb5..ed3854cb 100644
  #[derive(Debug)]
  pub struct Xray {
      // The buffers are per-render-target to avoid constant rerendering when screencasting.
-@@ -93,6 +95,41 @@ impl Xray {
+     pub background: [Rc<RefCell<EffectBuffer>>; RenderTarget::COUNT],
+     pub backdrop: [Rc<RefCell<EffectBuffer>>; RenderTarget::COUNT],
++    pub live_overview: bool,
+     pub backdrop_color: Color32F,
+     pub workspaces: Vec<(Rectangle<f64, Logical>, Color32F)>,
+ }
+@@ -88,11 +91,47 @@ impl Xray {
+         Self {
+             background: array::from_fn(|_| Rc::new(RefCell::new(EffectBuffer::new()))),
+             backdrop: array::from_fn(|_| Rc::new(RefCell::new(EffectBuffer::new()))),
++            live_overview: false,
+             backdrop_color: Color32F::TRANSPARENT,
+             workspaces: Vec::new(),
          }
      }
  
-+    /// Full-output sample of the same background texture and blur used by xray windows.
++    /// Full-output sample of the same backdrop texture and blur used by workspace edges.
 +    pub fn render_background<R: NiriRenderer>(
 +        &self,
 +        ctx: RenderCtx<R>,
 +        geometry: Rectangle<f64, Logical>,
 +        scale: f64,
 +    ) -> Option<XrayElement> {
-+        let source = &self.background[ctx.target as usize];
++        let source = &self.backdrop[ctx.target as usize];
 +        let mut buffer = source.borrow_mut();
 +        if !buffer.prepare(ctx.renderer, true) {
 +            return None;
