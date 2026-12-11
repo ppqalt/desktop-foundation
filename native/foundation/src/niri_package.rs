@@ -197,6 +197,12 @@ fn recipe(root: &Path) -> Result<String> {
     if fallback.try_exists()? {
         data.extend(bytes(&fallback, 1024 * 1024)?);
     }
+    for name in ["live-overview.patch", "shortcut-dispatch.patch"] {
+        let patch = root.join("patches/niri").join(name);
+        if patch.try_exists()? {
+            data.extend(bytes(&patch, 1024 * 1024)?);
+        }
+    }
     Ok(digest(&data))
 }
 fn identity(e: &mut impl Effects, path: &Path) -> Result<(String, String)> {

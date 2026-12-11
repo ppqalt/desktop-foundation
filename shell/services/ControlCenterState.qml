@@ -25,6 +25,7 @@ QtObject {
     property string failed: ""
     property string error: ""
     signal volumeFeedback(int level, bool muted)
+    signal shortcutAction(string action)
     readonly property bool busy: reader.running || writer.running || pending !== ""
     property string backend: Quickshell.env("DF_FOUNDATION_ROOT") + "/native/foundation/target/release/desktop-foundationctl"
     Component.onCompleted: {
@@ -159,10 +160,14 @@ QtObject {
             startWatch();
     }
     function accept(line): void {
-        if (!live || stoppingWatch)
-            return;
         try {
             const value = JSON.parse(line);
+            if (typeof value.shortcutAction === "string") {
+                root.shortcutAction(value.shortcutAction);
+                return;
+            }
+            if (!live || stoppingWatch)
+                return;
             if ((value.audio || value.audioVolume) && !acceptAudioRevision(value))
                 return;
             if (value.audioVolume) {

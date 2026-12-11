@@ -190,6 +190,13 @@ pub fn niri(root: &Path, profile: &str, semantic: Option<&Value>) -> Result<Stri
         return Err(invalid("Monitor radius must be from 0 to 32"));
     }
     let mut text = fs::read_to_string(root.join("theme/templates/niri.kdl.in"))?;
+    let direct_shortcuts = crate::shortcut_transport::supported();
+    if direct_shortcuts {
+        text = text.replace(
+            "include @config@",
+            &crate::shortcut_transport::configuration(root)?,
+        );
+    }
     text = text.replace(
         "@monitor_slide@",
         if !crate::niri_package::stock_recovery_active()?
@@ -306,6 +313,10 @@ pub fn niri(root: &Path, profile: &str, semantic: Option<&Value>) -> Result<Stri
         ("rounding", number(&v["rounding"])?),
         ("opacity", number(&v["opacity"]["active"])?),
         ("monitor_radius", radius.to_string()),
+        (
+            "monitor_edge_radius",
+            crate::monitor::sidebar_edge_radius(root, radius as u32)?.to_string(),
+        ),
     ];
     for (key, value) in entries {
         text = text.replace(&format!("@{key}@"), &value);
@@ -365,7 +376,14 @@ pub fn niri(root: &Path, profile: &str, semantic: Option<&Value>) -> Result<Stri
             let path = root
                 .join("compositor/niri")
                 .join(format!("{feature}-bindings.kdl"));
-            text.push_str(&format!("include {}\n", quoted(&path.to_string_lossy())));
+            if direct_shortcuts && feature == "monitor" {
+                text = crate::niri_features::combine(
+                    &crate::shortcut_transport::bindings(&path)?,
+                    &text,
+                )?;
+            } else {
+                text.push_str(&format!("include {}\n", quoted(&path.to_string_lossy())));
+            }
         }
     }
     if widgets["recording"] != false {
@@ -375,6 +393,7 @@ pub fn niri(root: &Path, profile: &str, semantic: Option<&Value>) -> Result<Stri
     if host.is_file() {
         text.push_str(&format!("include {}\n", quoted(&host.to_string_lossy())));
     }
+    text = crate::niri_features::with_live_overview(&text, oled)?;
     crate::niri_features::combine(
         &crate::niri_features::render(root, profile)?,
         &text.replace("} ", "}; "),

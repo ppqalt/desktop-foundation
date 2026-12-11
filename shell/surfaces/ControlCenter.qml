@@ -138,6 +138,7 @@ PanelWindow {
     readonly property var outputVolume: outputLevel.slider
     readonly property var inputVolume: inputLevel.slider
     readonly property string backend: Quickshell.env("DF_FOUNDATION_ROOT") + "/native/foundation/target/release/desktop-foundationctl"
+    readonly property real edgeRadius: sidebarStyle.edgeRadius ?? sidebarStyle.radius
     signal dismissed(string nextSurface)
     screen: targetScreen
     implicitWidth: Math.min(sidebarStyle.width, screen?.width ?? sidebarStyle.width)
@@ -154,8 +155,8 @@ PanelWindow {
         x: sidebarBlur.x
         width: !root.parked && !root.closing ? sidebarBlur.width : 0
         height: root.height
-        topLeftRadius: 0
-        bottomLeftRadius: 0
+        topLeftRadius: root.edgeRadius
+        bottomLeftRadius: root.edgeRadius
         topRightRadius: root.sidebarStyle.radius
         bottomRightRadius: root.sidebarStyle.radius
     }
@@ -166,8 +167,8 @@ PanelWindow {
         x: Math.round(-root.width * (1 - motion.position))
         width: motion.position > 0 && !root.parked ? root.width : 0
         height: root.height
-        topLeftRadius: 0
-        bottomLeftRadius: 0
+        topLeftRadius: root.edgeRadius
+        bottomLeftRadius: root.edgeRadius
         topRightRadius: root.sidebarStyle.radius
         bottomRightRadius: root.sidebarStyle.radius
     }
@@ -496,8 +497,8 @@ PanelWindow {
         transform: Translate {
             x: -root.width * (1 - motion.position)
         }
-        topLeftRadius: 0
-        bottomLeftRadius: 0
+        topLeftRadius: root.edgeRadius
+        bottomLeftRadius: root.edgeRadius
         topRightRadius: root.sidebarStyle.radius
         bottomRightRadius: root.sidebarStyle.radius
         border.width: 1
@@ -505,8 +506,8 @@ PanelWindow {
         Rectangle {
             anchors.fill: parent
             anchors.margins: -1
-            topLeftRadius: 0
-            bottomLeftRadius: 0
+            topLeftRadius: root.edgeRadius
+            bottomLeftRadius: root.edgeRadius
             topRightRadius: root.sidebarStyle.radius + 1
             bottomRightRadius: root.sidebarStyle.radius + 1
             color: "transparent"

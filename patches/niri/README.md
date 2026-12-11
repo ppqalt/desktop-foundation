@@ -177,3 +177,22 @@ The sources are [Niri-spicy](https://github.com/losnoco/niri/tree/spicy-main)
 and [its Smithay fork](https://github.com/losnoco/smithay/tree/spicy-master).
 Niri is licensed under GPL-3.0-or-later. Upstream copyright and license notices
 apply to the patched source.
+
+## Resident shortcut dispatch and live overview
+
+`shortcut-dispatch.patch` adds bounded nonblocking socket dispatch for resident
+Foundation actions. The compositor retains a worker instead of spawning an
+application scope for each successful delivery. Generated managed bindings
+preserve the original command as a cold-service fallback. Ordinary application
+launches retain their existing path. Configuration generation checks both running
+and installed compositor capabilities, including stock recovery.
+
+`live-overview.patch` opts mpvpaper's existing Background surface into the overview
+backdrop. It samples the existing per-target Xray texture and GPU blur, using the
+configured light blur. The static QML backdrop remains underneath for unavailable
+playback. The additional copy receives normal visibility/frame-callback handling.
+It uses the same decoder and removes repeated backdrop-list capacity shrinking.
+
+These extensions activate on a fresh Niri login after installing the rebuilt
+package. Compilation establishes source compatibility. Playback, input and frame
+pacing still require runtime acceptance. No benchmark improvement is claimed.

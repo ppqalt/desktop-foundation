@@ -42,7 +42,7 @@ extern "C" fn stop(_: libc::c_int) {
     STOP.store(true, Ordering::Relaxed);
 }
 
-#[derive(Deserialize, PartialEq)]
+#[derive(Clone, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct Settings {
     #[serde(default = "keep_alive")]
@@ -54,6 +54,8 @@ struct Settings {
     closing_animation_ms: u64,
     #[serde(default = "corner_radius")]
     corner_radius: u32,
+    #[serde(skip)]
+    edge_radius: u32,
     #[serde(default = "padding")]
     padding: u32,
     #[serde(default = "background_opacity")]
@@ -318,6 +320,7 @@ fn settings(root: &Path) -> Result<Settings> {
     }
     let mut settings: Settings = toml::from_str(&text)
         .map_err(|error| invalid(format!("Invalid monitor settings: {error}")))?;
+    settings.edge_radius = sidebar_edge_radius(root, settings.corner_radius)?;
     if !toml::from_str::<toml::Table>(&text)
         .map_err(|error| invalid(error.to_string()))?
         .contains_key("background_opacity")
@@ -345,11 +348,22 @@ fn settings(root: &Path) -> Result<Settings> {
     Ok(settings)
 }
 
-/// Shared geometry for the mirrored QML sidebar; no monitor process is started.
+/// Match the panel edge to the configured physical display corners.
+pub fn sidebar_edge_radius(root: &Path, fallback: u32) -> Result<u32> {
+    let desktop = crate::config_layers::desktop(root)?;
+    let corners = &desktop.settings["screen_corners"];
+    Ok(if corners["enabled"] == true {
+        corners["radius"].as_u64().unwrap_or(u64::from(fallback)) as u32
+    } else {
+        fallback
+    })
+}
+
+/// Shared geometry for both sidebar renderers, without starting the monitor.
 pub fn sidebar_style(root: &Path) -> Result<Value> {
     let s = settings(root)?;
     Ok(
-        json!({"width":s.width, "padding":s.padding, "radius":s.corner_radius,
+        json!({"width":s.width, "padding":s.padding, "radius":s.corner_radius, "edgeRadius":s.edge_radius,
         "opacity":s.background_opacity, "openingMs":s.animation_ms,
         "closingMs":s.closing_animation_ms}),
     )
@@ -447,33 +461,33 @@ fn outline_rgb() -> Result<[f64; 3]> {
 }
 
 fn shader(paths: &Paths, settings: &Settings, scale: f64) -> Result<String> {
+    if settings.corner_radius == 0 && settings.edge_radius == 0 {
+        return Ok(String::new());
+    }
+    if !apps::executable("slangc") {
+        return Err(invalid(
+            "Rounded monitor corners require shader-slang; install it through scripts/bootstrap",
+        ));
+    }
     let pipeline = paths.directory.join("rounding.pipeline");
-    Ok(if settings.corner_radius == 0 {
-        String::new()
-    } else {
-        if !apps::executable("slangc") {
-            return Err(invalid(
-                "Rounded monitor corners require shader-slang; install it through scripts/bootstrap",
-            ));
-        }
-        write_changed(
-            &paths.directory.join("monitor-rounding.slang"),
-            include_bytes!("../../../terminal/monitor/monitor-rounding.slang"),
-        )?;
-        let [red, green, blue] = outline_rgb()?;
-        write_changed(
-            &pipeline,
-            format!(
-                "startgroup\n    animation_step 0\n    var float RADIUS = {}\n    var float BORDER_WIDTH = {}\n    var float BORDER_R = {red}\n    var float BORDER_G = {green}\n    var float BORDER_B = {blue}\n    shaders monitor-rounding\nendgroup\n",
-                f64::from(settings.corner_radius) * scale, scale,
-            ).as_bytes(),
-        )?;
-        // Unlike include, custom_shaders uses shell-style tokenization.
+    write_changed(
+        &paths.directory.join("monitor-rounding.slang"),
+        include_bytes!("../../../terminal/monitor/monitor-rounding.slang"),
+    )?;
+    let [red, green, blue] = outline_rgb()?;
+    let radius = f64::from(settings.corner_radius) * scale;
+    let edge_radius = f64::from(settings.edge_radius) * scale;
+    write_changed(
+        &pipeline,
         format!(
-            "custom_shaders {}\n",
-            shell_words::quote(&config_path(&pipeline)?)
-        )
-    })
+            "startgroup\n    animation_step 0\n    var float RADIUS = {radius}\n    var float EDGE_RADIUS = {edge_radius}\n    var float BORDER_WIDTH = {scale}\n    var float BORDER_R = {red}\n    var float BORDER_G = {green}\n    var float BORDER_B = {blue}\n    shaders monitor-rounding\nendgroup\n",
+        ).as_bytes(),
+    )?;
+    // Unlike include, custom_shaders uses shell-style tokenization.
+    Ok(format!(
+        "custom_shaders {}\n",
+        shell_words::quote(&config_path(&pipeline)?)
+    ))
 }
 
 fn kitty_environment(root: &Path, command: &mut Command) -> Result<()> {
@@ -496,7 +510,7 @@ pub fn prepare(root: &Path) -> Result<()> {
     if std::env::var_os("XDG_RUNTIME_DIR").is_none() {
         return Ok(()); // An offline installation can compile on its first opening.
     }
-    if settings.corner_radius == 0 {
+    if settings.corner_radius == 0 && settings.edge_radius == 0 {
         return Ok(());
     }
     let paths = Paths::new()?;
@@ -1461,12 +1475,19 @@ fn serve_once(root: &Path, opening: bool) -> Result<Option<bool>> {
         }
         if ready && settled && refresh_pending {
             refresh_pending = false;
-            settings_restart_pending = self::settings(root)? != settings;
+            let updated = self::settings(root)?;
+            settings_restart_pending = updated != settings;
+            let visual_settings = Settings {
+                corner_radius: updated.corner_radius,
+                edge_radius: updated.edge_radius,
+                background_opacity: updated.background_opacity,
+                ..settings.clone()
+            };
             if let Ok(preferences) = crate::ui_preferences::read(root) {
                 let reduced = preferences["reducedMotion"].as_bool() == Some(true);
                 (motion.opening_duration, motion.closing_duration) = durations(reduced);
             }
-            config(root, &paths, &settings, scale)?;
+            config(root, &paths, &visual_settings, scale)?;
             rpc(
                 &paths,
                 panel.child.id(),

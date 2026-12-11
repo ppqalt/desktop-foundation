@@ -1,0 +1,190 @@
+diff --git a/niri-config/src/binds.rs b/niri-config/src/binds.rs
+index a910f2d8..3d39b1e6 100644
+--- a/niri-config/src/binds.rs
++++ b/niri-config/src/binds.rs
+@@ -114,6 +114,11 @@ pub enum Action {
+     DebugToggleDamage,
+     Spawn(#[knuffel(arguments)] Vec<String>),
+     SpawnSh(#[knuffel(argument)] String),
++    SendToSocket(
++        #[knuffel(argument)] String,
++        #[knuffel(argument)] String,
++        #[knuffel(property(name = "fallback"))] Option<String>,
++    ),
+     DoScreenTransition(#[knuffel(property(name = "delay-ms"))] Option<u16>),
+     #[knuffel(skip)]
+     ConfirmScreenshot {
+diff --git a/niri-ipc/src/lib.rs b/niri-ipc/src/lib.rs
+index e5c52920..836a0455 100644
+--- a/niri-ipc/src/lib.rs
++++ b/niri-ipc/src/lib.rs
+@@ -67,6 +67,8 @@ pub mod state;
+ pub enum Request {
+     /// Request the version string for the running niri instance.
+     Version,
++    /// Whether compositor-native nonblocking action dispatch is available.
++    ActionDispatch,
+     /// Request information about connected outputs.
+     Outputs,
+     /// Request information about workspaces.
+@@ -139,6 +141,8 @@ pub enum Response {
+     Handled,
+     /// The version string for the running niri instance.
+     Version(String),
++    /// Compositor-native nonblocking action dispatch capability.
++    ActionDispatch(bool),
+     /// Information about connected outputs.
+     ///
+     /// Map from output name to output info.
+diff --git a/src/input/mod.rs b/src/input/mod.rs
+index 59833b59..e82be8b9 100644
+--- a/src/input/mod.rs
++++ b/src/input/mod.rs
+@@ -740,6 +740,9 @@ impl State {
+             Action::DebugToggleDamage => {
+                 self.niri.debug_toggle_damage();
+             }
++            Action::SendToSocket(socket, message, fallback) => {
++                crate::utils::spawning::send_to_socket(socket, message, fallback);
++            }
+             Action::Spawn(command) => {
+                 let (token, _) = self.niri.activation_state.create_external_token(None);
+                 spawn(command, Some(token.clone()));
+@@ -4952,6 +4955,7 @@ fn allowed_during_screenshot(action: &Action) -> bool {
+             // Intended for binds such as volume up/down, lock the screen, etc.
+             | Action::Spawn(_)
+             | Action::SpawnSh(_)
++            | Action::SendToSocket(_, _, _)
+             // The screenshot UI can handle these.
+             | Action::MoveColumnLeft
+             | Action::MoveColumnLeftOrToMonitorLeft
+diff --git a/src/ipc/server.rs b/src/ipc/server.rs
+index b0d5ccd7..4b0a38d0 100644
+--- a/src/ipc/server.rs
++++ b/src/ipc/server.rs
+@@ -273,6 +273,7 @@ async fn process(ctx: &ClientCtx, request: Request) -> Reply {
+     let response = match request {
+         Request::ReturnError => return Err(String::from("example compositor error")),
+         Request::Version => Response::Version(version()),
++        Request::ActionDispatch => Response::ActionDispatch(true),
+         Request::Outputs => {
+             let ipc_outputs = ctx.ipc_outputs.lock().unwrap().clone();
+             let outputs = ipc_outputs.values().cloned().map(|o| (o.name.clone(), o));
+diff --git a/src/utils/spawning.rs b/src/utils/spawning.rs
+index b3ba57b9..0155cca7 100644
+--- a/src/utils/spawning.rs
++++ b/src/utils/spawning.rs
+@@ -75,7 +75,7 @@ pub fn spawn<T: AsRef<OsStr> + Send + 'static>(command: Vec<T>, token: Option<Xd
+         .name("Command Spawner".to_owned())
+         .spawn(move || {
+             let (command, args) = command.split_first().unwrap();
+-            spawn_sync(command, args, token);
++            spawn_sync(command, args, token, true);
+         });
+ 
+     if let Err(err) = res {
+@@ -97,6 +97,7 @@ fn spawn_sync(
+     command: impl AsRef<OsStr>,
+     args: impl IntoIterator<Item = impl AsRef<OsStr>>,
+     token: Option<XdgActivationToken>,
++    scoped: bool,
+ ) {
+     let _span = tracy_client::span!();
+ 
+@@ -156,7 +157,18 @@ fn spawn_sync(
+ 
+     unsafe { process.pre_exec(crate::utils::signals::unblock_all) };
+ 
+-    let Some(mut child) = do_spawn(command, process) else {
++    let child = if scoped {
++        do_spawn(command, process)
++    } else {
++        unsafe {
++            process.pre_exec(|| {
++                restore_nofile_rlimit();
++                Ok(())
++            });
++        }
++        process.spawn().map_err(|error| warn!("error spawning action fallback: {error}")).ok()
++    };
++    let Some(mut child) = child else {
+         return;
+     };
+ 
+@@ -483,3 +495,76 @@ mod systemd {
+         Ok(())
+     }
+ }
++
++/// Deliver small desktop commands without creating application processes or scopes.
++/// A single idle worker owns delivery, so socket backpressure never blocks input.
++pub fn send_to_socket(socket: String, message: String, fallback: Option<String>) {
++    use std::sync::{mpsc, OnceLock};
++    static DISPATCH: OnceLock<Option<mpsc::SyncSender<(String, String, Option<String>)>>> =
++        OnceLock::new();
++    if socket.is_empty()
++        || socket.len() > 80
++        || !socket
++            .bytes()
++            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
++        || socket == "."
++        || socket == ".."
++        || message.is_empty()
++        || message.len() > 1024
++    {
++        warn!("invalid compositor action socket or message");
++        return;
++    }
++    let sender = DISPATCH.get_or_init(|| {
++        let (sender, receiver) = mpsc::sync_channel::<(String, String, Option<String>)>(512);
++        thread::Builder::new()
++            .name("Desktop Actions".to_owned())
++            .spawn(move || {
++                use std::{
++                    os::unix::net::UnixDatagram,
++                    time::{Duration, Instant},
++                };
++                while let Ok((socket, message, fallback)) = receiver.recv() {
++                    let result = (|| -> io::Result<()> {
++                        let runtime = std::env::var_os("XDG_RUNTIME_DIR")
++                            .ok_or_else(|| io::Error::other("XDG_RUNTIME_DIR is unavailable"))?;
++                        let path = Path::new(&runtime).join(socket);
++                        let endpoint = UnixDatagram::unbound()?;
++                        endpoint.set_nonblocking(true)?;
++                        let deadline = Instant::now() + Duration::from_secs(1);
++                        loop {
++                            match endpoint.send_to(message.as_bytes(), &path) {
++                                Ok(_) => return Ok(()),
++                                Err(error)
++                                    if error.kind() == io::ErrorKind::WouldBlock
++                                        && Instant::now() < deadline =>
++                                {
++                                    thread::sleep(Duration::from_millis(1));
++                                }
++                                Err(error) if error.kind() == io::ErrorKind::Interrupted => {
++                                    continue
++                                }
++                                Err(error) => return Err(error),
++                            }
++                        }
++                    })();
++                    if let Err(error) = result {
++                        if let Some(command) = fallback {
++                            spawn_sync("sh", ["-c", command.as_str()], None, false);
++                        } else {
++                            warn!("desktop action delivery failed: {error}");
++                        }
++                    }
++                }
++            })
++            .map_err(|error| warn!("cannot start desktop action worker: {error}"))
++            .ok()
++            .map(|_| sender)
++    });
++    if sender
++        .as_ref()
++        .is_none_or(|sender| sender.try_send((socket, message, fallback)).is_err())
++    {
++        warn!("desktop action queue is unavailable or full");
++    }
++}

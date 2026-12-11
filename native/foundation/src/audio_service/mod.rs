@@ -133,6 +133,9 @@ enum Request {
     Step {
         delta: i8,
     },
+    StepConfirmed {
+        delta: i8,
+    },
     Volume {
         kind: String,
         percent: u32,
@@ -186,13 +189,19 @@ impl Client {
             if let Some(index) =
                 (start..self.output.len()).find(|&i| self.output[i].key == Some(key))
             {
+                let previous = self.output.remove(index).unwrap();
                 let mut value = value.clone();
-                if self.output[index].show {
+                if previous.show {
                     value["audioVolume"]["show"] = true.into();
                 }
-                self.output[index].show = value["audioVolume"]["show"] == true;
-                self.output[index].bytes = serde_json::to_vec(&value).unwrap();
-                self.output[index].bytes.push(b'\n');
+                // Append the replacement so revisions remain monotonic across objects.
+                let mut bytes = serde_json::to_vec(&value).unwrap();
+                bytes.push(b'\n');
+                self.output.push_back(Message {
+                    key: Some(key),
+                    bytes,
+                    show: value["audioVolume"]["show"] == true,
+                });
                 return;
             }
         }
@@ -357,8 +366,10 @@ impl Model {
             return;
         }
         while let Some(command) = self.commands.pop_front() {
-            if matches!(command.request, Request::Step { .. })
-                && self.selected(Kind::Output).is_none()
+            if matches!(
+                command.request,
+                Request::Step { .. } | Request::StepConfirmed { .. }
+            ) && self.selected(Kind::Output).is_none()
             {
                 self.commands.push_front(command);
                 break;
@@ -404,7 +415,9 @@ impl Model {
         request: &Request,
     ) -> Result<(Kind, u32, Option<ChannelVolumes>, Option<bool>, bool)> {
         let (kind, device, percent, muted, show) = match request {
-            Request::Step { delta } if [-3, 3].contains(delta) => {
+            Request::Step { delta } | Request::StepConfirmed { delta }
+                if [-3, 3].contains(delta) =>
+            {
                 let device = self
                     .selected(Kind::Output)
                     .ok_or_else(|| invalid("No default audio output"))?;
@@ -565,6 +578,7 @@ pub fn run() -> Result<()> {
     }
     STOP.store(false, Ordering::Relaxed);
     let listener = Listener::bind()?;
+    let shortcuts = crate::shortcut_transport::Receiver::bind(crate::shortcut_transport::AUDIO)?;
     let (mut wake, notify_write) = UnixStream::pair()?;
     wake.set_nonblocking(true)?;
     notify_write.set_nonblocking(true)?;
@@ -600,6 +614,11 @@ pub fn run() -> Result<()> {
                 revents: 0,
             },
         ];
+        fds.push(libc::pollfd {
+            fd: shortcuts.fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        });
         for client in &model.clients {
             fds.push(libc::pollfd {
                 fd: client.stream.as_raw_fd(),
@@ -650,6 +669,21 @@ pub fn run() -> Result<()> {
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
                     Err(e) => return Err(e.into()),
+                }
+            }
+        }
+        if fds[2].revents != 0 {
+            for _ in 0..256 {
+                let Some(bytes) = shortcuts.receive()? else {
+                    break;
+                };
+                if let Ok(request @ Request::Step { delta: -3 | 3 }) =
+                    serde_json::from_slice::<Request>(&bytes)
+                {
+                    model.commands.push_back(Command {
+                        request,
+                        client: None,
+                    });
                 }
             }
         }
@@ -750,7 +784,7 @@ pub fn run() -> Result<()> {
         }
         let mut requests = Vec::new();
         for (index, client) in model.clients.iter_mut().enumerate() {
-            if fds.get(index + 2).is_some_and(|fd| fd.revents != 0) || !client.received {
+            if fds.get(index + 3).is_some_and(|fd| fd.revents != 0) || !client.received {
                 let mut bytes = [0; 4096];
                 loop {
                     match client.stream.read(&mut bytes) {

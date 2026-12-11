@@ -43,6 +43,7 @@ pub mod refresh_rate;
 pub mod screenshot;
 pub mod session;
 pub mod shell;
+pub mod shortcut_transport;
 pub mod spotify_theme;
 pub mod startup_report;
 pub mod state;

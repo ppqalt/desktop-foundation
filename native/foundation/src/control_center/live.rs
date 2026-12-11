@@ -234,6 +234,7 @@ pub fn run() -> Result<()> {
         libc::signal(libc::SIGINT, stop as *const () as libc::sighandler_t);
     }
     STOP.store(false, Ordering::Relaxed);
+    let shortcuts = crate::shortcut_transport::Receiver::bind(crate::shortcut_transport::UI)?;
     let mut network = Source::new("network");
     let mut input = Vec::new();
     let mut audio_epoch = 0;
@@ -278,7 +279,7 @@ pub fn run() -> Result<()> {
                 .as_millis()
                 .min(i32::MAX as u128) as i32
         });
-        let mut fds = [
+        let fds = [
             libc::pollfd {
                 fd: 0,
                 events: libc::POLLIN,
@@ -303,6 +304,12 @@ pub fn run() -> Result<()> {
                 revents: 0,
             },
         ];
+        let mut fds = fds.to_vec();
+        fds.push(libc::pollfd {
+            fd: shortcuts.fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        });
         if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, timeout) } < 0 {
             let e = std::io::Error::last_os_error();
             if e.kind() == std::io::ErrorKind::Interrupted {
@@ -312,6 +319,22 @@ pub fn run() -> Result<()> {
         }
         if !controls(&mut input, &mut network, &mut audio_epoch)? {
             break;
+        }
+        if fds[4].revents != 0 {
+            for _ in 0..256 {
+                let Some(bytes) = shortcuts.receive()? else {
+                    break;
+                };
+                if let Ok(request) =
+                    serde_json::from_slice::<crate::shortcut_transport::UiRequest>(&bytes)
+                    && crate::shortcut_transport::ui_action(&request.action)
+                {
+                    let mut output = std::io::stdout().lock();
+                    serde_json::to_writer(&mut output, &json!({"shortcutAction":request.action}))?;
+                    output.write_all(b"\n")?;
+                    output.flush()?;
+                }
+            }
         }
         if fds[1].revents != 0 && network.subscription.is_some() {
             network.events()?;

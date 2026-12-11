@@ -555,10 +555,61 @@ pub fn refresh(root: &Path) -> Result<()> {
         return Ok(());
     }
     let expected = marker(&connectors(Path::new("/sys/class/drm"))?)?;
-    if bounded(&current)?.lines().any(|line| line == expected) {
+    let source = bounded(&current)?;
+    if source.lines().any(|line| line == expected)
+        && !live_overview_needs_refresh(&source)
+        && source.contains("send-to-socket") == crate::shortcut_transport::supported()
+    {
         return Ok(());
     }
     crate::theme_runtime::reconfigure(root)
+}
+
+const LIVE_OVERVIEW_MARKER: &str = "# DF live overview backdrop enabled";
+const LIVE_OVERVIEW_OLED_MARKER: &str = "# DF live overview backdrop disabled for OLED";
+const LIVE_OVERVIEW_RULE: &str =
+    "layer-rule { match namespace=\"^mpvpaper$\"; overview-backdrop true; }\n";
+
+fn live_overview_supported() -> bool {
+    if std::env::var_os("NIRI_SOCKET").is_none()
+        || !layer_slide_request(&serde_json::json!("OverviewBackdrop"))
+            .is_ok_and(|reply| reply["Ok"]["OverviewBackdrop"]["surfaces"].is_u64())
+    {
+        return false;
+    }
+    process::checked(
+        &[
+            "niri".into(),
+            "validate".into(),
+            "-c".into(),
+            "/dev/stdin".into(),
+        ],
+        Some(LIVE_OVERVIEW_RULE.as_bytes().to_vec()),
+        Duration::from_secs(2),
+        true,
+    )
+    .is_ok()
+}
+
+/// Opt in the existing player only after both running and installed compositors support it.
+/// Prepending leaves later explicit layer rules authoritative.
+pub fn with_live_overview(source: &str, oled: bool) -> Result<String> {
+    if oled {
+        return Ok(format!("{LIVE_OVERVIEW_OLED_MARKER}\n{source}"));
+    }
+    if !live_overview_supported() {
+        return Ok(source.to_owned());
+    }
+    Ok(format!(
+        "{LIVE_OVERVIEW_MARKER}\n{LIVE_OVERVIEW_RULE}{source}"
+    ))
+}
+
+fn live_overview_needs_refresh(source: &str) -> bool {
+    if source.lines().any(|line| line == LIVE_OVERVIEW_OLED_MARKER) {
+        return false;
+    }
+    source.lines().any(|line| line == LIVE_OVERVIEW_MARKER) != live_overview_supported()
 }
 
 /// Query the running compositor, never infer IPC support from an installed binary.
@@ -601,7 +652,7 @@ pub fn set_layer_slide(pid: u32, progress: f64) -> Result<()> {
     }
 }
 
-fn layer_slide_request(request: &serde_json::Value) -> Result<serde_json::Value> {
+pub(crate) fn layer_slide_request(request: &serde_json::Value) -> Result<serde_json::Value> {
     use std::{
         io::{BufRead, BufReader, Write},
         os::{fd::AsRawFd, unix::net::UnixStream},

@@ -120,6 +120,22 @@ ShellRoot {
         id: controlCenterState
         live: desktopSettings.settings.widgets?.wallpaper_only !== true && (!root.widgetPerformance || root.controlCenterEnabled)
         onVolumeFeedback: (level, muted) => volumeReadout.present(level, muted)
+        onShortcutAction: action => {
+            switch (action) {
+            case "toggleLauncher": foundationIpc.toggleLauncher(); break;
+            case "toggleClipboard": foundationIpc.toggleClipboard(); break;
+            case "toggleBluetooth": foundationIpc.toggleBluetooth(); break;
+            case "togglePower": foundationIpc.togglePower(); break;
+            case "toggleClock": foundationIpc.toggleClock(); break;
+            case "toggleControlCenterFast": foundationIpc.toggleControlCenterFast(); break;
+            case "toggleMonitor": foundationIpc.toggleMonitor(); break;
+            case "nextMedia": foundationIpc.nextMedia(); break;
+            case "previousMedia": foundationIpc.previousMedia(); break;
+            case "toggleMedia": foundationIpc.toggleMedia(); break;
+            case "toggleOtherMedia": foundationIpc.toggleOtherMedia(); break;
+            case "startScreensaver": foundationIpc.startScreensaver(); break;
+            }
+        }
     }
     ControlRequest {
         id: sidebarSettings
@@ -318,6 +334,7 @@ ShellRoot {
             })
     }
     IpcHandler {
+        id: foundationIpc
         target: "foundation"
         function toggleMedia(): string {
             return mediaControl.toggle();

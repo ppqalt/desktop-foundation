@@ -40,13 +40,13 @@ layer-rule { match namespace="^desktop-foundation-(launcher|clipboard|power|blue
 layer-rule {
     match namespace="^desktop-foundation:monitor$"
     @monitor_slide@
-    geometry-corner-radius @monitor_radius@ 0 0 @monitor_radius@
+    geometry-corner-radius @monitor_radius@ @monitor_edge_radius@ @monitor_edge_radius@ @monitor_radius@
     shadow { off; }
     background-effect { blur true; xray false; }
 }
 layer-rule {
     match namespace="^desktop-foundation:control-center$"
-    geometry-corner-radius 0 @monitor_radius@ @monitor_radius@ 0
+    geometry-corner-radius @monitor_edge_radius@ @monitor_radius@ @monitor_radius@ @monitor_edge_radius@
     shadow { off; }
     background-effect { xray false; }
 }
