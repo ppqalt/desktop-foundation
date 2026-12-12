@@ -14,7 +14,7 @@ ColumnLayout {
         const history = (report?.history ?? []).filter(item => item.id !== report?.current?.id);
         if (report?.current)
             history.unshift(report.current);
-        return history.sort((a, b) => b.started_at - a.started_at);
+        return history.sort((a, b) => b.started_at - a.started_at).slice(0, 1);
     }
     readonly property alias historyButton: historyAction
     spacing: 0
