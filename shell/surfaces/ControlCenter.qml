@@ -8,6 +8,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import "../theme"
 import "../components"
+import "../services" as Services
 
 // qmllint disable uncreatable-type
 PanelWindow {
@@ -37,6 +38,11 @@ PanelWindow {
     readonly property string networkSummary: network.available === undefined ? "Checking…" : !network.available ? "Unavailable" : !network.enabled ? "Off" : connectedDevices.length ? connectedDevices.map(d => d.kind === "ethernet" ? "Ethernet" : d.connection || d.name).join(" · ") : "Not connected"
     property var stateData: ({})
     property var rememberedState: null
+    property var maintenanceState: localMaintenanceState
+    Services.SystemMaintenanceState {
+        id: localMaintenanceState
+        enabled: root.maintenanceState === localMaintenanceState
+    }
     property bool receivedSnapshot: false
     property bool audioFresh: false
     property bool networkFresh: false
@@ -94,7 +100,7 @@ PanelWindow {
     property int pendingOutput: -1
     property int pendingInput: -1
     property var pendingApplications: ({})
-    readonly property bool busy: deviceRequest.running || audioAction.running || replayRequest.running || replayEditor.busy || wallpapers.busy || cachyUpdate.busy
+    readonly property bool busy: deviceRequest.running || audioAction.running || replayRequest.running || replayEditor.busy || wallpapers.busy
     readonly property var audio: stateData.audio ?? ({})
     // Keep delegates keyed by stream serial. Replacing a JS array model on
     // every audio response destroys the pressed slider and its pointer grab.
@@ -856,10 +862,8 @@ PanelWindow {
                             ControlGroup {
                                 Layout.fillWidth: true
                                 visible: !root.wallpaperOnly && (root.page === "overview")
-                                CachyUpdateRow {
-                                    id: cachyUpdate
-                                    onSettled: root.finishClose()
-                                    backend: root.backend
+                                SystemMaintenanceRow {
+                                    maintenanceState: root.maintenanceState
                                     Layout.fillWidth: true
                                 }
                             }

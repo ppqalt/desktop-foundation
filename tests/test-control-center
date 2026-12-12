@@ -23,13 +23,16 @@ else
 	ln -s "$root/shell/services" "$base/shell/services"
 fi
 ln -s "$root/theme" "$base/theme"
-mkdir -p "$base/state/arch-update"
-printf '%s\n' 'repo-one 1 -> 2' 'repo-two 1 -> 2' >"$base/state/arch-update/last_updates_check_packages"
-printf '%s\n' 'aur-one 1 -> 2' >"$base/state/arch-update/last_updates_check_aur"
-: >"$base/state/arch-update/last_updates_check_flatpak"
-printf '%s\n' '1000000000' '2026-11-08 00:00:00' >"$base/state/arch-update/last_updates_check_time"
+cat >"$base/maintenance.json" <<'JSON'
+{"schema":1,"phase":"success","message":"Updated at 16:42 · 2 packages","updated_at":1733676120,"current":null,"history":[{"id":"df-1","started_at":1733676000,"finished_at":1733676120,"outcome":"success","packages":[{"name":"repo-one","old_version":"1","new_version":"2"},{"name":"repo-two","old_version":null,"new_version":"2"}],"removed_orphans":["unused-lib"],"cache_bytes_reclaimed":1048576,"recovery":{"snapshot":"91","boot_archive":"/fixture/boot.tar","verified":true},"reboot_recommended":true,"error":null,"source":"df"}]}
+JSON
+cat >"$base/maintenance-next.json" <<'JSON'
+{"schema":1,"phase":"manual-intervention","message":"Manual intervention required","updated_at":1733676200,"current":null,"history":[{"id":"df-2","started_at":1733676190,"finished_at":1733676200,"outcome":"failed","packages":[],"removed_orphans":[],"cache_bytes_reclaimed":0,"recovery":null,"reboot_recommended":false,"error":"Recovery snapshot unavailable","source":"df"}]}
+JSON
 perl -0pe 's/PanelWindow \{/Window {/; s/    anchors \{\n        top: true\n        bottom: true\n        left: true\n    \}\n//; s/^    (?:screen:|implicitWidth:|margins.left:|mask:|BackgroundEffect\.|exclusionMode:|WlrLayershell\.).*\n//mg' "$root/shell/surfaces/ControlCenter.qml" >"$base/shell/surfaces/ControlCenterFixture.qml"
-if [[ ${DF_CONTROL_COALESCE_TEST:-0} == 1 ]]; then
+if [[ ${DF_CONTROL_MAINTENANCE_TEST:-0} == 1 ]]; then
+	cp "$root/tests/qml/control-center-maintenance.qml" "$base/shell.qml"
+elif [[ ${DF_CONTROL_COALESCE_TEST:-0} == 1 ]]; then
 	cp "$root/tests/qml/control-center-coalescing.qml" "$base/shell.qml"
 elif [[ ${DF_CONTROL_KEYBOARD_TEST:-0} == 1 ]]; then
 	cp "$root/tests/qml/control-center-keyboard.qml" "$base/shell.qml"
@@ -64,8 +67,6 @@ elif [ "$*" = 'editor capture' ] || [ "$*" = 'editor capture-fast' ]; then
     printf '%s\n' '{"id":"0123456789abcdef00000001","duration":300,"fps":60,"width":2560,"height":1440,"audio_tracks":2,"thumbnails":[]}'
 elif [ "$1 $2" = 'editor preview' ]; then
     printf '%s\n' '{"url":"","seconds":253}'
-elif [ "$*" = cachy-update ]; then
-    exit 0
 elif [ "$*" = list ]; then
     if [ "${DF_CONTROL_KEYBOARD_TEST:-0}" = 1 ]; then
         printf '%s\n' '{"images":[{"path":"/fixture/0.png","name":"Zero"},{"path":"/fixture/1.png","name":"One"},{"path":"/fixture/2.png","name":"Two"},{"path":"/fixture/3.png","name":"Three"}],"current":""}'
@@ -149,7 +150,7 @@ if ! env -u WAYLAND_DISPLAY -u DISPLAY -u NIRI_SOCKET -u HYPRLAND_INSTANCE_SIGNA
 	HOME="$base/home" XDG_RUNTIME_DIR="$base/runtime" XDG_CONFIG_HOME="$base/config" \
 	XDG_STATE_HOME="$base/state" XDG_CACHE_HOME="$base/cache" XDG_DATA_HOME="$base/data" \
 	XDG_DATA_DIRS="$base/data" QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME=basic QT_QUICK_BACKEND=software \
-	DF_FOUNDATION_ROOT="$base" DF_CONTROL_CALLS="$base/calls" DF_CONTROL_SNAPSHOT="$base/snapshot.json" DF_CONTROL_MEMORY_WORKER="$base/memory-worker.py" \
+	DF_FOUNDATION_ROOT="$base" DF_MAINTENANCE_REPORT="$base/maintenance.json" DF_MAINTENANCE_NEXT_REPORT="$base/maintenance-next.json" DF_CONTROL_CALLS="$base/calls" DF_CONTROL_SNAPSHOT="$base/snapshot.json" DF_CONTROL_MEMORY_WORKER="$base/memory-worker.py" \
 	timeout 12s quickshell --path "$base" >"$base/log" 2>&1; then
 	cat "$base/log" >&2
 	exit 1
@@ -157,6 +158,10 @@ fi
 if ! rg -q 'CONTROL_RESULT \{"failures":0\}' "$base/log" || rg -q 'CONTROL_FAIL|CONTROL_TIMEOUT|TypeError|ReferenceError|ERROR|QML (Warning|Error)|Qt Quick Layouts: Detected recursive|FAIL!|QtQuickTest::fail' "$base/log"; then
 	cat "$base/log" >&2
 	exit 1
+fi
+if [[ ${DF_CONTROL_MAINTENANCE_TEST:-0} == 1 ]]; then
+	printf '%s\n' 'PASS maintenance history, shell-owned file events, malformed reports and no package commands'
+	exit 0
 fi
 if [[ ${DF_CONTROL_RETAINED_TEST:-0} == 1 ]]; then
 	printf '%s\n' 'PASS retained sidebar lifecycle, reversal, parked rendering and fresh hidden state'
@@ -186,6 +191,10 @@ if [[ ${DF_CONTROL_KEYBOARD_TEST:-0} == 1 ]]; then
 	printf '%s\n' 'PASS Control Center keyboard entry, navigation, dropdowns, sliders, scroll and focus restoration'
 	exit 0
 fi
-for call in 'volume output 51' 'networking off' 'select output headphones' 'stream-volume 42 100 37' 'check-updates' 'cachy-update'; do rg -Fx "$call" "$base/calls" >/dev/null; done
+if rg -q '^(check-updates|cachy-update|maintenance)( |$)' "$base/calls"; then
+	printf '%s\n' 'Observational maintenance UI invoked a system action' >&2
+	exit 1
+fi
+for call in 'volume output 51' 'networking off' 'select output headphones' 'stream-volume 42 100 37'; do rg -Fx "$call" "$base/calls" >/dev/null; done
 awk '$0=="volume output 52"{v=NR} $0=="done wifi on"{d=NR} END{exit !(v && d && v<d)}' "$base/calls"
 printf '%s\n' 'PASS production Control Center navigation, concurrent requests, reversal and disposal'
