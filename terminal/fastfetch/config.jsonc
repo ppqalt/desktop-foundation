@@ -1,34 +1,4 @@
 {
-  "display": {
-    "separator": "  ",
-    "color": {
-      "keys": "38;2;164;185;184",
-      "output": "38;2;229;230;222",
-      "title": "38;2;142;188;200"
-    },
-    "key": {
-      "width": 14
-    },
-    "bar": {
-      "width": 20,
-      "char": {
-        "elapsed": "━",
-        "total": "─"
-      },
-      "border": {
-        "left": "",
-        "right": ""
-      }
-    },
-    "percent": {
-      "type": 3,
-      "color": {
-        "green": "38;2;142;188;200",
-        "yellow": "38;2;142;188;200",
-        "red": "38;2;142;188;200"
-      }
-    }
-  },
   "logo": {
     "type": "data",
     "source": "$1                |                \n$1         o      |      o         \n$1          \\     |     /          \n$1           \\ .--+--. /           \n$1         .--'_|_|_|_'--.         \n$1       .-' / / /|\\ \\ \\ '-.       \n$1     o'___/____________\\___'o    \n$1        '\\_._._._._._._/'        \n$1           \\  |   |  /           \n$1            \\ |   | /            \n$1             \\|   |/             \n$1              | | |              \n$1              | | |              \n$1              | | |              \n$1              |===|              \n$1              | | |              \n$1              | | |              \n$1              |===|              \n$1           .--|   |--.           \n$1           | LUCKY 38 |          \n$1         __|_[]_[]_[]_|__        \n$1        /________________\\       ",
@@ -41,78 +11,81 @@
       "top": 0
     }
   },
+  "display": {
+    "separator": "  ",
+    "color": {
+      "keys": "38;2;147;158;174"
+    }
+  },
   "modules": [
     "break",
     "break",
-    "break",
-    "break",
-    {
-      "type": "title",
-      "key": " ",
-      "keyWidth": 1,
-      "format": "             \u001b[1;38;2;223;192;130m{host-name}\u001b[0m  /  \u001b[38;2;164;185;184mDESKTOP FOUNDATION\u001b[0m"
-    },
-    {
-      "type": "custom",
-      "key": "\u001b[38;2;99;123;125m╭─ \u001b[0m\u001b[38;2;223;192;130mSYSTEM\u001b[0m\u001b[38;2;99;123;125m ─────────────────────────────────────────────╮\u001b[0m"
-    },
     {
       "type": "os",
-      "key": "│  Platform",
-      "format": "{pretty-name:-38}\u001b[95G\u001b[38;2;99;123;125m│\u001b[0m"
+      "key": "OS      ",
+      "format": "{name} {arch}"
+    },
+    {
+      "type": "title",
+      "key": "Host    ",
+      "format": "{host-name}"
     },
     {
       "type": "kernel",
-      "key": "│  Kernel",
-      "format": "{release:-38}\u001b[95G\u001b[38;2;99;123;125m│\u001b[0m"
-    },
-    {
-      "type": "wm",
-      "key": "│  Desktop",
-      "format": "{pretty-name} · {protocol-name}\u001b[95G\u001b[38;2;99;123;125m│\u001b[0m"
+      "key": "Kernel  ",
+      "format": "{release}"
     },
     {
       "type": "uptime",
-      "key": "│  Uptime",
-      "format": "{formatted}\u001b[95G\u001b[38;2;99;123;125m│\u001b[0m"
+      "key": "Uptime  "
     },
     {
-      "type": "custom",
-      "key": "\u001b[38;2;99;123;125m├─ \u001b[0m\u001b[38;2;223;192;130mHARDWARE\u001b[0m\u001b[38;2;99;123;125m ───────────────────────────────────────────┤\u001b[0m"
+      "type": "command",
+      "key": "Packages",
+      "text": "exec \"${XDG_CONFIG_HOME:-$HOME/.config}/fastfetch/packages\""
+    },
+    "break",
+    {
+      "type": "shell",
+      "key": "Shell   ",
+      "format": "{pretty-name} {version}"
     },
     {
-      "type": "cpu",
-      "key": "│  Processor",
-      "format": "{name:-38}\u001b[95G\u001b[38;2;99;123;125m│\u001b[0m"
+      "type": "terminal",
+      "key": "Terminal",
+      "format": "{pretty-name} {version}"
     },
     {
-      "type": "gpu",
-      "key": "│  Graphics",
-      "format": "{name:-38}\u001b[95G\u001b[38;2;99;123;125m│\u001b[0m"
+      "type": "wm",
+      "key": "Desktop ",
+      "format": "{pretty-name} {version} · {protocol-name}"
     },
     {
       "type": "display",
-      "key": "│  Display",
-      "format": "{width} × {height} · {refresh-rate} Hz\u001b[95G\u001b[38;2;99;123;125m│\u001b[0m"
+      "key": "Display ",
+      "format": "{width} × {height} · {refresh-rate} Hz"
+    },
+    "break",
+    {
+      "type": "cpu",
+      "key": "CPU     ",
+      "format": "{name}"
     },
     {
-      "type": "custom",
-      "key": "\u001b[38;2;99;123;125m├─ \u001b[0m\u001b[38;2;223;192;130mRESOURCES\u001b[0m\u001b[38;2;99;123;125m ──────────────────────────────────────────┤\u001b[0m"
+      "type": "gpu",
+      "key": "GPU     ",
+      "format": "{name}"
     },
     {
       "type": "memory",
-      "key": "│  Memory",
-      "format": "{percentage-bar}  {percentage}\u001b[95G\u001b[38;2;99;123;125m│\u001b[0m"
+      "key": "Memory  ",
+      "format": "{used} / {total}"
     },
     {
       "type": "disk",
-      "key": "│  Storage",
-      "format": "{size-percentage-bar}  {size-percentage}\u001b[95G\u001b[38;2;99;123;125m│\u001b[0m",
-      "folders": "/"
-    },
-    {
-      "type": "custom",
-      "key": "\u001b[38;2;99;123;125m╰──────────────────────────────────────────────────────╯\u001b[0m"
+      "key": "Disk /  ",
+      "folders": "/",
+      "format": "{size-used} / {size-total}"
     }
   ]
 }
