@@ -576,6 +576,30 @@ ShellRoot {
                         }
                         onSaveRequested: window.samplePlayhead = window.sampleStart
                     }
+                    SystemMaintenanceRow {
+                        id: exampleMaintenance
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        maintenanceState: ({
+                                status: "Updated at 16:42 · 2 packages",
+                                report: {
+                                    current: null,
+                                    history: [{
+                                        id: "gallery-maintenance",
+                                        source: "df",
+                                        started_at: 1733676000,
+                                        finished_at: 1733676028,
+                                        outcome: "success",
+                                        packages: [{name: "niri-foundation", old_version: "26.04-12", new_version: "26.04-13"}, {name: "example-library", old_version: null, new_version: "1.0"}],
+                                        removed_orphans: [],
+                                        cache_bytes_reclaimed: 10485760,
+                                        recovery: {snapshot: "91", verified: true, boot_tested: false},
+                                        reboot_recommended: true,
+                                        error: null
+                                    }]
+                                }
+                            })
+                    }
                     Text {
                         text: "Clip selection"
                         color: Material.colors.on_surface_variant
@@ -765,11 +789,15 @@ ShellRoot {
                 const captureStarted = recordingExample.state.audio_mode === "none" && exampleCapture.actionButton.enabled && exampleCapture.actionButton.text === "Stop";
                 exampleCapture.actionButton.clicked();
                 const captureStopped = recordingExample.state.phase === "idle";
+                exampleMaintenance.historyButton.clicked();
+                const historyOpened = exampleMaintenance.expanded && exampleMaintenance.transactions.length === 1 && exampleMaintenance.details(exampleMaintenance.transactions[0]).includes("Boot recovery untested");
+                exampleMaintenance.historyButton.clicked();
+                const historyClosed = !exampleMaintenance.expanded;
                 exampleReplay.setEnabled(true);
                 examplePopup.open();
                 const popupOpened = examplePopup.visible && Math.abs(examplePopup.background.width - examplePopup.width) <= 1 && Math.abs(examplePopup.background.height - examplePopup.height) <= 1 && examplePopup.background.border.width > 0;
                 examplePopup.close();
-                const good = recordLayout && exampleCapture.modeChoice.flat && captureStarted && captureStopped && disabledInputs && textScaled && rangeCommitted && popupOpened && motionChanged && lightSurface !== darkSurface && sampleSwitch.marked !== initial && sampleSwitch.implicitHeight === Material.control.target && window.sliderEvent === "Committed: 47" && exampleReplay.statusText === "Buffering";
+                const good = historyOpened && historyClosed && recordLayout && exampleCapture.modeChoice.flat && captureStarted && captureStopped && disabledInputs && textScaled && rangeCommitted && popupOpened && motionChanged && lightSurface !== darkSurface && sampleSwitch.marked !== initial && sampleSwitch.implicitHeight === Material.control.target && window.sliderEvent === "Committed: 47" && exampleReplay.statusText === "Buffering";
                 if (!good) {
                     console.error("GALLERY_TEST_FAILED");
                     Qt.quit();
