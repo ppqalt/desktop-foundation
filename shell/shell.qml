@@ -116,6 +116,9 @@ ShellRoot {
         running: true
         onTriggered: root.controlCenterWarmed = true
     }
+    Services.SystemMaintenanceState {
+        id: systemMaintenanceState
+    }
     Services.ControlCenterState {
         id: controlCenterState
         live: desktopSettings.settings.widgets?.wallpaper_only !== true && (!root.widgetPerformance || root.controlCenterEnabled)
@@ -176,6 +179,7 @@ ShellRoot {
             wallpaperOnly: desktopSettings.settings.widgets?.wallpaper_only === true
             recordingEnabled: desktopSettings.settings.widgets?.recording !== false
             rememberedState: controlCenterState
+            maintenanceState: systemMaintenanceState
             recording: recordingState
             handoff: root.handoffSurface === "controlCenter"
             sidebarStyle: root.controlCenterStyle

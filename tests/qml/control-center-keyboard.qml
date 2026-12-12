@@ -108,16 +108,13 @@ ShellRoot {
                 expectArrow(Qt.Key_Right, "recordingAction", "Right does not jump to a lower section");
                 expectArrow(Qt.Key_Down, "replayToggle", "Down reaches replay toggle");
                 expectArrow(Qt.Key_Left, "saveReplay", "Left reaches replay save");
-                expectArrow(Qt.Key_Down, "cachyUpdateShortcut", "Down reaches updates");
-                expectArrow(Qt.Key_Left, "updateDetails", "Left reaches Cachy Update Details");
-                expectArrow(Qt.Key_Right, "cachyUpdateShortcut", "Right reaches Cachy Update Check");
-                expectArrow(Qt.Key_Right, "cachyUpdateLaunch", "Right reaches Cachy Update launch");
-                expectArrow(Qt.Key_Right, "cachyUpdateLaunch", "Right clamps at the update row edge");
-                expectArrow(Qt.Key_Left, "cachyUpdateShortcut", "Left returns to Cachy Update Check");
+                expectArrow(Qt.Key_Down, "maintenanceHistory", "Down reaches maintenance history");
+                expectArrow(Qt.Key_Right, "maintenanceHistory", "Right clamps at maintenance row edge");
+                expectArrow(Qt.Key_Left, "maintenanceHistory", "Left clamps at maintenance row edge");
                 keys.tryVerify(() => !!find(panel.contentItem, "wallpaper-0"), 1000);
                 expectArrow(Qt.Key_Down, "wallpaper-3", "Down reaches the wallpaper grid");
                 expectArrow(Qt.Key_Left, "wallpaper-2", "Left stays in wallpaper row");
-                expectArrow(Qt.Key_Up, "updateDetails", "Up leaves wallpaper grid for nearest update control");
+                expectArrow(Qt.Key_Up, "maintenanceHistory", "Up leaves wallpaper grid for nearest update control");
                 expectArrow(Qt.Key_Up, "saveReplay", "Up reaches adjacent replay row instead of skipping it");
                 expectArrow(Qt.Key_Left, "saveReplay", "Left clamps at replay row edge");
                 // Return up through the rows, still using arrows alone.
@@ -150,7 +147,7 @@ ShellRoot {
                         visited.push(focused.objectName);
                     panel.key(Qt.Key_Tab);
                 }
-                for (const name of ["networkToggle", "networkDetails", "audioDetails", "outputMute", "outputVolume", "applicationsToggle", "updateDetails", "cachyUpdateShortcut", "cachyUpdateLaunch"])
+                for (const name of ["networkToggle", "networkDetails", "audioDetails", "outputMute", "outputVolume", "applicationsToggle", "maintenanceHistory"])
                     fixture.check(visited.includes(name), "Tab reaches " + name);
                 const apps = find(panel.contentItem, "applicationsToggle");
                 // First device readback must not steal a selection already made

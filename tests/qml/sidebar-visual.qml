@@ -65,7 +65,7 @@ ShellRoot {
                     target = root.find(editor, "replayFootage");
                 }
             } else if (root.page === "check" || root.page === "check-error")
-                target = root.find(panel.contentItem, "cachyUpdateShortcut");
+                target = root.find(panel.contentItem, "maintenanceHistory");
             else if (root.page === "scroll") {
                 target = root.find(panel.contentItem, "controlCenterScroll");
                 action = "wheel";

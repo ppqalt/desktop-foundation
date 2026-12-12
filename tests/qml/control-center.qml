@@ -12,12 +12,11 @@ ShellRoot {
     property bool enabled: true
     property bool concurrentSent: false
     property bool updateCacheChecked: false
-    property bool updateLaunchChecked: false
     property bool editorChecked: false
     property bool rapidNavigationChecked: false
     Process {
         id: updateWriter
-        command: ["/bin/sh", "-c", "printf 'repo-three 1 -> 2\\n' >> \"$XDG_STATE_HOME/arch-update/last_updates_check_packages\""]
+        command: ["/bin/sh", "-c", "cp \"$DF_MAINTENANCE_NEXT_REPORT\" \"$DF_MAINTENANCE_REPORT.pending\" && mv \"$DF_MAINTENANCE_REPORT.pending\" \"$DF_MAINTENANCE_REPORT\""]
     }
     property int count: 0
     property real velocity: 0
@@ -145,39 +144,37 @@ ShellRoot {
                     panel.interruptPage();
                 }
                 const replayToggle = find(panel.contentItem, "replayToggle");
-                const updateAction = find(panel.contentItem, "cachyUpdateShortcut");
+                const updateAction = find(panel.contentItem, "maintenanceHistory");
                 if (replayToggle && updateAction) {
                     const save = find(panel.contentItem, "saveReplay");
                     const toggleX = replayToggle.mapToItem(panel.contentItem, 0, 0).x;
                     const saveRight = save.mapToItem(panel.contentItem, 0, 0).x + save.width;
                     fixture.check(toggleX > panel.width - 120, "replay toggle is not right-aligned");
                     fixture.check(toggleX >= saveRight && toggleX - saveRight <= 8, "save is not immediately left of the toggle");
-                    const launch = find(panel.contentItem, "cachyUpdateLaunch");
-                    const updateRight = launch.mapToItem(panel.contentItem, launch.width, 0).x;
-                    fixture.check(updateAction.mapToItem(panel.contentItem, 0, 0).x < launch.mapToItem(panel.contentItem, 0, 0).x, "Check is not before Update");
-                    fixture.check(Math.abs(updateRight - (panel.width - panel.sidebarStyle.padding - 16)) <= 1, "update check is not aligned with the section inset");
+                    const historyRight = updateAction.mapToItem(panel.contentItem, updateAction.width, 0).x;
+                    fixture.check(Math.abs(historyRight - (panel.width - panel.sidebarStyle.padding - 16)) <= 1, "maintenance history is not aligned with the section inset");
                 } else {
                     fixture.check(false, "sidebar actions missing");
                 }
-                const updateStatus = find(panel.contentItem, "updateStatus");
+                const updateStatus = find(panel.contentItem, "maintenanceStatus");
                 if (!updateStatus)
                     return;
                 if (!fixture.updateCacheChecked) {
-                    if (updateStatus.text !== "Last check: 3 updates")
+                    if (updateStatus.text !== "Updated at 16:42 · 2 packages")
                         return;
-                    const updateDetails = find(panel.contentItem, "updateDetails");
+                    const updateDetails = find(panel.contentItem, "maintenanceHistory");
                     updateDetails.clicked();
-                    fixture.check(find(panel.contentItem, "updateList").visible, "update details did not expand");
-                    fixture.check(find(panel.contentItem, "updateList").text.includes("aur-one"), "cached update details missing");
+                    const transaction = find(panel.contentItem, "maintenanceTransaction-df-1");
+                    fixture.check(transaction?.visible, "maintenance history did not expand");
+                    fixture.check(transaction?.children.some(item => item.text?.includes("repo-one · 1 → 2")), "maintenance package history missing");
                     updateDetails.clicked();
-                    fixture.check(!find(panel.contentItem, "updateDetailsReveal").expanded, "update details did not request collapse");
-                    fixture.check(!find(panel.contentItem, "updateDetailsReveal").children[0].enabled, "collapsing update details still accept input");
-                    updateAction.clicked();
+                    fixture.check(!find(panel.contentItem, "maintenanceHistoryReveal").expanded, "update details did not request collapse");
+                    fixture.check(!find(panel.contentItem, "maintenanceHistoryReveal").children[0].enabled, "collapsing update details still accept input");
                     fixture.updateCacheChecked = true;
                     updateWriter.running = true;
                     return;
                 }
-                if (updateStatus.text !== "Last check: 4 updates")
+                if (updateStatus.text !== "Manual intervention required")
                     return;
                 if (!fixture.editorChecked) {
                     find(panel.contentItem, "saveReplay").clicked();
@@ -196,17 +193,7 @@ ShellRoot {
                     panel.waitForPage();
                     fixture.check(find(panel.contentItem, "saveReplay").activeFocus, "return from editor did not restore Save focus");
                 }
-                const updateRow = find(panel.contentItem, "cachyUpdateRow");
-                if (!fixture.updateLaunchChecked) {
-                    if (updateRow.busy)
-                        return;
-                    find(panel.contentItem, "cachyUpdateLaunch").clicked();
-                    fixture.updateLaunchChecked = true;
-                    return;
-                }
-                if (updateRow.busy)
-                    return;
-                fixture.check(updateRow.checkError === "", "empty terminal-launch response reported an update error");
+                fixture.check(!find(panel.contentItem, "cachyUpdateLaunch"), "legacy update action remains available");
                 const savedState = panel.stateData;
                 fixture.check(!panel.acceptSnapshot({
                     audio: {},
@@ -234,7 +221,7 @@ ShellRoot {
                 find(panel.contentItem, "outputChoice").forceActiveFocus();
                 fixture.check(find(panel.contentItem, "outputChoice").activeFocus, "output choice not focusable");
                 const card = panel.contentItem.children.find(c => c.topRightRadius === 14);
-                fixture.check(card && card.bottomRightRadius === 14 && card.topLeftRadius === 0 && Math.abs(card.color.a - .75) < .01, "mirrored glass/corners differ");
+                fixture.check(card && card.bottomRightRadius === 14 && card.topLeftRadius === panel.edgeRadius && card.bottomLeftRadius === panel.edgeRadius && Math.abs(card.color.a - .75) < .01, "mirrored glass/corners differ");
                 panel.key(Qt.Key_Tab);
                 fixture.check(panel.activeFocusItem.Accessible.name.indexOf("Volume") >= 0, "Tab misses output mute");
                 panel.key(Qt.Key_Tab);
@@ -282,9 +269,9 @@ ShellRoot {
                 captureDelay.restart();
             } else if (fixture.stage === 9) {
                 fixture.stage = 5;
-                const update = find(panel.contentItem, "cachyUpdateShortcut");
+                const update = find(panel.contentItem, "maintenanceHistory");
                 update.forceActiveFocus();
-                fixture.check(update.activeFocus, "Cachy Update is not keyboard reachable");
+                fixture.check(update.activeFocus, "Maintenance history is not keyboard reachable");
                 const details = find(panel.contentItem, "audioDetails");
                 details.forceActiveFocus();
                 panel.key(Qt.Key_D);
