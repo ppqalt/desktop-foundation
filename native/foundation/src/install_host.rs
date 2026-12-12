@@ -135,16 +135,6 @@ pub(crate) fn apply(
         services.push("cachyos-rate-mirrors.timer");
     }
     run(runtime, &services)?;
-    run(
-        runtime,
-        &[
-            "systemctl",
-            "--user",
-            "enable",
-            "--now",
-            "arch-update.timer",
-        ],
-    )?;
     if runtime.has_dmem() {
         run(
             runtime,

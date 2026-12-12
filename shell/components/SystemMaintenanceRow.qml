@@ -31,6 +31,9 @@ ColumnLayout {
     function title(transaction): string {
         const outcome = {
             success: "Completed",
+            completed: "Completed",
+            incomplete: "Incomplete",
+            "reviewed-incomplete": "Reviewed incomplete transaction",
             failed: "Failed",
             partial: "Partially completed",
             deferred: "Deferred",
@@ -44,7 +47,7 @@ ColumnLayout {
         if (transaction.removed_orphans?.length)
             lines.push("Orphans removed · " + transaction.removed_orphans.join(", "));
         if (transaction.cache_bytes_reclaimed > 0)
-            lines.push("Cache reclaimed · " + (transaction.cache_bytes_reclaimed / (1024 * 1024)).toFixed(1) + " MiB");
+            lines.push("Cache archives removed · " + (transaction.cache_bytes_reclaimed / (1024 * 1024)).toFixed(1) + " MiB");
         if (transaction.recovery)
             lines.push("Snapshot " + transaction.recovery.snapshot + " · " + (transaction.recovery.verified ? "Boot archive verified" : "Recovery unverified"));
         if (transaction.recovery?.boot_tested === false)

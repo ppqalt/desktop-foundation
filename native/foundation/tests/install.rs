@@ -335,7 +335,7 @@ fn cachyos_host_defaults_are_applied_without_restarting_docker_or_replacing_fire
         "ananicy-cpp.service",
         "systemd-oomd.service",
         "bpftune.service",
-        "arch-update.timer",
+        "maintenance",
         "cachyos-rate-mirrors.timer",
         "cachyos-rate-mirrors.service",
         "dmemcg-booster-system.service",
@@ -346,6 +346,10 @@ fn cachyos_host_defaults_are_applied_without_restarting_docker_or_replacing_fire
     ] {
         assert!(r.named(provisioned), "missing {provisioned}");
     }
+    assert!(
+        !r.named("arch-update.timer"),
+        "legacy update timer must not be re-enabled"
+    );
     assert!(r.commands.iter().any(|args| args
         == &[
             "sudo",

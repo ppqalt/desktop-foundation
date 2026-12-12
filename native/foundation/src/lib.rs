@@ -25,6 +25,7 @@ pub mod install;
 mod install_host;
 pub mod keyring;
 pub mod local_ai;
+pub mod maintenance;
 pub mod media;
 pub mod monitor;
 pub mod monitor_config;

@@ -1,0 +1,654 @@
+use super::*;
+
+pub(super) trait Runtime {
+    fn now(&self) -> u64;
+    fn boot_id(&self) -> Result<String>;
+    fn publish(&mut self, report: &Report) -> Result<()>;
+    fn external(&mut self) -> Result<Vec<Transaction>>;
+    fn deferral(&mut self, policy: &Policy) -> Result<Option<String>>;
+    fn check_updates(&mut self) -> Result<bool>;
+    fn packages(&mut self) -> Result<Packages>;
+    fn recovery(&mut self, id: &str) -> Result<Recovery>;
+    fn upgrade(&mut self) -> Result<()>;
+    fn validate(&mut self) -> Result<()>;
+    fn orphans(&mut self) -> Result<Vec<String>>;
+    fn remove(&mut self, names: &[String]) -> Result<()>;
+    fn clean_cache(&mut self, keep: u32) -> Result<u64>;
+    fn reboot_recommended(&mut self) -> Result<bool>;
+    fn retain_recovery(&mut self, reports: &[Transaction], limit: usize) -> Result<()>;
+}
+fn package_reboot(packages: &[PackageChange]) -> bool {
+    packages.iter().any(|p| {
+        p.new_version.is_some()
+            && (p.name.starts_with("linux")
+                || p.name.starts_with("nvidia")
+                || ["systemd", "glibc"].contains(&p.name.as_str()))
+    })
+}
+fn publish(
+    r: &mut impl Runtime,
+    report: &mut Report,
+    phase: Phase,
+    message: impl Into<String>,
+) -> Result<()> {
+    report.phase = phase;
+    report.message = message.into();
+    report.updated_at = r.now();
+    r.publish(report)
+}
+fn finish(
+    r: &mut impl Runtime,
+    report: &mut Report,
+    policy: &Policy,
+    phase: Phase,
+    message: String,
+    error: Option<String>,
+) -> Result<()> {
+    if let Some(mut tx) = report.current.take() {
+        tx.finished_at = Some(r.now());
+        tx.outcome = match phase {
+            Phase::Success => "success",
+            Phase::Interrupted => "interrupted",
+            Phase::Deferred => "deferred",
+            _ if !tx.packages.is_empty() => "partial",
+            _ => "manual-intervention",
+        }
+        .into();
+        tx.error = error;
+        report.history.insert(0, tx);
+    }
+    report.history.truncate(policy.history_limit);
+    publish(r, report, phase, message)
+}
+pub(super) fn execute(r: &mut impl Runtime, policy: &Policy, report: &mut Report) -> Result<()> {
+    report.notify_failures = policy.notify_failures;
+    report.notify_reboot = policy.notify_reboot;
+    report.import_external(r.external()?, policy.history_limit);
+    if report
+        .history
+        .iter()
+        .any(|t| t.source == "pacman" && t.outcome == "incomplete")
+    {
+        if let Some(reason) = r.deferral(policy)? {
+            return publish(r, report, Phase::Deferred, reason);
+        }
+        return publish(
+            r,
+            report,
+            Phase::ManualIntervention,
+            "An incomplete Pacman transaction requires administrator review",
+        );
+    }
+    if report.current.is_some() {
+        // A prior process did not finish. Do not retry destructive work automatically.
+        return finish(
+            r,
+            report,
+            policy,
+            Phase::Interrupted,
+            "Previous maintenance was interrupted; review the package log before resuming".into(),
+            Some("Incomplete prior operation; automatic retries paused".into()),
+        );
+    }
+    if matches!(
+        report.phase,
+        Phase::Interrupted | Phase::ManualIntervention | Phase::Failed
+    ) {
+        return publish(r, report, report.phase, report.message.clone());
+    }
+    let boot = r.boot_id()?;
+    if report.boot_id == boot && report.phase == Phase::Success {
+        return r.publish(report);
+    }
+    if !policy.enabled || !policy.repository_upgrades || !policy.run_on_boot {
+        return publish(r, report, Phase::Idle, "Automatic maintenance disabled");
+    }
+    if let Some(reason) = &policy.pause_reason {
+        return publish(
+            r,
+            report,
+            Phase::Deferred,
+            format!("Maintenance paused: {reason}"),
+        );
+    }
+    if let Some(reason) = r.deferral(policy)? {
+        return publish(r, report, Phase::Deferred, reason);
+    }
+    publish(r, report, Phase::Downloading, "Checking repository updates")?;
+    match r.check_updates() {
+        Ok(false) => {
+            report.boot_id = boot;
+            return publish(r, report, Phase::Success, "System up to date");
+        }
+        Err(e) => {
+            return publish(
+                r,
+                report,
+                if policy.retry_network {
+                    Phase::Deferred
+                } else {
+                    Phase::ManualIntervention
+                },
+                format!("Update check unavailable: {e}"),
+            );
+        }
+        Ok(true) => (),
+    }
+    // Check once more after a potentially slow mirror check, before recovery or package mutation.
+    if let Some(reason) = r.deferral(policy)? {
+        return publish(r, report, Phase::Deferred, reason);
+    }
+    let before = r.packages()?;
+    let id = format!("df-{}-{}", r.now(), boot.get(..8).unwrap_or(&boot));
+    report.current = Some(Transaction {
+        id: id.clone(),
+        started_at: r.now(),
+        finished_at: None,
+        outcome: "running".into(),
+        packages: vec![],
+        removed_orphans: vec![],
+        cache_bytes_reclaimed: 0,
+        recovery: None,
+        reboot_recommended: false,
+        error: None,
+        source: "df".into(),
+    });
+    if policy.require_recovery {
+        publish(
+            r,
+            report,
+            Phase::Recovery,
+            "Preparing recovery snapshot and boot backup",
+        )?;
+        match r.recovery(&id) {
+            Ok(bundle) if bundle.verified => {
+                report.current.as_mut().unwrap().recovery = Some(bundle)
+            }
+            Ok(_) => {
+                return finish(
+                    r,
+                    report,
+                    policy,
+                    Phase::ManualIntervention,
+                    "Recovery could not be verified; packages unchanged".into(),
+                    Some("Recovery bundle is incomplete".into()),
+                );
+            }
+            Err(e) => {
+                return finish(
+                    r,
+                    report,
+                    policy,
+                    Phase::ManualIntervention,
+                    "Recovery unavailable; packages unchanged".into(),
+                    Some(e.to_string()),
+                );
+            }
+        }
+    }
+    if let Some(reason) = r.deferral(policy)? {
+        return finish(r, report, policy, Phase::Deferred, reason, None);
+    }
+    if r.packages()? != before {
+        return finish(
+            r,
+            report,
+            policy,
+            Phase::Deferred,
+            "Package state changed while preparing recovery; retry deferred".into(),
+            None,
+        );
+    }
+    publish(r, report, Phase::Upgrading, "Installing repository updates")?;
+    let upgrade = r.upgrade();
+    let after = match r.packages() {
+        Ok(v) => v,
+        Err(e) => {
+            return finish(
+                r,
+                report,
+                policy,
+                Phase::ManualIntervention,
+                "Package readback failed; review required".into(),
+                Some(e.to_string()),
+            );
+        }
+    };
+    report.current.as_mut().unwrap().packages = changes(&before, &after);
+    report.current.as_mut().unwrap().reboot_recommended = r.reboot_recommended().unwrap_or(false)
+        || package_reboot(&report.current.as_ref().unwrap().packages);
+    if let Err(e) = upgrade {
+        let changed = !report.current.as_ref().unwrap().packages.is_empty();
+        return finish(
+            r,
+            report,
+            policy,
+            Phase::ManualIntervention,
+            if changed {
+                "Upgrade partially completed; review required"
+            } else {
+                "Upgrade requires manual intervention"
+            }
+            .into(),
+            Some(e.to_string()),
+        );
+    }
+    if let Err(e) = r.validate() {
+        return finish(
+            r,
+            report,
+            policy,
+            Phase::ManualIntervention,
+            "Upgrade completed but validation failed; cleanup deferred".into(),
+            Some(e.to_string()),
+        );
+    }
+    if let Some(reason) = r.deferral(policy)? {
+        report.boot_id = boot;
+        return finish(
+            r,
+            report,
+            policy,
+            Phase::Success,
+            format!("System upgraded · Cleanup deferred: {reason}"),
+            None,
+        );
+    }
+    publish(
+        r,
+        report,
+        Phase::Cleanup,
+        "Cleaning package cache and unused dependencies",
+    )?;
+    let cleanup = (|| -> Result<()> {
+        if policy.remove_orphans {
+            let names = r
+                .orphans()?
+                .into_iter()
+                .filter(|n| {
+                    package_name(n)
+                        && !policy.protected_packages.contains(n)
+                        && !n.starts_with("linux")
+                        && !n.starts_with("nvidia")
+                        && n != "cryptsetup"
+                        && !n.contains("firmware")
+                        && !n.starts_with("limine")
+                        && !n.starts_with("grub")
+                        && !n.starts_with("systemd")
+                })
+                .collect::<Vec<_>>();
+            if !names.is_empty() {
+                r.remove(&names)?;
+                r.validate()?;
+                let remaining = r.packages()?;
+                report.current.as_mut().unwrap().removed_orphans = names
+                    .into_iter()
+                    .filter(|n| !remaining.contains_key(n))
+                    .collect();
+                report.current.as_mut().unwrap().packages = changes(&before, &remaining);
+            }
+        }
+        if policy.clean_cache {
+            report.current.as_mut().unwrap().cache_bytes_reclaimed =
+                r.clean_cache(policy.cached_versions)?;
+        }
+        report.current.as_mut().unwrap().reboot_recommended |= r.reboot_recommended()?;
+        Ok(())
+    })();
+    if let Err(e) = cleanup {
+        return finish(
+            r,
+            report,
+            policy,
+            Phase::ManualIntervention,
+            "System upgraded; maintenance cleanup needs attention".into(),
+            Some(e.to_string()),
+        );
+    }
+    let count = report
+        .current
+        .as_ref()
+        .unwrap()
+        .packages
+        .iter()
+        .filter(|p| p.new_version.is_some())
+        .count();
+    let reboot = report.current.as_ref().unwrap().reboot_recommended;
+    report.boot_id = boot;
+    finish(
+        r,
+        report,
+        policy,
+        Phase::Success,
+        if reboot {
+            format!("Updated {count} packages · Reboot recommended")
+        } else {
+            format!("Updated {count} packages")
+        },
+        None,
+    )?;
+    r.retain_recovery(&report.history, policy.recovery_limit)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[derive(Default)]
+    struct Fake {
+        events: Vec<String>,
+        before: Packages,
+        after: Packages,
+        upgraded: bool,
+        network: bool,
+        updates: bool,
+        failure: Option<&'static str>,
+        count: u64,
+        report: Option<Report>,
+        external: Vec<Transaction>,
+        orphans: Vec<String>,
+        stop_after_upgrade: bool,
+    }
+    impl Fake {
+        fn ready() -> Self {
+            Self {
+                network: true,
+                updates: true,
+                before: BTreeMap::from([("example".into(), "1".into())]),
+                after: BTreeMap::from([("example".into(), "2".into())]),
+                ..Self::default()
+            }
+        }
+        fn event(&mut self, s: &str) -> Result<()> {
+            self.events.push(s.into());
+            if self.failure == Some(s) {
+                Err(invalid(s))
+            } else {
+                Ok(())
+            }
+        }
+    }
+    impl Runtime for Fake {
+        fn now(&self) -> u64 {
+            100 + self.count
+        }
+        fn boot_id(&self) -> Result<String> {
+            Ok("test-boot".into())
+        }
+        fn publish(&mut self, r: &Report) -> Result<()> {
+            self.report = Some(r.clone());
+            Ok(())
+        }
+        fn external(&mut self) -> Result<Vec<Transaction>> {
+            Ok(self.external.clone())
+        }
+        fn deferral(&mut self, _: &Policy) -> Result<Option<String>> {
+            Ok(if self.stop_after_upgrade && self.upgraded {
+                Some("Stop requested".into())
+            } else {
+                (!self.network).then(|| "Waiting for network".into())
+            })
+        }
+        fn check_updates(&mut self) -> Result<bool> {
+            self.event("check")?;
+            Ok(self.updates)
+        }
+        fn packages(&mut self) -> Result<Packages> {
+            Ok(if self.upgraded {
+                self.after.clone()
+            } else {
+                self.before.clone()
+            })
+        }
+        fn recovery(&mut self, _: &str) -> Result<Recovery> {
+            self.event("recovery")?;
+            Ok(Recovery {
+                snapshot: "root:1".into(),
+                boot_archive: "backup".into(),
+                verified: true,
+                boot_tested: false,
+            })
+        }
+        fn upgrade(&mut self) -> Result<()> {
+            self.upgraded = true;
+            self.event("upgrade")
+        }
+        fn validate(&mut self) -> Result<()> {
+            self.event("validate")
+        }
+        fn orphans(&mut self) -> Result<Vec<String>> {
+            self.event("orphans")?;
+            Ok(if self.orphans.is_empty() {
+                vec!["linux-lts".into(), "niri-foundation".into()]
+            } else {
+                self.orphans.clone()
+            })
+        }
+        fn remove(&mut self, _: &[String]) -> Result<()> {
+            self.event("remove")
+        }
+        fn clean_cache(&mut self, _: u32) -> Result<u64> {
+            self.event("cache")?;
+            Ok(64)
+        }
+        fn reboot_recommended(&mut self) -> Result<bool> {
+            Ok(true)
+        }
+        fn retain_recovery(&mut self, _: &[Transaction], _: usize) -> Result<()> {
+            Ok(())
+        }
+    }
+    #[test]
+    fn successful_upgrade_has_recovery_diff_and_safe_cleanup() {
+        let mut r = Fake::ready();
+        let mut report = Report::default();
+        execute(&mut r, &Policy::default(), &mut report).unwrap();
+        assert_eq!(
+            r.events,
+            [
+                "check", "recovery", "upgrade", "validate", "orphans", "cache"
+            ]
+        );
+        assert_eq!(report.phase, Phase::Success);
+        assert_eq!(
+            report.history[0].packages[0].old_version.as_deref(),
+            Some("1")
+        );
+        assert_eq!(
+            report.history[0].packages[0].new_version.as_deref(),
+            Some("2")
+        );
+        assert!(!report.history[0].recovery.as_ref().unwrap().boot_tested);
+        let count = r.events.len();
+        execute(&mut r, &Policy::default(), &mut report).unwrap();
+        assert_eq!(r.events.len(), count);
+    }
+    #[test]
+    fn network_defers_without_recovery_or_packages() {
+        let mut r = Fake::ready();
+        r.network = false;
+        let mut report = Report::default();
+        execute(&mut r, &Policy::default(), &mut report).unwrap();
+        assert_eq!(report.phase, Phase::Deferred);
+        assert!(r.events.is_empty());
+    }
+    #[test]
+    fn up_to_date_does_not_create_backup_or_cleanup() {
+        let mut r = Fake::ready();
+        r.updates = false;
+        execute(&mut r, &Policy::default(), &mut Report::default()).unwrap();
+        assert_eq!(r.events, ["check"]);
+    }
+    #[test]
+    fn failure_blocks_cleanup_and_automatic_retry() {
+        for stage in ["recovery", "upgrade", "validate"] {
+            let mut r = Fake::ready();
+            r.failure = Some(stage);
+            let mut report = Report::default();
+            execute(&mut r, &Policy::default(), &mut report).unwrap();
+            assert_eq!(report.phase, Phase::ManualIntervention);
+            assert!(!r.events.contains(&"cache".into()));
+            let count = r.events.len();
+            execute(&mut r, &Policy::default(), &mut report).unwrap();
+            assert_eq!(r.events.len(), count);
+        }
+    }
+    #[test]
+    fn unfinished_operation_is_not_replayed() {
+        let mut r = Fake::ready();
+        let mut report = Report {
+            current: Some(Transaction {
+                id: "old".into(),
+                started_at: 1,
+                finished_at: None,
+                outcome: "running".into(),
+                packages: vec![],
+                removed_orphans: vec![],
+                cache_bytes_reclaimed: 0,
+                recovery: None,
+                reboot_recommended: false,
+                error: None,
+                source: "df".into(),
+            }),
+            ..Report::default()
+        };
+        execute(&mut r, &Policy::default(), &mut report).unwrap();
+        assert_eq!(report.phase, Phase::Interrupted);
+        assert_eq!(report.history.len(), 1);
+        assert!(r.events.is_empty());
+    }
+    #[test]
+    fn external_interruption_stops_automatic_upgrades_until_reviewed() {
+        let mut r = Fake::ready();
+        let mut report = Report::default();
+        let tx = Transaction {
+            id: "external".into(),
+            started_at: 1,
+            finished_at: None,
+            outcome: "incomplete".into(),
+            packages: vec![],
+            removed_orphans: vec![],
+            cache_bytes_reclaimed: 0,
+            recovery: None,
+            reboot_recommended: false,
+            error: Some("Incomplete".into()),
+            source: "pacman".into(),
+        };
+        r.external.push(tx);
+        execute(&mut r, &Policy::default(), &mut report).unwrap();
+        assert_eq!(report.phase, Phase::ManualIntervention);
+        assert!(r.events.is_empty());
+        report.history[0].outcome = "reviewed-incomplete".into();
+        report.phase = Phase::Idle;
+        execute(&mut r, &Policy::default(), &mut report).unwrap();
+        assert_eq!(report.phase, Phase::Success);
+    }
+    #[test]
+    fn check_failure_never_claims_up_to_date() {
+        let mut r = Fake::ready();
+        r.failure = Some("check");
+        let mut report = Report::default();
+        execute(&mut r, &Policy::default(), &mut report).unwrap();
+        assert_eq!(report.phase, Phase::Deferred);
+        assert_eq!(r.events, ["check"]);
+    }
+    #[test]
+    fn policy_can_disable_cleanup_without_disabling_repository_updates() {
+        let mut r = Fake::ready();
+        let p = Policy {
+            remove_orphans: false,
+            clean_cache: false,
+            ..Policy::default()
+        };
+        let mut report = Report::default();
+        execute(&mut r, &p, &mut report).unwrap();
+        assert_eq!(r.events, ["check", "recovery", "upgrade", "validate"]);
+        assert_eq!(report.phase, Phase::Success);
+    }
+    #[test]
+    fn explicit_critical_packages_are_not_removed() {
+        let mut r = Fake::ready();
+        r.orphans = vec![
+            "unused".into(),
+            "linux-lts".into(),
+            "niri-foundation".into(),
+        ];
+        let mut report = Report::default();
+        execute(&mut r, &Policy::default(), &mut report).unwrap();
+        assert!(r.events.contains(&"remove".into()));
+        assert_eq!(report.history[0].removed_orphans, ["unused"]);
+    }
+    #[test]
+    fn internal_transactions_are_not_duplicated_as_external_history() {
+        let mut r = Fake::ready();
+        let mut report = Report::default();
+        execute(&mut r, &Policy::default(), &mut report).unwrap();
+        let mut duplicate = report.history[0].clone();
+        duplicate.source = "pacman".into();
+        duplicate.id = "pacman-id".into();
+        duplicate.outcome = "completed".into();
+        r.external.push(duplicate);
+        execute(&mut r, &Policy::default(), &mut report).unwrap();
+        assert_eq!(report.history.len(), 1);
+    }
+    #[test]
+    fn driver_only_upgrade_recommends_a_reboot() {
+        let delta = vec![PackageChange {
+            name: "nvidia-utils".into(),
+            old_version: Some("1".into()),
+            new_version: Some("2".into()),
+        }];
+        assert!(package_reboot(&delta));
+        assert!(!package_reboot(&[PackageChange {
+            name: "editor".into(),
+            old_version: Some("1".into()),
+            new_version: Some("2".into())
+        }]));
+    }
+    #[test]
+    fn live_external_transaction_completion_replaces_incomplete_history() {
+        let mut r = Fake::ready();
+        let mut report = Report::default();
+        let mut tx = Transaction {
+            id: "external".into(),
+            started_at: 1,
+            finished_at: None,
+            outcome: "incomplete".into(),
+            packages: vec![],
+            removed_orphans: vec![],
+            cache_bytes_reclaimed: 0,
+            recovery: None,
+            reboot_recommended: false,
+            error: None,
+            source: "pacman".into(),
+        };
+        r.network = false;
+        r.external.push(tx.clone());
+        execute(&mut r, &Policy::default(), &mut report).unwrap();
+        assert_eq!(report.phase, Phase::Deferred);
+        r.network = true;
+        tx.outcome = "completed".into();
+        tx.finished_at = Some(2);
+        r.external = vec![tx];
+        execute(&mut r, &Policy::default(), &mut report).unwrap();
+        assert_eq!(report.phase, Phase::Success);
+        assert_eq!(
+            report
+                .history
+                .iter()
+                .find(|t| t.id == "external")
+                .unwrap()
+                .outcome,
+            "completed"
+        );
+    }
+    #[test]
+    fn stop_during_upgrade_drains_it_without_starting_cleanup_transactions() {
+        let mut r = Fake::ready();
+        r.stop_after_upgrade = true;
+        let mut report = Report::default();
+        execute(&mut r, &Policy::default(), &mut report).unwrap();
+        assert_eq!(r.events, ["check", "recovery", "upgrade", "validate"]);
+        assert_eq!(report.phase, Phase::Success);
+        assert!(report.message.contains("Cleanup deferred"));
+    }
+}
