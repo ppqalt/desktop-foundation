@@ -215,10 +215,6 @@ pub fn run(args: &[String]) -> Result<Value> {
     match parts.as_slice() {
         ["snapshot-cache", "read"] => return snapshot_cache::read(),
         ["snapshot-cache", "write"] => return snapshot_cache::write(),
-        ["check-updates"] => {
-            request(&["arch-update", "--check"], Duration::from_secs(120))?;
-            return Ok(json!({"success":true}));
-        }
         ["snapshot"] => {
             let audio =
                 audio().unwrap_or_else(|e| json!({"available":false,"error":e.to_string()}));

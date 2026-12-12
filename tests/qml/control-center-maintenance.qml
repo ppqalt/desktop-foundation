@@ -42,16 +42,15 @@ ShellRoot {
             height: 1000
             maintenanceState: maintenance
             sidebarStyle: ({
-                "width": 720,
-                "padding": 12,
-                "radius": 14,
-                "opacity": 0.25,
-                "openingMs": 240,
-                "closingMs": 180
-            })
+                    "width": 720,
+                    "padding": 12,
+                    "radius": 14,
+                    "opacity": 0.25,
+                    "openingMs": 240,
+                    "closingMs": 180
+                })
             onDismissed: fixture.closed++
         }
-
     }
 
     TestCase {
@@ -83,11 +82,19 @@ ShellRoot {
             verify(row.expanded);
             const transaction = row.transactions[0];
             verify(row.title(transaction).includes("Completed"));
+            verify(row.title(Object.assign({}, transaction, {
+                source: "pacman",
+                outcome: "completed"
+            })).includes("Completed"));
+            verify(row.title(Object.assign({}, transaction, {
+                source: "pacman",
+                outcome: "incomplete"
+            })).includes("Incomplete"));
             const details = row.details(transaction);
             verify(details.includes("repo-one · 1 → 2"));
             verify(details.includes("repo-two · installed 2"));
             verify(details.includes("Orphans removed · unused-lib"));
-            verify(details.includes("Cache reclaimed · 1.0 MiB"));
+            verify(details.includes("Cache archives removed · 1.0 MiB"));
             verify(details.includes("Snapshot 91 · Boot archive verified"));
             verify(details.includes("Reboot recommended"));
             keyClick(Qt.Key_Return);
@@ -100,8 +107,7 @@ ShellRoot {
             const report = JSON.parse(JSON.stringify(maintenance.report));
             report.phase = "upgrading";
             report.message = "Installing package 4 of 12…";
-            report.current = Object.assign({
-            }, transaction, {
+            report.current = Object.assign({}, transaction, {
                 "id": "active",
                 "started_at": 1.73368e+09,
                 "finished_at": null,
@@ -119,14 +125,13 @@ ShellRoot {
             report.phase = "manual-intervention";
             report.message = "Manual intervention required";
             report.current = null;
-            report.history = [Object.assign({
-            }, transaction, {
-                "id": "failed",
-                "outcome": "failed",
-                "error": "Recovery snapshot unavailable",
-                "packages": [],
-                "recovery": null
-            })];
+            report.history = [Object.assign({}, transaction, {
+                    "id": "failed",
+                    "outcome": "failed",
+                    "error": "Recovery snapshot unavailable",
+                    "packages": [],
+                    "recovery": null
+                })];
             publish(report);
             tryCompare(maintenance, "status", report.message, 1500);
             const failed = createTemporaryObject(panelComponent, null);
@@ -157,7 +162,7 @@ ShellRoot {
             verify(emptyRow.historyButton.enabled);
             closePanel(empty, 4);
             calls.reload();
-            verify(!calls.text().split("\n").some((line) => {
+            verify(!calls.text().split("\n").some(line => {
                 return /^(check-updates|cachy-update|maintenance)( |$)/.test(line);
             }), "maintenance presentation never issues system actions");
         }
@@ -170,5 +175,4 @@ ShellRoot {
         name: "SystemMaintenance"
         when: true
     }
-
 }

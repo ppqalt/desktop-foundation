@@ -10,6 +10,10 @@ default-run = "desktop-foundationctl"
 bench = []
 
 [[bin]]
+name = "foundation-maintenance"
+path = "src/bin/maintenance.rs"
+
+[[bin]]
 name = "foundation-auth"
 path = "src/bin/auth.rs"
 

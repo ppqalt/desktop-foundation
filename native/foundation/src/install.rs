@@ -788,6 +788,11 @@ pub fn execute(
                 "restore recorded stock package if Foundation owns a replacement"
             }
         );
+        if o.packages {
+            println!(
+                "System maintenance: root-owned service, next-boot activation, protected recovery; preserve existing policy/history."
+            );
+        }
         if o.standard {
             println!(
                 "Standard: paru, Brave Origin/settings, ChatGPT, Vesktop, GNOME utilities, recording and firmware"
@@ -987,6 +992,14 @@ pub fn execute(
             "apply".into(),
         ])?;
         crate::scheduler::register(&paths.state)?;
+    }
+    if o.packages {
+        r.command(&[
+            "sudo".into(),
+            root.join("scripts/foundation").to_string_lossy().into(),
+            "maintenance".into(),
+            "install".into(),
+        ])?;
     }
     call(r, root, "preflight", &["--profile", &o.profile])?;
     call(

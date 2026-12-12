@@ -579,6 +579,7 @@ pub fn run_command(root: &Path, args: &[String]) -> Result<()> {
     ]);
     let _ = fs::remove_file(candidate);
     validation?;
+    crate::maintenance::migrate_legacy(&root)?;
     let targets = targets_for_profile(&root, &paths, &manifest, true, profile)?;
     fish(&root, &paths)?;
     crate::theme_render::write(&paths.state.join("niri.kdl"), &wrapper)?;

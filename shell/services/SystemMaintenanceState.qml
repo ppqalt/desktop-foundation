@@ -8,6 +8,22 @@ QtObject {
     property bool enabled: true
     property var report: null
     property string error: ""
+    property bool notificationsEnabled: Quickshell.env("DF_MAINTENANCE_REPORT") === ""
+    property string lastNotification: ""
+    function notify(value): void {
+        if (!notificationsEnabled)
+            return;
+        const transaction = value.current ?? value.history?.[0];
+        const failed = ["failed", "manual-intervention", "interrupted"].includes(value.phase);
+        const reboot = !failed && transaction?.reboot_recommended === true;
+        if (!(failed && value.notify_failures !== false) && !(reboot && value.notify_reboot !== false))
+            return;
+        const key = (transaction?.id ?? value.message) + (failed ? ":failure:" + value.message : ":reboot");
+        if (key === lastNotification)
+            return;
+        lastNotification = key;
+        Quickshell.execDetached(["notify-send", "--app-name=System Maintenance", "--urgency=" + (failed ? "critical" : "normal"), failed ? "System maintenance needs attention" : "Reboot recommended", value.message]);
+    }
     readonly property string reportPath: Quickshell.env("DF_MAINTENANCE_REPORT") || "/var/lib/desktop-foundation/maintenance/report.json"
     readonly property string status: error || report?.message || "Not yet checked"
     readonly property var history: report?.history ?? []
@@ -29,10 +45,11 @@ QtObject {
             if (source.length > 16 * 1024 * 1024)
                 throw new Error("report exceeds size limit");
             const value = JSON.parse(source);
-            if (value.schema !== 1 || typeof value.message !== "string" || !Array.isArray(value.history) || value.history.length > 100 || !value.history.every(root.transactionValid) || (value.current != null && !root.transactionValid(value.current)) || !["idle", "deferred", "recovery", "downloading", "upgrading", "cleanup", "success", "failed", "manual-intervention", "interrupted"].includes(value.phase))
+            if ((value.notify_failures != null && typeof value.notify_failures !== "boolean") || (value.notify_reboot != null && typeof value.notify_reboot !== "boolean") || value.schema !== 1 || typeof value.message !== "string" || !Array.isArray(value.history) || value.history.length > 100 || !value.history.every(root.transactionValid) || (value.current != null && !root.transactionValid(value.current)) || !["idle", "deferred", "recovery", "downloading", "upgrading", "cleanup", "success", "failed", "manual-intervention", "interrupted"].includes(value.phase))
                 throw new Error("invalid maintenance report");
             root.report = value;
             root.error = "";
+            root.notify(value);
         } catch (e) {
             root.report = null;
             root.error = "Maintenance status unavailable";

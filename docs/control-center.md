@@ -194,3 +194,5 @@ shell watcher. Visual updates are coalesced without coalescing audio adjustments
 Volume-only changes update in-memory values without writing snapshot files.
 Device selection remains a separate topology operation. No compositor frame-time
 or CPU improvement is claimed without live measurement.
+
+See [system maintenance](system-maintenance.md) for root policy, recovery and lifecycle details.

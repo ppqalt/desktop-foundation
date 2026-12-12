@@ -15,5 +15,9 @@ elif [[ $# != 0 ]]; then
 	printf 'Usage: %s [--greeter]\n' "$0" >&2
 	exit 2
 fi
+if [[ -f /var/lib/desktop-foundation/maintenance/installation.json ]]; then
+	sudo "$root/scripts/foundation" maintenance restore
+fi
+"$root/scripts/foundation" maintenance legacy-restore
 "$root/scripts/preferences" restore
 exec "$root/scripts/deploy" restore
