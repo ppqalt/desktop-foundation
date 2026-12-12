@@ -105,6 +105,11 @@ ShellRoot {
             }, 1500);
             closePanel(first, 1);
             const report = JSON.parse(JSON.stringify(maintenance.report));
+            report.history.push(Object.assign({}, transaction, {
+                "id": "older",
+                "started_at": transaction.started_at - 120,
+                "finished_at": transaction.started_at - 60
+            }));
             report.phase = "upgrading";
             report.message = "Installing package 4 of 12…";
             report.current = Object.assign({}, transaction, {
@@ -119,8 +124,17 @@ ShellRoot {
             const secondRow = findChild(second.contentItem, "systemMaintenanceRow");
             compare(secondRow.status, report.message, "closed-panel file changes precede reopening");
             compare(secondRow.transactions[0].id, "active");
-            compare(secondRow.transactions.length, 2);
+            compare(secondRow.transactions.length, 1, "History shows only the latest transaction");
+            compare(maintenance.report.history.length, 2, "presentation does not discard backend recovery records");
+            compare(maintenance.report.history[0].id, "df-1");
+            compare(maintenance.report.history[1].id, "older");
             verify(secondRow.title(secondRow.transactions[0]).includes("In progress"));
+            secondRow.historyButton.clicked();
+            tryVerify(() => {
+                return !!findChild(second.contentItem, "maintenanceTransaction-active");
+            }, 1500);
+            verify(!findChild(second.contentItem, "maintenanceTransaction-df-1"), "previous update is replaced in History");
+            verify(!findChild(second.contentItem, "maintenanceTransaction-older"));
             closePanel(second, 2);
             report.phase = "manual-intervention";
             report.message = "Manual intervention required";

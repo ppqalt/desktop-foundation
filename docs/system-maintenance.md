@@ -114,9 +114,11 @@ sizes, not a promise of physical free-space gain on compressed/snapshotted stora
 
 ## Control Center
 
-System Maintenance replaces Cachy Update. Its single History action expands
-transaction timestamps, duration, package versions, orphan removals, cache archive
-sizes, recovery evidence, failures and reboot recommendations inline. The shell
+System Maintenance replaces Cachy Update. Its single History action shows only
+the latest transaction, replacing the previous update. It expands timestamps,
+duration, package versions, orphan removals, cache archive sizes, recovery evidence,
+failures and reboot recommendations inline. The protected backend retains its
+internal transaction ledger for interruption detection and recovery checks. The shell
 watches the report while the panel is closed. Opening the panel starts no package
 queries or maintenance commands; collapsed history creates no transaction rows.
 
