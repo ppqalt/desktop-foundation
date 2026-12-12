@@ -118,14 +118,39 @@ pub(super) fn read_report() -> Result<Report> {
     }
     Ok(report)
 }
-fn publish(report: &Report) -> Result<()> {
-    let bytes = serde_json::to_vec(report)?;
+fn diagnostic(text: &str) -> String {
+    const KEEP: usize = 8192;
+    if text.len() <= KEEP {
+        return text.to_owned();
+    }
+    let mut start = text.len() - KEEP;
+    while !text.is_char_boundary(start) {
+        start += 1;
+    }
+    format!("[Earlier diagnostic output omitted]\n{}", &text[start..])
+}
+fn report_bytes(report: &Report) -> Result<Vec<u8>> {
+    let mut projection = report.clone();
+    projection.message = diagnostic(&projection.message);
+    for transaction in projection
+        .current
+        .iter_mut()
+        .chain(projection.history.iter_mut())
+    {
+        if let Some(error) = &mut transaction.error {
+            *error = diagnostic(error);
+        }
+    }
+    let bytes = serde_json::to_vec(&projection)?;
     if bytes.len() as u64 > LIMIT {
         return Err(invalid(
             "Maintenance history exceeded its limit; existing report preserved",
         ));
     }
-    atomic(Path::new(REPORT), &bytes, 0o644)
+    Ok(bytes)
+}
+fn publish(report: &Report) -> Result<()> {
+    atomic(Path::new(REPORT), &report_bytes(report)?, 0o644)
 }
 pub(super) fn policy() -> Result<Policy> {
     Policy::parse(
@@ -923,6 +948,11 @@ fn parse_log_at(text: &[u8], offset: u64, origin: &str) -> Vec<Transaction> {
             continue;
         };
         if body == "transaction started" {
+            if let Some(mut unfinished) = current.take() {
+                unfinished.outcome = "incomplete".into();
+                unfinished.error = Some("No ALPM transaction completion was recorded".into());
+                result.push(unfinished);
+            }
             current = Some(Transaction {
                 id: format!("pacman-{origin}-{line_position}"),
                 started_at: time,
@@ -1036,5 +1066,43 @@ mod tests {
         assert_ne!(all[0].id, all[1].id);
         let tail = parse_log_at(a.as_bytes(), 100 + a.len() as u64, "1-2");
         assert!(all.iter().any(|t| t.id == tail[0].id));
+    }
+    #[test]
+    fn oversized_failure_diagnostics_still_publish_truthful_history() {
+        let log = "[2026-12-12T12:30:00+0200] [ALPM] transaction started\n[2026-12-12T12:30:01+0200] [ALPM] upgraded sample (1 -> 2)\n";
+        let mut transaction = parse_log(log).remove(0);
+        let large = "警告".repeat(3 * 1024 * 1024) + " final failure";
+        transaction.error = Some(large.clone());
+        let report = Report {
+            phase: Phase::ManualIntervention,
+            message: large,
+            current: Some(transaction.clone()),
+            history: vec![transaction],
+            ..Report::default()
+        };
+        let bytes = report_bytes(&report).unwrap();
+        assert!((bytes.len() as u64) < LIMIT);
+        let saved: Report = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(saved.phase, Phase::ManualIntervention);
+        assert!(saved.message.ends_with("final failure"));
+        for tx in saved.current.iter().chain(saved.history.iter()) {
+            let error = tx.error.as_ref().unwrap();
+            assert!(error.len() < 8300);
+            assert!(error.starts_with("[Earlier diagnostic output omitted]"));
+            assert!(error.ends_with("final failure"));
+            assert_eq!(tx.packages[0].name, "sample");
+            assert_eq!(tx.packages[0].new_version.as_deref(), Some("2"));
+        }
+    }
+    #[test]
+    fn later_success_does_not_hide_an_earlier_interruption() {
+        let log = "[2026-12-12T12:30:00+0200] [ALPM] transaction started\n[2026-12-12T12:30:01+0200] [ALPM] upgraded first (1 -> 2)\n[2026-12-12T12:31:00+0200] [ALPM] transaction started\n[2026-12-12T12:31:01+0200] [ALPM] installed second (3)\n[2026-12-12T12:31:02+0200] [ALPM] transaction completed\n";
+        let transactions = parse_log(log);
+        assert_eq!(transactions.len(), 2);
+        assert_eq!(transactions[0].outcome, "completed");
+        assert_eq!(transactions[0].packages[0].name, "second");
+        assert_eq!(transactions[1].outcome, "incomplete");
+        assert_eq!(transactions[1].packages[0].name, "first");
+        assert!(transactions[1].finished_at.is_none());
     }
 }
