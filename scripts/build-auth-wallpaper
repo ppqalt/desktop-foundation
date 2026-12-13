@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+cmake -S "$root/native/auth-wallpaper" -B "$root/native/auth-wallpaper/build" -DCMAKE_BUILD_TYPE=Release "$@"
+cmake --build "$root/native/auth-wallpaper/build" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-2}"
