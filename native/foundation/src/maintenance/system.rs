@@ -143,6 +143,9 @@ fn report_bytes(report: &Report) -> Result<Vec<u8>> {
         if let Some(error) = &mut transaction.error {
             *error = diagnostic(error);
         }
+        for error in transaction.service_restarts.failed.values_mut() {
+            *error = diagnostic(error);
+        }
     }
     let bytes = serde_json::to_vec(&projection)?;
     if bytes.len() as u64 > LIMIT {
@@ -490,7 +493,7 @@ impl Runtime for System {
         }
         Ok(names)
     }
-    fn remove(&mut self, names: &[String]) -> Result<()> {
+    fn remove(&mut self, names: &[String], expected: &Packages) -> Result<()> {
         if STOP_REQUESTED.load(std::sync::atomic::Ordering::Relaxed) {
             return Err(invalid("Stop requested; orphan cleanup deferred"));
         }
@@ -498,6 +501,11 @@ impl Runtime for System {
         if Path::new("/var/lib/pacman/db.lck").exists() {
             return Err(invalid(
                 "Another package transaction started; orphan cleanup deferred",
+            ));
+        }
+        if self.packages()? != *expected {
+            return Err(invalid(
+                "Package state changed after recovery; orphan removal cancelled",
             ));
         }
         let current = self.orphans()?;
@@ -513,7 +521,7 @@ impl Runtime for System {
         atomic(
             &Path::new(DIRECTORY).join("guard.json"),
             &serde_json::to_vec(
-                &serde_json::json!({"id":id,"fingerprint":package_fingerprint(&self.packages()?),"orphans":names}),
+                &serde_json::json!({"id":id,"fingerprint":package_fingerprint(expected),"orphans":names}),
             )?,
             0o600,
         )?;
@@ -527,20 +535,30 @@ impl Runtime for System {
         }
         Ok(())
     }
-    fn clean_cache(&mut self, keep: u32) -> Result<u64> {
+    fn clean_cache(&mut self, keep: u32) -> Result<CacheCleanup> {
         if Path::new("/var/lib/pacman/db.lck").exists() {
             return Err(invalid(
                 "Another package transaction started; cache cleanup deferred",
             ));
         }
         let before = cache_files()?;
-        checked("/usr/bin/paccache", &["-r", "-k", &keep.to_string()])?;
+        let cleanup = (|| -> Result<()> {
+            checked("/usr/bin/paccache", &["-r", "-k", &keep.to_string()])?;
+            checked("/usr/bin/paccache", &["-r", "-u", "-k", "0"])?;
+            Ok(())
+        })();
         let after = cache_files()?;
-        Ok(before
-            .iter()
-            .filter(|(p, _)| !after.contains_key(*p))
-            .map(|(_, size)| size)
-            .sum())
+        Ok(CacheCleanup {
+            reclaimed: before
+                .iter()
+                .filter(|(path, _)| !after.contains_key(*path))
+                .map(|(_, size)| size)
+                .sum(),
+            error: cleanup.err().map(|error| error.to_string()),
+        })
+    }
+    fn restart_services(&mut self) -> Result<ServiceRestarts> {
+        restart_updated_services()
     }
     fn reboot_recommended(&mut self) -> Result<bool> {
         let release = fs::read_to_string("/proc/sys/kernel/osrelease")?;
@@ -624,6 +642,146 @@ fn parse_packages(text: &str) -> Result<Packages> {
             || result.insert(name.into(), version.into()).is_some()
         {
             return Err(invalid("Invalid installed package readback"));
+        }
+    }
+    Ok(result)
+}
+const RESTART_EXCLUSIONS: &[&str] = &[
+    "gdm.service",
+    "plasmalogin.service",
+    "sddm.service",
+    "lightdm.service",
+    "lxdm.service",
+    "slim.service",
+    "xdm.service",
+    "greetd.service",
+    "nodm.service",
+    "ly.service",
+    "lemurs.service",
+    "display-manager.service",
+    "dbus.service",
+    "dbus-broker.service",
+    "systemd-logind.service",
+    "auditd.service",
+    "desktop-foundation-.*.service",
+    "getty@.*.service",
+    "user@.*.service",
+];
+fn restartable_service(name: &str) -> bool {
+    name.len() <= 255
+        && name.ends_with(".service")
+        && name.len() > ".service".len()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"@._:+-".contains(&b))
+        && !name.starts_with('-')
+        && !name.starts_with("getty@")
+        && !name.starts_with("user@")
+        && !name.starts_with("desktop-foundation-")
+        && !RESTART_EXCLUSIONS.contains(&name)
+}
+fn parse_restart_candidates(text: &str) -> Result<Vec<String>> {
+    let mut names = vec![];
+    let mut sections = 0;
+    let mut declared = 0usize;
+    for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        if line.starts_with(":: ") || line == "-------8<-------------------------------8<---------"
+        {
+            continue;
+        }
+        if let Some(count) = line.strip_prefix("Found: ") {
+            let count: usize = count
+                .parse()
+                .map_err(|_| invalid("Invalid service discovery count"))?;
+            declared = declared
+                .checked_add(count)
+                .filter(|count| *count <= 256)
+                .ok_or_else(|| invalid("Service discovery exceeded its bounds"))?;
+            sections += 1;
+            continue;
+        }
+        if let Some(name) = line
+            .strip_prefix('\'')
+            .and_then(|line| line.strip_suffix('\''))
+        {
+            if name.len() > 255
+                || !name.ends_with(".service")
+                || name.starts_with('-')
+                || !name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"@._:+-".contains(&b))
+            {
+                return Err(invalid("Invalid service discovery name"));
+            }
+            names.push(name.to_owned());
+            continue;
+        }
+        return Err(invalid(format!(
+            "Service discovery failed: {}",
+            diagnostic(line)
+        )));
+    }
+    if sections != 2 || names.len() != declared {
+        return Err(invalid(
+            "Incomplete service discovery output; no services restarted",
+        ));
+    }
+    names.sort();
+    names.dedup();
+    Ok(names)
+}
+fn system_service_state<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+    let active = text.lines().any(|line| line == "ActiveState=active");
+    let group = text
+        .lines()
+        .find_map(|line| line.strip_prefix("ControlGroup="))?;
+    (active
+        && group.rsplit('/').next() == Some(name)
+        && group.starts_with("/system.slice/")
+        && !group.contains("/user.slice/")
+        && !group.contains("/machine.slice/"))
+    .then_some(group)
+}
+fn restart_updated_services() -> Result<ServiceRestarts> {
+    checked("/usr/bin/systemctl", &["daemon-reload"])?;
+    let mut args = vec!["-F", "-P", "-R", "-L", "-U", "-M"];
+    for excluded in RESTART_EXCLUSIONS {
+        args.extend(["-i", excluded]);
+    }
+    let output = checked("/usr/bin/checkservices", &args)?;
+    let names = parse_restart_candidates(&output)?;
+    let mut result = ServiceRestarts::default();
+    for name in names.into_iter().filter(|name| restartable_service(name)) {
+        let restarted = (|| -> Result<()> {
+            if STOP_REQUESTED.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err(invalid(
+                    "Maintenance stop requested; service was not restarted",
+                ));
+            }
+            let state = || {
+                checked(
+                    "/usr/bin/systemctl",
+                    &["show", "--property=ControlGroup,ActiveState", "--", &name],
+                )
+            };
+            let before = state()?;
+            let group = system_service_state(&before, &name).ok_or_else(|| {
+                invalid("Service is not an active system service; restart cancelled")
+            })?;
+            checked("/usr/bin/systemctl", &["try-restart", "--", &name])?;
+            let after = state()?;
+            if system_service_state(&after, &name) != Some(group) {
+                return Err(invalid(
+                    "Service did not return to its active system cgroup",
+                ));
+            }
+            Ok(())
+        })();
+        match restarted {
+            Ok(()) => result.restarted.push(name),
+            Err(error) => {
+                result.failed.insert(name, diagnostic(&error.to_string()));
+            }
         }
     }
     Ok(result)
@@ -804,7 +962,8 @@ fn recovery(id: &str) -> Result<Recovery> {
     File::open(&archive)?.sync_all()?;
     Ok(result)
 }
-pub(super) fn run() -> Result<()> {
+pub(super) fn run(mode: engine::Mode) -> Result<()> {
+    require_root()?;
     let Some(_lock) = lock()? else {
         return Ok(());
     };
@@ -822,7 +981,11 @@ pub(super) fn run() -> Result<()> {
                 return Err(error);
             }
         };
-        match engine::execute(&mut System, &p, &mut report) {
+        let execution = match mode {
+            engine::Mode::Normal => engine::execute(&mut System, &p, &mut report),
+            engine::Mode::FinishOnly => engine::execute_mode(&mut System, &p, &mut report, mode),
+        };
+        match execution {
             Ok(NextCheck::RetryNetwork) => {
                 if !wait_for_network_retry(started) {
                     return Ok(());
@@ -926,7 +1089,10 @@ pub(super) fn resume() -> Result<()> {
         }
     }
     report.phase = Phase::Idle;
-    report.boot_id.clear();
+    let boot = System.boot_id()?;
+    report.reboot_recommended =
+        (report.boot_id == boot && report.reboot_recommended) || System.reboot_recommended()?;
+    report.boot_id = boot;
     report.message = "Administrator acknowledged; retry scheduled".into();
     report.updated_at = now();
     publish(&report)
@@ -1005,6 +1171,7 @@ fn parse_log_at(text: &[u8], offset: u64, origin: &str) -> Vec<Transaction> {
                 packages: vec![],
                 removed_orphans: vec![],
                 cache_bytes_reclaimed: 0,
+                service_restarts: ServiceRestarts::default(),
                 recovery: None,
                 reboot_recommended: false,
                 error: None,
@@ -1058,6 +1225,77 @@ fn parse_log_at(text: &[u8], offset: u64, origin: &str) -> Vec<Transaction> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn service_discovery_validates_complete_output_and_rejects_silent_errors() {
+        let output = ":: Services with broken maps files\nFound: 2\n-------8<-------------------------------8<---------\n'example.service'\n'other.service'\n-------8<-------------------------------8<---------\n:: Services missing on the system bus\nFound: 1\n'example.service'\n";
+        assert_eq!(
+            parse_restart_candidates(output).unwrap(),
+            ["example.service", "other.service"]
+        );
+        assert!(
+            parse_restart_candidates(&format!("{output}Error:: Unable to read service maps\n"))
+                .is_err()
+        );
+        assert!(
+            parse_restart_candidates(":: Services with broken maps files\nFound: 1\n").is_err()
+        );
+        assert!(
+            parse_restart_candidates(&output.replace("'other.service'", "'--bad.service'"))
+                .is_err()
+        );
+        assert!(parse_restart_candidates(&output.replace("Found: 2", "Found: 257")).is_err());
+    }
+    #[test]
+    fn service_restarts_exclude_sessions_display_login_and_maintenance() {
+        for name in [
+            "sddm.service",
+            "display-manager.service",
+            "greetd.service",
+            "dbus.service",
+            "dbus-broker.service",
+            "systemd-logind.service",
+            "auditd.service",
+            "getty@tty1.service",
+            "user@1000.service",
+            "desktop-foundation-maintenance.service",
+            "desktop-foundation-boot-refresh.service",
+            "--bad.service",
+            "x.service;reboot",
+        ] {
+            assert!(!restartable_service(name), "{name}");
+        }
+        assert!(restartable_service("NetworkManager.service"));
+        assert!(restartable_service("example@one.service"));
+        assert!(system_service_state("ActiveState=active\nControlGroup=/system.slice/desktop-foundation-maintenance.service\n", "alias.service").is_none());
+        assert_eq!(
+            system_service_state(
+                "ActiveState=active\nControlGroup=/system.slice/example.service\n",
+                "example.service"
+            ),
+            Some("/system.slice/example.service")
+        );
+        assert!(
+            system_service_state(
+                "ActiveState=inactive\nControlGroup=/system.slice/example.service\n",
+                "example.service"
+            )
+            .is_none()
+        );
+        assert!(
+            system_service_state(
+                "ActiveState=active\nControlGroup=/user.slice/user-1000.slice/example.service\n",
+                "example.service"
+            )
+            .is_none()
+        );
+        assert!(
+            system_service_state(
+                "ActiveState=active\nControlGroup=/machine.slice/example.service\n",
+                "example.service"
+            )
+            .is_none()
+        );
+    }
     #[test]
     fn default_route_requires_an_up_non_reject_non_loopback_route() {
         let reject = "00000000000000000000000000000000 00 00000000000000000000000000000000 00 00000000000000000000000000000000 ffffffff 00000001 00000000 00200200 lo";
