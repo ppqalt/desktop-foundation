@@ -1,4 +1,7 @@
-use super::{engine::Runtime, *};
+use super::{
+    engine::{Deferral, NextCheck, Runtime},
+    *,
+};
 use crate::state;
 use sha2::{Digest, Sha256};
 use std::{
@@ -10,7 +13,7 @@ use std::{
     },
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 const LIMIT: u64 = 16 * 1024 * 1024;
 static STOP_REQUESTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -260,6 +263,41 @@ fn now() -> u64 {
         .unwrap_or_default()
         .as_secs()
 }
+fn has_default_route(v4: &str, v6: &str) -> bool {
+    let usable = |interface: &str, flags: &str| {
+        interface != "lo"
+            && u32::from_str_radix(flags, 16)
+                .is_ok_and(|flags| flags & 1 != 0 && flags & 0x200 == 0)
+    };
+    v4.lines().any(|line| {
+        let fields: Vec<_> = line.split_whitespace().collect();
+        fields.len() >= 8
+            && fields[1] == "00000000"
+            && fields[7] == "00000000"
+            && usable(fields[0], fields[3])
+    }) || v6.lines().any(|line| {
+        let fields: Vec<_> = line.split_whitespace().collect();
+        fields.len() == 10
+            && fields[0] == "00000000000000000000000000000000"
+            && fields[1] == "00"
+            && usable(fields[9], fields[8])
+    })
+}
+fn wait_for_network_retry(started: Instant) -> bool {
+    let budget = Duration::from_secs(60);
+    if started.elapsed() >= budget {
+        return false;
+    }
+    let delay = Instant::now();
+    while delay.elapsed() < Duration::from_secs(5) {
+        if started.elapsed() >= budget || STOP_REQUESTED.load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    started.elapsed() < budget && !STOP_REQUESTED.load(std::sync::atomic::Ordering::Relaxed)
+}
 struct System;
 impl Runtime for System {
     fn now(&self) -> u64 {
@@ -276,25 +314,21 @@ impl Runtime for System {
     fn external(&mut self) -> Result<Vec<Transaction>> {
         external_history()
     }
-    fn deferral(&mut self, p: &Policy) -> Result<Option<String>> {
+    fn deferral(&mut self, p: &Policy) -> Result<Option<Deferral>> {
         if STOP_REQUESTED.load(std::sync::atomic::Ordering::Relaxed) {
-            return Ok(Some(
+            return Ok(Some(Deferral::Other(
                 "Maintenance stop requested; no new package work will start".into(),
-            ));
+            )));
         }
         if Path::new("/var/lib/pacman/db.lck").exists() {
-            return Ok(Some("Another package transaction is active".into()));
+            return Ok(Some(Deferral::Other(
+                "Another package transaction is active".into(),
+            )));
         }
         let routes = fs::read_to_string("/proc/net/route").unwrap_or_default();
         let v6 = fs::read_to_string("/proc/net/ipv6_route").unwrap_or_default();
-        if !routes
-            .lines()
-            .any(|l| l.split_whitespace().nth(1) == Some("00000000"))
-            && !v6
-                .lines()
-                .any(|l| l.starts_with("00000000000000000000000000000000 00"))
-        {
-            return Ok(Some("Waiting for network".into()));
+        if !has_default_route(&routes, &v6) {
+            return Ok(Some(Deferral::Network));
         }
         if p.defer_gaming {
             for entry in fs::read_dir("/proc")?.take(65536) {
@@ -312,7 +346,9 @@ impl Runtime for System {
                         n == name.trim() || n.chars().take(15).collect::<String>() == name.trim()
                     })
                 {
-                    return Ok(Some("Maintenance deferred while a game is running".into()));
+                    return Ok(Some(Deferral::Other(
+                        "Maintenance deferred while a game is running".into(),
+                    )));
                 }
             }
         }
@@ -774,31 +810,41 @@ pub(super) fn run() -> Result<()> {
     };
     defer_signals()?;
     let mut report = read_report()?;
-    let p = match policy() {
-        Ok(p) => p,
-        Err(error) => {
-            report.phase = Phase::ManualIntervention;
-            report.message = format!("Invalid maintenance policy: {error}");
-            report.updated_at = now();
-            publish(&report)?;
-            return Err(error);
+    let started = Instant::now();
+    loop {
+        let p = match policy() {
+            Ok(p) => p,
+            Err(error) => {
+                report.phase = Phase::ManualIntervention;
+                report.message = format!("Invalid maintenance policy: {error}");
+                report.updated_at = now();
+                publish(&report)?;
+                return Err(error);
+            }
+        };
+        match engine::execute(&mut System, &p, &mut report) {
+            Ok(NextCheck::RetryNetwork) => {
+                if !wait_for_network_retry(started) {
+                    return Ok(());
+                }
+            }
+            Ok(NextCheck::Scheduled) => return Ok(()),
+            Err(error) => {
+                report.phase = Phase::ManualIntervention;
+                report.message = format!("Maintenance requires attention: {error}");
+                report.updated_at = now();
+                if let Some(mut tx) = report.current.take() {
+                    tx.finished_at = Some(now());
+                    tx.outcome = "partial".into();
+                    tx.error = Some(error.to_string());
+                    report.history.insert(0, tx);
+                    report.history.truncate(p.history_limit);
+                }
+                publish(&report)?;
+                return Err(error);
+            }
         }
-    };
-    if let Err(error) = engine::execute(&mut System, &p, &mut report) {
-        report.phase = Phase::ManualIntervention;
-        report.message = format!("Maintenance requires attention: {error}");
-        report.updated_at = now();
-        if let Some(mut tx) = report.current.take() {
-            tx.finished_at = Some(now());
-            tx.outcome = "partial".into();
-            tx.error = Some(error.to_string());
-            report.history.insert(0, tx);
-            report.history.truncate(p.history_limit);
-        }
-        publish(&report)?;
-        return Err(error);
     }
-    Ok(())
 }
 pub(super) fn observe() -> Result<()> {
     // Pacman invokes this inside its own transaction. Never wait for our parent.
@@ -1012,6 +1058,27 @@ fn parse_log_at(text: &[u8], offset: u64, origin: &str) -> Vec<Transaction> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn default_route_requires_an_up_non_reject_non_loopback_route() {
+        let reject = "00000000000000000000000000000000 00 00000000000000000000000000000000 00 00000000000000000000000000000000 ffffffff 00000001 00000000 00200200 lo";
+        assert!(!has_default_route("", reject));
+        let v4 = "enp4s0 00000000 014DA8C0 0003 0 0 100 00000000 0 0 0";
+        assert!(has_default_route(v4, reject));
+        assert!(!has_default_route(&v4.replace("0003", "0002"), reject));
+        assert!(!has_default_route(&v4.replace("0003", "0203"), reject));
+        assert!(!has_default_route(&v4.replace("enp4s0", "lo"), reject));
+        assert!(!has_default_route(&v4.replace("0003", "invalid"), reject));
+        let v6 = reject.replace("00200200 lo", "00000003 enp4s0");
+        assert!(has_default_route("", &v6));
+        assert!(!has_default_route("", &v6.replacen(" 00 ", " 80 ", 1)));
+        assert!(!has_default_route("truncated", "truncated"));
+    }
+    #[test]
+    fn exhausted_network_retry_window_does_not_wait_or_retry() {
+        assert!(!wait_for_network_retry(
+            Instant::now() - Duration::from_secs(60)
+        ));
+    }
     #[test]
     fn log_history_keeps_versions_and_distinguishes_incomplete() {
         let log = "[2026-12-12T12:30:00+0200] [ALPM] transaction started\n[2026-12-12T12:30:01+0200] [ALPM] upgraded sample (1 -> 2)\n[2026-12-12T12:30:03+0200] [ALPM] transaction completed\n[2026-12-12T12:31:00+0200] [ALPM] transaction started\n[2026-12-12T12:31:01+0200] [ALPM] installed new (3)\n";

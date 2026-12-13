@@ -10,7 +10,12 @@ Flatpak applications or DF's Git checkout, and never reboots automatically.
 The normal package-enabled installer provisions maintenance. Installation enables
 `desktop-foundation-maintenance.timer` for the next boot. It does not start an
 upgrade during setup. The timer first runs after 10 seconds, then retries every
-15 minutes. A successful check is not repeated in the same boot.
+15 minutes. During the first 60 seconds of a run, unavailable routes or failed
+repository checks are retried every five seconds without delaying desktop startup.
+Each repository check retains its separate 180-second timeout; the retry window
+limits when another check can start, not the total duration of a slow check.
+Package, recovery and policy failures do not receive these short retries.
+A successful check is not repeated in the same boot.
 
 The copied executable is `/usr/local/libexec/desktop-foundation-maintenance`.
 Its service, policy and state are root-owned; the service never runs code from a

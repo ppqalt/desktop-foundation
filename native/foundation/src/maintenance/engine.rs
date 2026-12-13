@@ -1,11 +1,34 @@
 use super::*;
 
+pub(super) enum Deferral {
+    Network,
+    Other(String),
+}
+impl std::fmt::Display for Deferral {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Network => f.write_str("Waiting for network"),
+            Self::Other(reason) => f.write_str(reason),
+        }
+    }
+}
+impl From<Deferral> for String {
+    fn from(reason: Deferral) -> Self {
+        reason.to_string()
+    }
+}
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum NextCheck {
+    Scheduled,
+    RetryNetwork,
+}
+
 pub(super) trait Runtime {
     fn now(&self) -> u64;
     fn boot_id(&self) -> Result<String>;
     fn publish(&mut self, report: &Report) -> Result<()>;
     fn external(&mut self) -> Result<Vec<Transaction>>;
-    fn deferral(&mut self, policy: &Policy) -> Result<Option<String>>;
+    fn deferral(&mut self, policy: &Policy) -> Result<Option<Deferral>>;
     fn check_updates(&mut self) -> Result<bool>;
     fn packages(&mut self) -> Result<Packages>;
     fn recovery(&mut self, id: &str) -> Result<Recovery>;
@@ -30,11 +53,12 @@ fn publish(
     report: &mut Report,
     phase: Phase,
     message: impl Into<String>,
-) -> Result<()> {
+) -> Result<NextCheck> {
     report.phase = phase;
     report.message = message.into();
     report.updated_at = r.now();
-    r.publish(report)
+    r.publish(report)?;
+    Ok(NextCheck::Scheduled)
 }
 fn finish(
     r: &mut impl Runtime,
@@ -43,7 +67,7 @@ fn finish(
     phase: Phase,
     message: String,
     error: Option<String>,
-) -> Result<()> {
+) -> Result<NextCheck> {
     if let Some(mut tx) = report.current.take() {
         tx.finished_at = Some(r.now());
         tx.outcome = match phase {
@@ -60,7 +84,25 @@ fn finish(
     report.history.truncate(policy.history_limit);
     publish(r, report, phase, message)
 }
-pub(super) fn execute(r: &mut impl Runtime, policy: &Policy, report: &mut Report) -> Result<()> {
+fn defer(
+    r: &mut impl Runtime,
+    policy: &Policy,
+    report: &mut Report,
+    reason: Deferral,
+) -> Result<NextCheck> {
+    let next = if policy.retry_network && matches!(reason, Deferral::Network) {
+        NextCheck::RetryNetwork
+    } else {
+        NextCheck::Scheduled
+    };
+    publish(r, report, Phase::Deferred, reason)?;
+    Ok(next)
+}
+pub(super) fn execute(
+    r: &mut impl Runtime,
+    policy: &Policy,
+    report: &mut Report,
+) -> Result<NextCheck> {
     report.notify_failures = policy.notify_failures;
     report.notify_reboot = policy.notify_reboot;
     report.import_external(r.external()?, policy.history_limit);
@@ -98,7 +140,8 @@ pub(super) fn execute(r: &mut impl Runtime, policy: &Policy, report: &mut Report
     }
     let boot = r.boot_id()?;
     if report.boot_id == boot && report.phase == Phase::Success {
-        return r.publish(report);
+        r.publish(report)?;
+        return Ok(NextCheck::Scheduled);
     }
     if !policy.enabled || !policy.repository_upgrades || !policy.run_on_boot {
         return publish(r, report, Phase::Idle, "Automatic maintenance disabled");
@@ -112,7 +155,7 @@ pub(super) fn execute(r: &mut impl Runtime, policy: &Policy, report: &mut Report
         );
     }
     if let Some(reason) = r.deferral(policy)? {
-        return publish(r, report, Phase::Deferred, reason);
+        return defer(r, policy, report, reason);
     }
     publish(r, report, Phase::Downloading, "Checking repository updates")?;
     match r.check_updates() {
@@ -121,7 +164,7 @@ pub(super) fn execute(r: &mut impl Runtime, policy: &Policy, report: &mut Report
             return publish(r, report, Phase::Success, "System up to date");
         }
         Err(e) => {
-            return publish(
+            publish(
                 r,
                 report,
                 if policy.retry_network {
@@ -130,13 +173,18 @@ pub(super) fn execute(r: &mut impl Runtime, policy: &Policy, report: &mut Report
                     Phase::ManualIntervention
                 },
                 format!("Update check unavailable: {e}"),
-            );
+            )?;
+            return Ok(if policy.retry_network {
+                NextCheck::RetryNetwork
+            } else {
+                NextCheck::Scheduled
+            });
         }
         Ok(true) => (),
     }
     // Check once more after a potentially slow mirror check, before recovery or package mutation.
     if let Some(reason) = r.deferral(policy)? {
-        return publish(r, report, Phase::Deferred, reason);
+        return defer(r, policy, report, reason);
     }
     let before = r.packages()?;
     let id = format!("df-{}-{}", r.now(), boot.get(..8).unwrap_or(&boot));
@@ -187,7 +235,7 @@ pub(super) fn execute(r: &mut impl Runtime, policy: &Policy, report: &mut Report
         }
     }
     if let Some(reason) = r.deferral(policy)? {
-        return finish(r, report, policy, Phase::Deferred, reason, None);
+        return finish(r, report, policy, Phase::Deferred, reason.into(), None);
     }
     if r.packages()? != before {
         return finish(
@@ -327,7 +375,8 @@ pub(super) fn execute(r: &mut impl Runtime, policy: &Policy, report: &mut Report
         },
         None,
     )?;
-    r.retain_recovery(&report.history, policy.recovery_limit)
+    r.retain_recovery(&report.history, policy.recovery_limit)?;
+    Ok(NextCheck::Scheduled)
 }
 
 #[cfg(test)]
@@ -381,11 +430,11 @@ mod tests {
         fn external(&mut self) -> Result<Vec<Transaction>> {
             Ok(self.external.clone())
         }
-        fn deferral(&mut self, _: &Policy) -> Result<Option<String>> {
+        fn deferral(&mut self, _: &Policy) -> Result<Option<Deferral>> {
             Ok(if self.stop_after_upgrade && self.upgraded {
-                Some("Stop requested".into())
+                Some(Deferral::Other("Stop requested".into()))
             } else {
-                (!self.network).then(|| "Waiting for network".into())
+                (!self.network).then_some(Deferral::Network)
             })
         }
         fn check_updates(&mut self) -> Result<bool> {
@@ -436,6 +485,71 @@ mod tests {
         fn retain_recovery(&mut self, _: &[Transaction], _: usize) -> Result<()> {
             Ok(())
         }
+    }
+    #[test]
+    fn transient_network_wait_retries_without_preparing_recovery() {
+        let mut runtime = Fake::ready();
+        runtime.network = false;
+        let mut report = Report::default();
+        let policy = Policy::default();
+        assert_eq!(
+            execute(&mut runtime, &policy, &mut report).unwrap(),
+            NextCheck::RetryNetwork
+        );
+        assert!(runtime.events.is_empty());
+        assert!(report.current.is_none());
+        runtime.network = true;
+        runtime.updates = false;
+        assert_eq!(
+            execute(&mut runtime, &policy, &mut report).unwrap(),
+            NextCheck::Scheduled
+        );
+        assert_eq!(runtime.events, ["check"]);
+        assert_eq!(report.phase, Phase::Success);
+    }
+    #[test]
+    fn only_network_deferrals_receive_short_retries() {
+        let mut runtime = Fake::ready();
+        runtime.failure = Some("check");
+        let mut report = Report::default();
+        let mut policy = Policy::default();
+        assert_eq!(
+            execute(&mut runtime, &policy, &mut report).unwrap(),
+            NextCheck::RetryNetwork
+        );
+        assert!(report.current.is_none());
+        policy.retry_network = false;
+        assert_eq!(
+            execute(&mut runtime, &policy, &mut report).unwrap(),
+            NextCheck::Scheduled
+        );
+        assert_eq!(report.phase, Phase::ManualIntervention);
+
+        let mut runtime = Fake::ready();
+        runtime.upgraded = true;
+        runtime.stop_after_upgrade = true;
+        let mut report = Report::default();
+        assert_eq!(
+            execute(&mut runtime, &Policy::default(), &mut report).unwrap(),
+            NextCheck::Scheduled
+        );
+        assert!(runtime.events.is_empty());
+    }
+    #[test]
+    fn recovery_failures_never_receive_network_retries() {
+        let mut runtime = Fake::ready();
+        runtime.failure = Some("recovery");
+        let mut report = Report::default();
+        assert_eq!(
+            execute(&mut runtime, &Policy::default(), &mut report).unwrap(),
+            NextCheck::Scheduled
+        );
+        assert_eq!(report.phase, Phase::ManualIntervention);
+        assert_eq!(
+            execute(&mut runtime, &Policy::default(), &mut report).unwrap(),
+            NextCheck::Scheduled
+        );
+        assert_eq!(runtime.events, ["check", "recovery"]);
     }
     #[test]
     fn successful_upgrade_has_recovery_diff_and_safe_cleanup() {
@@ -534,6 +648,13 @@ mod tests {
             source: "pacman".into(),
         };
         r.external.push(tx);
+        r.network = false;
+        assert_eq!(
+            execute(&mut r, &Policy::default(), &mut report).unwrap(),
+            NextCheck::Scheduled
+        );
+        assert!(r.events.is_empty());
+        r.network = true;
         execute(&mut r, &Policy::default(), &mut report).unwrap();
         assert_eq!(report.phase, Phase::ManualIntervention);
         assert!(r.events.is_empty());
