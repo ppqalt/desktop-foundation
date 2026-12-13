@@ -28,5 +28,5 @@ a different Qt runtime version rather than loading an incompatible item.
 
 Run `python native/auth-wallpaper/tests/run.py` after building. It uses a private
 headless Weston/llvmpipe compositor, FFmpeg and Pillow to verify different decoded
-frames, stable frames while paused, resume, unload, local-file enforcement and
+frames, correct top/bottom orientation, stable frames while paused, resume, unload, local-file enforcement and
 normal teardown. It never uses the running desktop's Wayland socket.

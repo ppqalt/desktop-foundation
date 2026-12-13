@@ -148,7 +148,6 @@ public:
     explicit MpvWallpaper(QQuickItem *parent = nullptr): QQuickFramebufferObject(parent),
         relay(std::shared_ptr<Updates>(new Updates, [](Updates *object) { object->deleteLater(); })),
         playback(std::make_shared<Playback>(relay)) {
-        setMirrorVertically(true);
         connect(relay.get(), &Updates::frameRequested, this, &MpvWallpaper::update, Qt::QueuedConnection);
         connect(relay.get(), &Updates::stateChanged, this, [this] {
             const QString current = policyFailure.isEmpty() ? playback->error() : policyFailure;
