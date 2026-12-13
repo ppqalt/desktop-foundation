@@ -30,6 +30,7 @@ packages = [
     "bluez-utils",
     "networkmanager",
     "pacman-contrib",
+    "archlinux-contrib",
     "fakeroot",
     "snapper",
     "btrfs-progs",

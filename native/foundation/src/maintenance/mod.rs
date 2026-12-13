@@ -23,6 +23,7 @@ pub struct Policy {
     pub repository_upgrades: bool,
     pub remove_orphans: bool,
     pub clean_cache: bool,
+    pub restart_services: bool,
     pub cached_versions: u32,
     pub require_recovery: bool,
     pub defer_gaming: bool,
@@ -44,6 +45,7 @@ impl Default for Policy {
             repository_upgrades: true,
             remove_orphans: true,
             clean_cache: true,
+            restart_services: true,
             cached_versions: 2,
             require_recovery: true,
             defer_gaming: true,
@@ -131,6 +133,15 @@ pub struct Recovery {
     pub verified: bool,
     pub boot_tested: bool,
 }
+pub(super) struct CacheCleanup {
+    pub reclaimed: u64,
+    pub error: Option<String>,
+}
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct ServiceRestarts {
+    pub restarted: Vec<String>,
+    pub failed: BTreeMap<String, String>,
+}
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Transaction {
     pub id: String,
@@ -140,6 +151,8 @@ pub struct Transaction {
     pub packages: Vec<PackageChange>,
     pub removed_orphans: Vec<String>,
     pub cache_bytes_reclaimed: u64,
+    #[serde(default)]
+    pub service_restarts: ServiceRestarts,
     pub recovery: Option<Recovery>,
     pub reboot_recommended: bool,
     pub error: Option<String>,
@@ -151,6 +164,8 @@ pub struct Report {
     pub notify_failures: bool,
     #[serde(default = "default_notify")]
     pub notify_reboot: bool,
+    #[serde(default)]
+    pub reboot_recommended: bool,
     pub schema: u32,
     pub phase: Phase,
     pub message: String,
@@ -197,6 +212,7 @@ impl Default for Report {
         Self {
             notify_failures: true,
             notify_reboot: true,
+            reboot_recommended: false,
             schema: 1,
             phase: Phase::Idle,
             message: "Not run yet".into(),
@@ -231,6 +247,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         ["install"] => setup::install(root),
         ["restore"] => setup::restore(),
         ["resume"] => system::resume(),
+        ["finish"] => system::run(engine::Mode::FinishOnly),
         ["legacy-restore"] => restore_legacy(),
         ["migrate-legacy"] => migrate_legacy(root),
         ["status"] => {
@@ -238,7 +255,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
             Ok(())
         }
         _ => Err(invalid(
-            "Expected maintenance install|restore|status|resume|migrate-legacy|legacy-restore",
+            "Expected maintenance install|restore|status|resume|finish|migrate-legacy|legacy-restore",
         )),
     }
 }
@@ -250,11 +267,12 @@ pub fn privileged(args: &[String]) -> Result<()> {
         .collect::<Vec<_>>()
         .as_slice()
     {
-        ["run"] => system::run(),
+        ["run"] => system::run(engine::Mode::Normal),
+        ["finish"] => system::run(engine::Mode::FinishOnly),
         ["observe"] => system::observe(),
         ["guard"] => system::guard(),
         ["resume"] => system::resume(),
-        _ => Err(invalid("Expected run|observe|guard|resume")),
+        _ => Err(invalid("Expected run|finish|observe|guard|resume")),
     }
 }
 pub fn update(root: &Path) -> Result<()> {

@@ -2,7 +2,8 @@
 
 DF's system maintenance is a root-owned Rust one-shot. It updates repository
 packages with a complete `pacman -Syu`, then validates the package database before
-removing unused dependencies or old cached archives. It never updates AUR sources,
+removing unused dependencies or old cached archives and restarting eligible
+updated system services. It never updates AUR sources,
 Flatpak applications or DF's Git checkout, and never reboots automatically.
 
 ## Installation and ownership
@@ -15,7 +16,9 @@ repository checks are retried every five seconds without delaying desktop startu
 Each repository check retains its separate 180-second timeout; the retry window
 limits when another check can start, not the total duration of a slow check.
 Package, recovery and policy failures do not receive these short retries.
-A successful check is not repeated in the same boot.
+A successful check is not repeated in the same boot. A no-update check still
+finishes enabled cleanup and service restarts. A successful no-op leaves the
+latest transaction in History instead of inserting an empty entry.
 
 The copied executable is `/usr/local/libexec/desktop-foundation-maintenance`.
 Its service, policy and state are root-owned; the service never runs code from a
@@ -39,11 +42,38 @@ Policy, history and recovery data remain available.
 ## Default policy
 
 Automatic repository upgrades, orphan cleanup, package-cache cleanup, recovery
-requirements and game deferral are enabled. Two package versions and the latest
-two recovery bundles are retained; the last successful bundle is kept as well if
+requirements and game deferral are enabled. Two installed-package archive versions
+and the latest two recovery bundles are retained; the last successful bundle is kept as well if
 it falls outside that range. History retains 50 transactions. Success is silent;
 failures and reboot recommendations notify through the existing desktop shell.
 The shell does not have to be running for maintenance itself to work.
+
+Cache cleanup uses `paccache` from `pacman-contrib`. It retains the configured
+number of archive versions for installed packages and removes archives of
+uninstalled packages. Dedicated DF signed-recovery archives are stored separately
+and are not package-cache candidates. Removed bytes are counted from actual cache
+files, not estimated from command output.
+
+Service discovery uses the separate `checkservices` utility from
+`archlinux-contrib`. DF does not copy its GPL implementation. Discovery cannot
+restart anything, launch pacdiff or re-execute PID 1. DF validates its results,
+then restarts only active system services and verifies they return active in the
+same system cgroup. Display managers, login sessions, the system bus, logind,
+auditd and DF's own services are excluded. User applications and user services
+are never restarted. Each service result is recorded; any failure requires
+attention instead of reporting success. Set `restart_services = false` to disable
+these restarts.
+
+After an interrupted cleanup, an administrator can run
+`sudo /usr/local/libexec/desktop-foundation-maintenance finish`. This performs the
+same validated cleanup and service-restart stage without checking or installing
+repository upgrades. It preserves safety pauses and requires verified recovery
+before removing eligible orphan packages. It does not acknowledge failed or
+interrupted package transactions; review those before using `maintenance resume`.
+
+The report's reboot recommendation describes the current boot. Kernel and other
+boot-critical upgrades retain that recommendation until reboot; historical
+transaction flags remain available without triggering stale notifications.
 
 Use `sudoedit /etc/desktop-foundation/maintenance.toml` to change policy. Examples:
 
@@ -55,6 +85,7 @@ retry_network = true
 repository_upgrades = true
 remove_orphans = true
 clean_cache = true
+restart_services = true
 cached_versions = 2
 require_recovery = true
 defer_gaming = true
