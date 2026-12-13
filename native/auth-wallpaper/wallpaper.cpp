@@ -201,8 +201,9 @@ public:
         emit speedChanged();
     }
     void setFillMode(const QString &value) {
-        if ((value != "fit" && value != "fill") || mode == value) return;
+        if ((value != "fit" && value != "fill" && value != "stretch") || mode == value) return;
         mode = value;
+        playback->change("keepaspect", value == "stretch" ? "no" : "yes");
         playback->change("panscan", value == "fill" ? "1.0" : "0.0");
         emit fillModeChanged();
     }
