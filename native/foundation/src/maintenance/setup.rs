@@ -46,7 +46,7 @@ fn service() -> Vec<u8> {
     format!("[Unit]\nDescription=Desktop Foundation repository maintenance\nAfter=network.target\nConditionPathExists={POLICY}\n\n[Service]\nType=oneshot\nExecStart={HELPER} run\nUMask=0077\nNice=10\nCPUWeight=10\nIOWeight=10\nIOSchedulingClass=idle\nPrivateTmp=yes\nProtectHome=yes\nNoNewPrivileges=yes\nKillMode=mixed\nTimeoutStartSec=infinity\nTimeoutStopSec=infinity\nSendSIGKILL=no\n").into_bytes()
 }
 fn timer(p: &Policy) -> Vec<u8> {
-    format!("[Unit]\nDescription=Schedule Desktop Foundation maintenance\n\n[Timer]\nOnBootSec={}s\nOnUnitInactiveSec=15min\nAccuracySec=15s\nUnit={SERVICE}\n\n[Install]\nWantedBy=timers.target\n",p.boot_delay_seconds).into_bytes()
+    format!("[Unit]\nDescription=Schedule Desktop Foundation maintenance\n\n[Timer]\nOnBootSec={}s\nOnUnitInactiveSec=15min\nAccuracySec=1s\nUnit={SERVICE}\n\n[Install]\nWantedBy=timers.target\n",p.boot_delay_seconds).into_bytes()
 }
 fn hook() -> Vec<u8> {
     format!("[Trigger]\nOperation=Install\nOperation=Upgrade\nOperation=Remove\nType=Package\nTarget=*\n\n[Action]\nDescription=Recording system maintenance history...\nWhen=PostTransaction\nExec={HELPER} observe\n").into_bytes()
@@ -267,6 +267,20 @@ mod tests {
             pending: None,
             extra: BTreeMap::new(),
         }
+    }
+    #[test]
+    fn timer_uses_prompt_default_and_preserves_explicit_delay() {
+        let default = Policy::parse("").unwrap();
+        let text = String::from_utf8(timer(&default)).unwrap();
+        assert!(text.contains("OnBootSec=10s\n"));
+        assert!(text.contains("AccuracySec=1s\n"));
+        let custom = Policy::parse("boot_delay_seconds=90").unwrap();
+        assert!(
+            String::from_utf8(timer(&custom))
+                .unwrap()
+                .contains("OnBootSec=90s\n")
+        );
+        assert!(Policy::parse("boot_delay_seconds=9").is_err());
     }
     #[test]
     fn malformed_journal_cannot_authorize_arbitrary_root_paths() {
