@@ -97,6 +97,15 @@ ShellRoot {
             verify(details.includes("Cache archives removed · 1.0 MiB"));
             verify(details.includes("Snapshot 91 · Boot archive verified"));
             verify(details.includes("Reboot recommended"));
+            verify(!details.includes("Services restarted"), "older reports remain readable");
+            const serviceDetails = row.details(Object.assign({}, transaction, {
+                service_restarts: {
+                    restarted: ["example.service"],
+                    failed: { "failed.service": "Restart rejected" }
+                }
+            }));
+            verify(serviceDetails.includes("Services restarted · example.service"));
+            verify(serviceDetails.includes("Restart failed · failed.service · Restart rejected"));
             keyClick(Qt.Key_Return);
             verify(!row.expanded);
             verify(!findChild(first.contentItem, "maintenanceHistoryReveal").children[0].enabled);
