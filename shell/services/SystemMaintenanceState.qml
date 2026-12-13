@@ -15,7 +15,7 @@ QtObject {
             return;
         const transaction = value.current ?? value.history?.[0];
         const failed = ["failed", "manual-intervention", "interrupted"].includes(value.phase);
-        const reboot = !failed && transaction?.reboot_recommended === true;
+        const reboot = !failed && value.reboot_recommended === true;
         if (!(failed && value.notify_failures !== false) && !(reboot && value.notify_reboot !== false))
             return;
         const key = (transaction?.id ?? value.message) + (failed ? ":failure:" + value.message : ":reboot");
@@ -34,6 +34,11 @@ QtObject {
             return false;
         if (!Array.isArray(value.packages) || !value.packages.every(item => item && typeof item.name === "string" && (item.old_version == null || typeof item.old_version === "string") && (item.new_version == null || typeof item.new_version === "string")))
             return false;
+        if (value.service_restarts != null) {
+            const services = value.service_restarts;
+            if (!services || !Array.isArray(services.restarted) || !services.restarted.every(item => typeof item === "string") || !services.failed || typeof services.failed !== "object" || Array.isArray(services.failed) || !Object.values(services.failed).every(item => typeof item === "string"))
+                return false;
+        }
         if (!Array.isArray(value.removed_orphans) || !value.removed_orphans.every(item => typeof item === "string") || typeof value.cache_bytes_reclaimed !== "number" || !Number.isFinite(value.cache_bytes_reclaimed) || value.cache_bytes_reclaimed < 0)
             return false;
         if (value.recovery != null && (typeof value.recovery.snapshot !== "string" || typeof value.recovery.verified !== "boolean"))
@@ -45,7 +50,7 @@ QtObject {
             if (source.length > 16 * 1024 * 1024)
                 throw new Error("report exceeds size limit");
             const value = JSON.parse(source);
-            if ((value.notify_failures != null && typeof value.notify_failures !== "boolean") || (value.notify_reboot != null && typeof value.notify_reboot !== "boolean") || value.schema !== 1 || typeof value.message !== "string" || !Array.isArray(value.history) || value.history.length > 100 || !value.history.every(root.transactionValid) || (value.current != null && !root.transactionValid(value.current)) || !["idle", "deferred", "recovery", "downloading", "upgrading", "cleanup", "success", "failed", "manual-intervention", "interrupted"].includes(value.phase))
+            if ((value.reboot_recommended != null && typeof value.reboot_recommended !== "boolean") || (value.notify_failures != null && typeof value.notify_failures !== "boolean") || (value.notify_reboot != null && typeof value.notify_reboot !== "boolean") || value.schema !== 1 || typeof value.message !== "string" || !Array.isArray(value.history) || value.history.length > 100 || !value.history.every(root.transactionValid) || (value.current != null && !root.transactionValid(value.current)) || !["idle", "deferred", "recovery", "downloading", "upgrading", "cleanup", "success", "failed", "manual-intervention", "interrupted"].includes(value.phase))
                 throw new Error("invalid maintenance report");
             root.report = value;
             root.error = "";

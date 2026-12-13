@@ -106,6 +106,13 @@ ShellRoot {
             }));
             verify(serviceDetails.includes("Services restarted · example.service"));
             verify(serviceDetails.includes("Restart failed · failed.service · Restart rejected"));
+            const liveReport = Object.assign({}, maintenance.report, { reboot_recommended: false });
+            maintenance.accept(JSON.stringify(liveReport));
+            compare(maintenance.report.reboot_recommended, false);
+            verify(maintenance.report.history[0].reboot_recommended, "historical recommendation stays recorded after reboot");
+            maintenance.accept(JSON.stringify(Object.assign({}, liveReport, { reboot_recommended: "yes" })));
+            compare(maintenance.report, null, "invalid live recommendation is rejected");
+            maintenance.accept(JSON.stringify(liveReport));
             keyClick(Qt.Key_Return);
             verify(!row.expanded);
             verify(!findChild(first.contentItem, "maintenanceHistoryReveal").children[0].enabled);
