@@ -1059,6 +1059,23 @@ pub fn execute(
         }
         args.extend(script(root, "authentication-setup", &flags));
         r.command(&args)?;
+        call(r, root, "foundation", &["authentication-ui", "export"])?;
+        let mut presentation = vec!["sudo".into()];
+        presentation.extend(script(
+            root,
+            "foundation",
+            &["authentication-ui", "install"],
+        ));
+        r.command(&presentation)?;
+        if o.greeter {
+            let mut activate = vec!["sudo".into()];
+            activate.extend(script(
+                root,
+                "foundation",
+                &["authentication-ui", "activate"],
+            ));
+            r.command(&activate)?;
+        }
     }
     if o.clean_boot && o.greeter {
         sudo_script(r, root, "greeter-console-setup")?;

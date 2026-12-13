@@ -115,6 +115,9 @@ fn run() -> Result<()> {
             _ => Err(invalid("Expected workload-startup plan or apply")),
         },
         Some("transparency") => desktop_foundationctl::transparency::run(&root, &args[1..]),
+        Some("authentication-ui") => {
+            desktop_foundationctl::authentication_ui::run(&root, &args[1..])
+        }
         Some("authentication") => desktop_foundationctl::authentication::run(&root, &args[1..]),
         Some("lock-screen") => desktop_foundationctl::locking::run(&root, &args[1..]),
         Some("maintenance") => desktop_foundationctl::maintenance::run(&root, &args[1..]),

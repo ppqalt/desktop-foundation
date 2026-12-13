@@ -1,4 +1,5 @@
 packages = [
     "greetd",
     "greetd-tuigreet",
+    "greetd-agreety",
 ]

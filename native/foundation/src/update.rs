@@ -18,11 +18,12 @@ use std::{
 const OFFICIAL: &str = "https://github.com/ppqalt/desktop-foundation.git";
 const SHORT: Duration = Duration::from_secs(30);
 const BUILD: Duration = Duration::from_secs(1800);
-const BINARIES: [&str; 6] = [
+const BINARIES: [&str; 7] = [
     "native/foundation/target/release/desktop-foundationctl",
     "native/foundation/target/release/foundation-oo7-ready",
     "native/foundation/target/release/foundation-browser-policy",
     "native/foundation/target/release/foundation-auth",
+    "native/foundation/target/release/foundation-auth-ui",
     "native/foundation/target/release/foundation-maintenance",
     "native/nothing/target/release/foundation-nothing",
 ];
@@ -999,6 +1000,19 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         for binary in BINARIES {
             copy_binary(&staging.path.join(binary), &root.join(binary))?;
         }
+        let module = "native/auth-wallpaper/build/qml/Foundation/Auth";
+        for file in ["qmldir", "libfoundationauthplugin.so"] {
+            let source = staging.path.join(module).join(file);
+            let target = root.join(module).join(file);
+            let bytes = fs::read(&source)?;
+            if bytes.is_empty() || (file.ends_with(".so") && !bytes.starts_with(b"\x7fELF")) {
+                return Err(invalid(
+                    "Authentication renderer was not built; nothing deployed",
+                ));
+            }
+            fs::create_dir_all(target.parent().unwrap())?;
+            state::atomic(&target, &bytes, 0o644)?;
+        }
         phase = "deployment";
         step(
             &log,
@@ -1014,6 +1028,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
             Duration::from_secs(300),
         )?;
         crate::maintenance::update(&root)?;
+        crate::authentication_ui::refresh(&root)?;
         phase = "component reload";
         let compositor_after = compositor_config_digest(&home);
         let compositor_changed =

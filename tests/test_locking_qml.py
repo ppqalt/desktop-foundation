@@ -30,6 +30,7 @@ def environment(base):
 def imports(base):
     (base/'components').symlink_to(ROOT/'shell/components', target_is_directory=True)
     (base/'theme').symlink_to(ROOT/'shell/theme', target_is_directory=True)
+    (base/'auth').symlink_to(ROOT/'shell/auth', target_is_directory=True)
 
 
 class LockPresentation(unittest.TestCase):

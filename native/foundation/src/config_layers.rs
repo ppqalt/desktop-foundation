@@ -43,7 +43,16 @@ fn merge(base: &mut Value, change: Value, key: &str) -> Result<()> {
     if let (Some(table), Some(values)) = (base.as_object_mut(), change.as_object()) {
         for (name, value) in values {
             let key = format!("{key}.{name}");
-            if (key == format!("niri.outputs.{name}") || key.starts_with("niri.outputs."))
+            if (key == format!("niri.outputs.{name}")
+                || key.starts_with("niri.outputs.")
+                || [
+                    "authentication-ui.boot.",
+                    "authentication-ui.login.",
+                    "authentication-ui.lock.",
+                    "authentication-ui.monitors.",
+                ]
+                .iter()
+                .any(|prefix| key.starts_with(prefix)))
                 && !table.contains_key(name)
             {
                 table.insert(name.clone(), value.clone());

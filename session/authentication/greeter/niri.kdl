@@ -1,0 +1,4 @@
+hotkey-overlay { skip-at-startup; }
+layout { background-color "#000000"; }
+spawn-at-startup "/usr/local/libexec/desktop-foundation-auth-ui" "greeter-shell"
+cursor { hide-after-inactive-ms 1000; }

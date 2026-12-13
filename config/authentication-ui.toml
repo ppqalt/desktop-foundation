@@ -1,0 +1,89 @@
+# Shared presentation only. Disk keys, account policy and passwords never belong here.
+# User overrides: ~/.config/desktop-foundation/authentication-ui.toml (and .d/*.toml).
+# Stage overrides: [lock.movement], [login.wallpaper], [boot.appearance].
+# Output overrides: [monitors."DP-1".movement], [monitors."DP-1".lock.wallpaper].
+[shared.movement]
+enabled = true
+mode = "wander"
+speed = 65.0
+reference_width = 2560.0
+reference_height = 1440.0
+radius_x = 0.25
+radius_y = 0.20
+centre_x = 0.5
+centre_y = 0.5
+speed_variation = 0.15
+steering = 0.7
+smoothness = 1.5
+busy_multiplier = 0.55
+safe_margin = 24.0
+[shared.appearance]
+font_family = "Google Sans Flex"
+clock_size = 88.0
+date_size = 20.0
+field_size = 18.0
+font_weight = 400
+field_width = 340.0
+field_height = 52.0
+spacing = 16.0
+radius = 18.0
+opacity = 0.25
+outline_opacity = 0.3
+frame_padding_x = 72.0
+frame_padding_y = 56.0
+frame_roundness = 0.5
+frame_opacity = 0.035
+frame_outline_width = 1.5
+frame_outline_opacity = 0.5
+typing_jiggle = 2.0
+[shared.information]
+clock = true
+date = true
+clock_format = "HH:mm"
+date_format = "dddd, d MMMM"
+seconds = false
+username = false
+hostname = false
+battery = false
+network = false
+maintenance = false
+reboot = false
+session = false
+[shared.animation]
+enter_ms = 800
+exit_ms = 650
+reveal_ms = 400
+wallpaper_ms = 500
+easing = "expressive"
+scale = 0.78
+[shared.oled]
+enabled = true
+brightness_limit = 0.8
+display_sleep_seconds = 300
+cursor_hide_ms = 1000
+[shared.behaviour]
+reveal_on_interaction = true
+conceal_after_seconds = 30
+show_authentication = false
+allow_user_selection = true
+[shared.wallpaper]
+source = "desktop"
+path = ""
+fallback = ""
+brightness = 0.65
+saturation = 1.0
+contrast = 1.0
+# Local frosted frame blur. Background remains sharp unless explicitly enabled.
+blur = 12.0
+background_blur = 0.0
+opacity = 1.0
+playback_speed = 1.0
+scaling = "fill"
+hardware_decode = true
+muted = true
+color = "#000000"
+[boot]
+[login.behaviour]
+show_authentication = true
+[lock]
+[monitors]

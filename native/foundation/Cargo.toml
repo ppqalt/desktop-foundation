@@ -57,3 +57,7 @@ wayland-protocols-wlr = { version = "0.3", features = ["server"] }
 [profile.release]
 lto = "thin"
 strip = "debuginfo"
+
+[[bin]]
+name = "foundation-auth-ui"
+path = "src/bin/auth-ui.rs"

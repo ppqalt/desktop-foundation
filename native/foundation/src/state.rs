@@ -158,3 +158,68 @@ pub fn file_uri(path: &Path) -> Result<String> {
     }
     Ok(uri)
 }
+
+pub fn path_from_file_uri(uri: &str) -> Result<PathBuf> {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+
+    let path = uri
+        .strip_prefix("file://")
+        .filter(|p| p.starts_with("/"))
+        .ok_or_else(|| invalid("Expected an absolute local file URI"))?;
+
+    let bytes = path.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+
+    while i < bytes.len() {
+        if bytes[i] == 0x25 {
+            let pair = bytes
+                .get(i + 1..i + 3)
+                .filter(|p| p.iter().all(u8::is_ascii_hexdigit))
+                .ok_or_else(|| invalid("Invalid file URI escape"))?;
+
+            let hex = std::str::from_utf8(pair).map_err(|_| invalid("Invalid file URI escape"))?;
+
+            decoded
+                .push(u8::from_str_radix(hex, 16).map_err(|_| invalid("Invalid file URI escape"))?);
+            i += 3;
+        } else {
+            if !bytes[i].is_ascii_alphanumeric() && !b"/-._~".contains(&bytes[i]) {
+                return Err(invalid("Invalid unescaped file URI character"));
+            }
+            decoded.push(bytes[i]);
+            i += 1;
+        }
+    }
+
+    if decoded.contains(&0) {
+        return Err(invalid("NUL in file URI"));
+    }
+
+    Ok(PathBuf::from(OsString::from_vec(decoded)))
+}
+
+#[cfg(test)]
+mod auth_file_uri_tests {
+    use super::*;
+
+    #[test]
+    fn round_trip() {
+        let path = Path::new("/tmp/Wallpaper ä 100% #1.mp4");
+        assert_eq!(path_from_file_uri(&file_uri(path).unwrap()).unwrap(), path);
+    }
+
+    #[test]
+    fn rejects_invalid_uris() {
+        for uri in [
+            "https://example.com/image.png",
+            "file://remote/image.png",
+            "file:///tmp/%GG",
+            "file:///tmp/%",
+            "file:///tmp/%00",
+        ] {
+            assert!(path_from_file_uri(uri).is_err());
+        }
+    }
+}

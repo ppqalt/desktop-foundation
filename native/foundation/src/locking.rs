@@ -109,6 +109,9 @@ fn fallback() -> Result<()> {
     Ok(())
 }
 fn serve(root: &Path) -> Result<()> {
+    if crate::authentication_ui::runtime_check(root, false).is_err() {
+        return fallback();
+    }
     // This is its own Quickshell configuration: ordinary shell reloads/crashes
     // never destroy the lock. File watching is disabled in the QML entry point.
     let mut child = match Command::new("quickshell")
@@ -116,6 +119,14 @@ fn serve(root: &Path) -> Result<()> {
         .arg(root.join("shell/lock.qml"))
         .env("DF_FOUNDATION_ROOT", root)
         .env("QT_QUICK_CONTROLS_STYLE", "Basic")
+        .env("QSG_RHI_BACKEND", "opengl")
+        .env("QT_QPA_PLATFORMTHEME", "")
+        .env_remove("LC_ALL")
+        .env("LC_NUMERIC", "C")
+        .env(
+            "QML_IMPORT_PATH",
+            root.join("native/auth-wallpaper/build/qml"),
+        )
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())

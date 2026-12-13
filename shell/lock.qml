@@ -13,6 +13,37 @@ ShellRoot {
     property int clearEpoch: 0
     property bool authenticated: false
     property bool finishing: false
+    property bool sleeping: false
+    property bool desiredSleep: false
+    property int displaySleepSeconds: 300
+    property int exitDuration: 650
+    function activity(): void {
+        if (root.sleeping || root.desiredSleep) requestPower(false);
+        if (root.displaySleepSeconds > 0) displaySleep.restart();
+    }
+    function requestPower(off): void {
+        root.desiredSleep = off;
+        if (!power.running && root.sleeping !== off) {
+            power.requestedSleep = off;
+            power.running = true;
+        }
+    }
+    Process {
+        id: power
+        property bool requestedSleep: false
+        command: [Quickshell.env("DF_FOUNDATION_ROOT") + "/scripts/foundation", "authentication-ui", "power", requestedSleep ? "off" : "on"]
+        onExited: exitCode => {
+            if (exitCode === 0) root.sleeping = requestedSleep;
+            if (exitCode === 0 && root.sleeping !== root.desiredSleep)
+                Qt.callLater(() => root.requestPower(root.desiredSleep));
+        }
+    }
+    Timer {
+        id: displaySleep
+        interval: Math.max(1, root.displaySleepSeconds) * 1000
+        running: sessionLock.secure && root.displaySleepSeconds > 0 && !root.sleeping
+        onTriggered: root.requestPower(true)
+    }
     Component.onCompleted: Quickshell.watchFiles = false
     function submit(source): void {
         if (root.finishing) return;
@@ -35,6 +66,7 @@ ShellRoot {
             root.responseSource = null;
             root.failure = "";
             root.finishing = false;
+            root.activity();
             root.authenticated = false;
             sessionLock.locked = true;
             return sessionLock.secure ? "secure" : "pending";
@@ -78,29 +110,73 @@ ShellRoot {
         WlSessionLockSurface {
             id: surface
             color: Qt.rgba(Material.colors.surface.r, Material.colors.surface.g, Material.colors.surface.b, 1)
+            property var snapshot: ({})
+            property var sourcePaths: []
+            Process {
+                id: settingsReader
+                command: [Quickshell.env("DF_FOUNDATION_ROOT") + "/scripts/foundation", "authentication-ui", "snapshot", "--stage", "lock", "--output", surface.screen?.name ?? ""]
+                running: true
+                stdout: StdioCollector {
+                    onStreamFinished: {
+                        try {
+                            const value = JSON.parse(text);
+                            if (value.schema !== 1 || !value.settings || !value.palette || !value.wallpaper) return;
+                            surface.snapshot = value;
+                            surface.sourcePaths = value.sources ?? [];
+                            root.displaySleepSeconds = value.settings.oled?.display_sleep_seconds ?? 300;
+                            root.exitDuration = value.settings.animation?.exit_ms ?? 650;
+                        } catch (_) { }
+                    }
+                }
+            }
+            Timer {
+                id: settingsReload
+                interval: 100
+                onTriggered: if (!settingsReader.running) settingsReader.running = true
+            }
+            Instantiator {
+                model: surface.sourcePaths
+                FileView {
+                    required property string modelData
+                    path: modelData
+                    watchChanges: true
+                    blockLoading: false
+                    printErrors: false
+                    onFileChanged: settingsReload.restart()
+                }
+            }
             LockContent {
                 id: content
                 anchors.fill: parent
+                settings: surface.snapshot.settings ?? ({})
+                wallpaper: surface.snapshot.wallpaper ?? ({ kind: "solid", color: "#000000" })
+                palette: surface.snapshot.palette ?? ({ primary: Material.colors.primary, on_primary: Material.colors.on_primary, surface: Material.colors.surface, on_surface: Material.colors.on_surface, on_surface_variant: Material.colors.on_surface_variant, outline: Material.colors.outline, error: Material.colors.error })
+                authenticationVisible: surface.snapshot.settings?.behaviour?.show_authentication ?? false
+                finishing: root.finishing
+                sleeping: root.sleeping
+                active: surface.visible
                 accountName: Quickshell.env("USER")
                 errorText: root.failure
                 busy: root.finishing || (auth.active && !auth.responseRequired)
                 clearEpoch: root.clearEpoch
                 prompt: auth.responseRequired && auth.responseVisible ? "Response" : "Password"
-                opacity: root.finishing ? 0 : 1
-                Behavior on opacity { NumberAnimation { duration: Material.motion.fastEffects } }
+                onActivity: root.activity()
+                Component.onDestruction: if (root.responseSource === content) {
+                    auth.abort(); root.responseSource = null; root.clearEpoch++;
+                }
                 onSubmitted: root.submit(content)
                 onCancelled: {
                     auth.abort();
                     root.failure = "";
                     root.clearEpoch++;
                 }
-                onBusyChanged: if (!busy) focusPassword()
+                onBusyChanged: if (!busy && revealed) focusPassword()
             }
         }
     }
     Timer {
         id: finish
-        interval: Material.motion.fastEffects
+        interval: root.exitDuration
         onTriggered: {
             // No close/IPC/timer can reach this branch without PAM success.
             if (!root.authenticated || !sessionLock.secure) return;

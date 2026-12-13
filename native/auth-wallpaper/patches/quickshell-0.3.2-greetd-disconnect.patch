@@ -1,0 +1,35 @@
+--- a/src/services/greetd/connection.cpp
++++ b/src/services/greetd/connection.cpp
+@@ -44,6 +44,14 @@
+ 	// clang-format off
+ 	QObject::connect(&this->socket, &QLocalSocket::connected, this, &GreetdConnection::onSocketConnected);
+ 	QObject::connect(&this->socket, &QLocalSocket::readyRead, this, &GreetdConnection::onSocketReady);
++	QObject::connect(&this->socket, &QLocalSocket::errorOccurred, this, &GreetdConnection::onSocketError);
++	QObject::connect(&this->socket, &QLocalSocket::disconnected, this, [this] {
++		if (this->mState != GreetdState::Launched) {
++			this->onSocketError(QLocalSocket::PeerClosedError);
++		} else {
++			this->mAvailable = false;
++		}
++	});
+ 	// clang-format on
+ 
+ 	this->socket.connectToServer(socket, QLocalSocket::ReadWrite);
+@@ -154,10 +162,16 @@
+ }
+ 
+ void GreetdConnection::onSocketError(QLocalSocket::LocalSocketError error) {
++	if (!this->mAvailable) return;
++	if (this->mState == GreetdState::Launched) {
++		this->mAvailable = false;
++		return;
++	}
+ 	qCCritical(logGreetd) << "Greetd socket encountered an error and cannot continue:" << error;
+ 
+ 	this->mAvailable = false;
+-	this->setActive(false);
++	this->setInactive();
++	emit this->error(QStringLiteral("Login service disconnected"));
+ }
+ 
+ void GreetdConnection::onSocketReady() {

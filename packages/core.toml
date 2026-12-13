@@ -1,6 +1,10 @@
 packages = [
     "rustup",
     "gcc",
+    "make",
+    "cmake",
+    "qt6-declarative",
+    "mpv",
     "pkgconf",
     "sqlite",
     "dbus",
