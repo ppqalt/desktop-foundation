@@ -11,7 +11,7 @@ with tempfile.TemporaryDirectory(prefix='df-auth-mpv-') as name:
     base = Path(name)
     fixture = base/'fixture.mp4'
     subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi',
-                    '-i', 'testsrc2=size=128x72:rate=30', '-t', '1', '-c:v',
+                    '-i', 'testsrc2=size=128x72:rate=30,drawbox=x=0:y=0:w=128:h=12:color=yellow:t=fill,drawbox=x=0:y=60:w=128:h=12:color=red:t=fill', '-t', '1', '-c:v',
                     'libx264', '-pix_fmt', 'yuv420p', '-y', str(fixture)], check=True)
     env = dict(os.environ, XDG_RUNTIME_DIR=name, WAYLAND_DISPLAY='auth-test',
                QT_QPA_PLATFORM='wayland', QT_QPA_PLATFORMTHEME='basic', QSG_RHI_BACKEND='opengl',
@@ -43,6 +43,11 @@ with tempfile.TemporaryDirectory(prefix='df-auth-mpv-') as name:
             assert ImageChops.difference(frames['playing-a'], frames['playing-b']).getbbox(), 'Video did not advance'
             assert not ImageChops.difference(frames['paused-a'], frames['paused-b']).getbbox(), 'Paused video advanced'
             assert max(high for low, high in frames['playing-a'].getextrema()) > 40, 'Video rendered black'
+            width, height = frames['playing-a'].size
+            top = frames['playing-a'].getpixel((width//2, height//20))
+            bottom = frames['playing-a'].getpixel((width//2, height*19//20))
+            assert top[0] > 150 and top[1] > 150 and top[2] < 100, 'Top orientation marker inverted'
+            assert bottom[0] > 150 and bottom[1] < 100 and bottom[2] < 100, f'Bottom orientation marker inverted: {top=} {bottom=}'
             print('DF_MPV_LIFECYCLE_PASS actual video frames, pause/resume, unload, local-file policy and clean exit')
         finally:
             compositor.terminate()
