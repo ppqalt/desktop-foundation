@@ -39,7 +39,7 @@ impl Default for Policy {
         Self {
             enabled: true,
             run_on_boot: true,
-            boot_delay_seconds: 60,
+            boot_delay_seconds: 10,
             retry_network: true,
             repository_upgrades: true,
             remove_orphans: true,
@@ -77,7 +77,7 @@ impl Policy {
         if !(1..=10).contains(&p.cached_versions)
             || !(1..=100).contains(&p.history_limit)
             || !(2..=10).contains(&p.recovery_limit)
-            || p.boot_delay_seconds < 30
+            || p.boot_delay_seconds < 10
             || p.boot_delay_seconds > 86400
             || p.protected_packages.len() > 256
             || p.high_priority_processes.len() > 64

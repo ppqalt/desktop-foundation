@@ -694,9 +694,9 @@ fn recovery(id: &str) -> Result<Recovery> {
         "--one-file-system",
         "-cpf",
         archive.to_str().unwrap(),
-        "-C",
-        "/",
     ];
+    // command() already starts in /. An absolute tar -C / is denied by the
+    // stock AppArmor tar profile, which permits descendants but not / itself.
     args.extend(mounts.iter().map(|s| s.trim_start_matches('/')));
     checked("/usr/bin/tar", &args)?;
     protected(&archive)?;
@@ -715,8 +715,6 @@ fn recovery(id: &str) -> Result<Recovery> {
             "--compare",
             "-f",
             archive.to_str().unwrap(),
-            "-C",
-            "/",
         ],
     )?;
     let number = checked(
@@ -1023,6 +1021,24 @@ mod tests {
         assert_eq!(h[1].packages[0].old_version.as_deref(), Some("1"));
         assert_eq!(h[1].packages[0].new_version.as_deref(), Some("2"));
         assert_eq!(h[1].finished_at.unwrap() - h[1].started_at, 3);
+    }
+    #[test]
+    fn recovery_tar_uses_inherited_root_and_detects_changed_files() {
+        let dir = std::env::temp_dir().join(format!("df-maintenance-tar-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let source = dir.join("boot-file");
+        let archive = dir.join("boot.tar");
+        fs::write(&source, "original boot files").unwrap();
+        let relative = source.strip_prefix("/").unwrap().to_str().unwrap();
+        let archive = archive.to_str().unwrap();
+        let created = command("/usr/bin/tar", &["-cpf", archive, relative], &[]).unwrap();
+        assert!(created.success, "{}", created.text);
+        let compare = || command("/usr/bin/tar", &["--compare", "-f", archive], &[]).unwrap();
+        let verified = compare();
+        assert!(verified.success, "{}", verified.text);
+        fs::write(&source, "changed boot files").unwrap();
+        assert!(!compare().success);
+        fs::remove_dir_all(dir).unwrap();
     }
     #[test]
     fn invalid_policy_and_package_targets_fail_closed() {

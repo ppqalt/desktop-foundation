@@ -9,7 +9,7 @@ Flatpak applications or DF's Git checkout, and never reboots automatically.
 
 The normal package-enabled installer provisions maintenance. Installation enables
 `desktop-foundation-maintenance.timer` for the next boot. It does not start an
-upgrade during setup. The timer first runs after 60 seconds, then retries every
+upgrade during setup. The timer first runs after 10 seconds, then retries every
 15 minutes. A successful check is not repeated in the same boot.
 
 The copied executable is `/usr/local/libexec/desktop-foundation-maintenance`.
@@ -45,7 +45,7 @@ Use `sudoedit /etc/desktop-foundation/maintenance.toml` to change policy. Exampl
 ```toml
 enabled = true
 run_on_boot = true
-boot_delay_seconds = 60
+boot_delay_seconds = 10
 retry_network = true
 repository_upgrades = true
 remove_orphans = true
