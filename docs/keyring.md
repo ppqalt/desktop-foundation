@@ -8,8 +8,11 @@ entries. The CachyOS `gcr` package provides the graphical password prompt.
 A pre-existing user-selected Secret Service activation descriptor and login
 integration remain user-owned.
 
-Managed greetd uses conventional PAM login and leaves the application keyring
-locked until you unlock it. The oo7 PAM transport checks the listener's ownership
+Managed greetd uses conventional PAM login. When the selected Secret Service
+provider is GNOME Keyring, optional PAM authentication and session hooks unlock
+its login collection using the account password. A keyring with a different
+password still needs its own unlock prompt. With oo7 or an external provider,
+Foundation leaves the application keyring locked until you unlock it. The oo7 PAM transport checks the listener's ownership
 without authenticating it as the intended daemon. Foundation keeps the account
 password within the login stack and leaves the keyring password independent.
 [Upstream oo7 0.7.3 transport](https://github.com/linux-credentials/oo7/blob/0.7.3/pam/src/socket.rs)
@@ -20,10 +23,25 @@ desktop-foundation activation files that selected GNOME Keyring. Missing GNOME
 Keyring daemon service/socket masks are journaled for rollback; pre-existing
 masks and an already enabled oo7 service remain owned by the user.
 
-`scripts/system-setup install` updates Foundation-owned greetd and PAM files.
+`scripts/system-setup install --profile NAME` updates Foundation-owned greetd
+and PAM files. It detects the invoking desktop account's selected Secret Service
+activation descriptor, then falls back to the selected profile. GNOME Keyring
+hooks are installed only for that provider; oo7 never receives the account
+password. The separate `greetd-greeter` PAM stack retains normal account/session
+policy without starting a keyring for the greeter account. Exact manually added
+optional GNOME Keyring hooks on the previous managed template are adopted
+without changing the original rollback backup. Other external PAM changes still
+stop installation.
 It preserves the original backups and refuses externally edited files. To protect
 interrupted upgrades, it first installs a small guard that tells older managed
 PAM templates to skip the password handoff.
+
+For an existing greetd installation, run
+`sudo scripts/system-setup keyring --profile NAME` to reconcile only the user and
+greeter PAM stacks. This mode preserves other PAM rules and the existing greetd
+configuration, does not install the oo7 helper, and does not enable or restart
+services. `sudo scripts/system-setup restore-keyring` restores just those PAM
+files from the same journal.
 
 `scripts/system-setup restore` restores the original greetd/PAM files.
 `scripts/uninstall` restores user configuration and removes only owned links.

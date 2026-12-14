@@ -14,15 +14,17 @@ use std::{
 const DIRECTORY: &str = "/var/lib/desktop-foundation/system";
 const HELPER: &str = "/usr/local/libexec/desktop-foundation-oo7-ready";
 const PAM: &str = "/etc/pam.d/greetd";
+const GREETER_PAM: &str = "/etc/pam.d/greetd-greeter";
 const CONFIG: &str = "/etc/greetd/config.toml";
 const LIMIT: u64 = 16 * 1024 * 1024;
-const TARGETS: [(&str, &str); 3] = [
+const TARGETS: [(&str, &str); 4] = [
     (
         HELPER,
         "native/foundation/target/release/foundation-oo7-ready",
     ),
     (CONFIG, "session/greetd/config.toml"),
     (PAM, "session/greetd/pam-greetd"),
+    (GREETER_PAM, "session/greetd/pam-greetd-greeter"),
 ];
 #[derive(Clone, Debug, Deserialize, Serialize)]
 struct Entry {
@@ -209,13 +211,167 @@ impl Store {
         Ok(entries)
     }
 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum KeyringProvider {
+    Gnome,
+    #[default]
+    Oo7,
+    External,
+}
+fn provider_from_activation(bytes: &[u8]) -> KeyringProvider {
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return KeyringProvider::External;
+    };
+    for line in text.lines() {
+        if let Some(command) = line.trim().strip_prefix("Exec=")
+            && let Ok(words) = shell_words::split(command)
+            && words.first().is_some_and(|word| {
+                Path::new(word)
+                    .file_name()
+                    .is_some_and(|name| name == "gnome-keyring-daemon")
+            })
+        {
+            return KeyringProvider::Gnome;
+        }
+    }
+    if text.lines().any(|line| {
+        line.trim() == "SystemdService=dbus-org.freedesktop.secrets.service"
+            || line.trim().starts_with("Exec=/usr/bin/oo7-daemon")
+    }) {
+        KeyringProvider::Oo7
+    } else {
+        KeyringProvider::External
+    }
+}
+fn pam_without_keyring(bytes: &[u8]) -> Result<Vec<u8>> {
+    let text = std::str::from_utf8(bytes).map_err(|_| invalid("Invalid PAM text"))?;
+    let mut result = String::new();
+    for line in text.lines() {
+        let fields: Vec<_> = line
+            .split('#')
+            .next()
+            .unwrap_or("")
+            .split_whitespace()
+            .collect();
+        if fields == ["auth", "optional", "pam_gnome_keyring.so"]
+            || fields == ["session", "optional", "pam_gnome_keyring.so", "auto_start"]
+        {
+            continue;
+        }
+        result.push_str(line);
+        result.push('\n');
+    }
+    Ok(result.into_bytes())
+}
+fn pam_for_provider(bytes: &[u8], provider: KeyringProvider) -> Result<Vec<u8>> {
+    let clean = pam_without_keyring(bytes)?;
+    if provider != KeyringProvider::Gnome {
+        return Ok(clean);
+    }
+    let text = std::str::from_utf8(&clean).map_err(|_| invalid("Invalid PAM text"))?;
+    let mut result = String::new();
+    for line in text.lines() {
+        result.push_str(line);
+        result.push('\n');
+        let fields: Vec<_> = line.split_whitespace().collect();
+        if fields == ["auth", "include", "system-local-login"] {
+            result.push_str("auth optional pam_gnome_keyring.so\n");
+        }
+        if fields == ["session", "include", "system-local-login"] {
+            result.push_str("session optional pam_gnome_keyring.so auto_start\n");
+        }
+    }
+    Ok(result.into_bytes())
+}
+fn normalized_pam(bytes: &[u8]) -> Vec<Vec<String>> {
+    String::from_utf8_lossy(bytes)
+        .lines()
+        .filter_map(|line| {
+            let fields: Vec<_> = line
+                .split('#')
+                .next()
+                .unwrap_or("")
+                .split_whitespace()
+                .map(str::to_owned)
+                .collect();
+            (!fields.is_empty()).then_some(fields)
+        })
+        .collect()
+}
+fn manual_keyring_repair(entry: &Entry, bytes: &[u8]) -> bool {
+    let neutral = include_bytes!("../../../session/greetd/pam-greetd");
+    entry.managed.as_ref() == Some(&digest(neutral))
+        && pam_without_keyring(bytes)
+            .is_ok_and(|clean| normalized_pam(&clean) == normalized_pam(neutral))
+}
 trait Host {
-    fn validate(&self, store: &Store) -> Result<()>;
+    fn provider(&self, _root: &Path) -> Result<KeyringProvider> {
+        Ok(KeyringProvider::Oo7)
+    }
+    fn validate(&self, store: &Store, provider: KeyringProvider, pam_only: bool) -> Result<()>;
     fn enable(&self) -> Result<()>;
 }
-struct Native;
+struct Native {
+    profile: String,
+}
 impl Host for Native {
-    fn validate(&self, store: &Store) -> Result<()> {
+    fn provider(&self, root: &Path) -> Result<KeyringProvider> {
+        if let Some(uid) = std::env::var("PKEXEC_UID")
+            .or_else(|_| std::env::var("SUDO_UID"))
+            .ok()
+            .and_then(|v| v.parse::<u32>().ok())
+            .filter(|uid| *uid >= 1000 && *uid < 65534)
+        {
+            let out = process::checked(
+                &["/usr/bin/getent".into(), "passwd".into(), uid.to_string()],
+                None,
+                Duration::from_secs(3),
+                true,
+            )?;
+            let text =
+                String::from_utf8(out.stdout).map_err(|_| invalid("Invalid account record"))?;
+            let fields: Vec<_> = text.trim_end().split(':').collect();
+            if fields.len() != 7 || fields[2] != uid.to_string() || !fields[5].starts_with('/') {
+                return Err(invalid("Invalid desktop account"));
+            }
+            let path = Path::new(fields[5])
+                .join(".local/share/dbus-1/services/org.freedesktop.secrets.service");
+            match path.canonicalize() {
+                Ok(path) => {
+                    return bounded(&path, 64 * 1024)
+                        .map(|(bytes, _)| provider_from_activation(&bytes));
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+                Err(error) => return Err(error.into()),
+            }
+        }
+        let path = root
+            .join("profiles")
+            .join(&self.profile)
+            .join("session/keyring/org.freedesktop.secrets.service");
+        let path = if path.exists() {
+            path
+        } else {
+            root.join("session/keyring/org.freedesktop.secrets.service")
+        };
+        match bounded(&path, 64 * 1024) {
+            Ok((bytes, _)) => Ok(provider_from_activation(&bytes)),
+            Err(error) => Err(error),
+        }
+    }
+    fn validate(&self, store: &Store, provider: KeyringProvider, pam_only: bool) -> Result<()> {
+        if pam_only {
+            if provider == KeyringProvider::Gnome
+                && !store
+                    .path("/usr/lib/security/pam_gnome_keyring.so")
+                    .is_file()
+            {
+                return Err(invalid(
+                    "GNOME Keyring PAM module is missing; install gnome-keyring first",
+                ));
+            }
+            return Ok(());
+        }
         if store.base == Path::new("/")
             && let Some(manager) = crate::install::system_display_manager()?
             && manager != "greetd.service"
@@ -224,19 +380,19 @@ impl Host for Native {
                 "Existing {manager} owns login; preserve it with --no-greeter"
             )));
         }
-        process::checked(
-            &[
-                "/usr/bin/pacman".into(),
-                "-Q".into(),
-                "greetd".into(),
-                "greetd-tuigreet".into(),
-                "oo7".into(),
-                "niri".into(),
-            ],
-            None,
-            Duration::from_secs(20),
-            true,
-        )?;
+        let mut packages = vec![
+            "/usr/bin/pacman".into(),
+            "-T".into(),
+            "greetd".into(),
+            "greetd-tuigreet".into(),
+            "niri".into(),
+        ];
+        match provider {
+            KeyringProvider::Gnome => packages.push("gnome-keyring".into()),
+            KeyringProvider::Oo7 => packages.push("oo7".into()),
+            KeyringProvider::External => (),
+        }
+        process::checked(&packages, None, Duration::from_secs(20), true)?;
         if !store
             .path("/usr/share/wayland-sessions/niri.desktop")
             .is_file()
@@ -329,9 +485,10 @@ pub fn pam_uses_conventional_login(bytes: &[u8]) -> bool {
             .any(|line| line == &[*kind, "include", "system-local-login"])
     })
 }
-fn sources(root: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
+fn sources(root: &Path, pam_only: bool) -> Result<BTreeMap<String, Vec<u8>>> {
     TARGETS
         .into_iter()
+        .filter(|(name, _)| !pam_only || matches!(*name, PAM | GREETER_PAM))
         .map(|(name, file)| {
             let (bytes, _) = bounded(
                 &root.join(file),
@@ -342,7 +499,7 @@ fn sources(root: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
                     "Build scripts/build-backend: readiness helper must be a native ELF executable",
                 ));
             }
-            if name == PAM && !pam_uses_conventional_login(&bytes) {
+            if matches!(name, PAM | GREETER_PAM) && !pam_uses_conventional_login(&bytes) {
                 return Err(invalid(
                     "PAM template must use conventional login without the oo7 password handoff",
                 ));
@@ -371,16 +528,48 @@ fn sources(root: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
 }
 fn perform(root: &Path, action: &str, store: &Store, host: &impl Host) -> Result<()> {
     let mut entries = store.load()?;
-    if action == "install" {
-        let sources = sources(root)?;
-        host.validate(store)?;
+    let pam_only = matches!(action, "keyring" | "restore-keyring");
+    if matches!(action, "install" | "keyring") {
+        let mut sources = sources(root, pam_only)?;
+        if pam_only {
+            for name in [PAM, GREETER_PAM] {
+                if let Some((bytes, _)) = store.optional(&store.path(name), false, 64 * 1024)? {
+                    if let Some(entry) = entries.get(name)
+                        && !accepted(entry, &bytes)
+                        && !(name == PAM && manual_keyring_repair(entry, &bytes))
+                    {
+                        return Err(invalid(format!("Modified outside deployment: {name}")));
+                    }
+                    if !pam_uses_conventional_login(&bytes) {
+                        return Err(invalid(
+                            "Non-conventional PAM stack requires explicit reconciliation; unchanged",
+                        ));
+                    }
+                    sources.insert(
+                        name.into(),
+                        if name == GREETER_PAM {
+                            pam_without_keyring(&bytes)?
+                        } else {
+                            bytes
+                        },
+                    );
+                }
+            }
+        }
+        let provider = host.provider(root)?;
+        let pam = sources.get_mut(PAM).expect("PAM template");
+        *pam = pam_for_provider(pam, provider)?;
+        host.validate(store, provider, pam_only)?;
         // Preflight every target and backup before publishing any login file.
         for (name, content) in &sources {
             let current = store.optional(&store.path(name), false, LIMIT)?;
             if let Some(entry) = entries.get(name) {
                 match current {
                     None if entry.backup.is_none() => (),
-                    Some((ref bytes, _)) if accepted(entry, bytes) || bytes == content => {}
+                    Some((ref bytes, _))
+                        if accepted(entry, bytes)
+                            || bytes == content
+                            || name == PAM && manual_keyring_repair(entry, bytes) => {}
                     _ => return Err(invalid(format!("Modified outside deployment: {name}"))),
                 }
             }
@@ -431,12 +620,17 @@ fn perform(root: &Path, action: &str, store: &Store, host: &impl Host) -> Result
             entry.managed = entry.pending.take();
             store.save(&entries)?;
         }
-        host.enable()?;
+        if !pam_only {
+            host.enable()?;
+        }
         println!(
             "Configured. Active display manager untouched. Log in with your password on next boot."
         );
     } else {
-        for (name, entry) in &entries {
+        for (name, entry) in entries
+            .iter()
+            .filter(|(name, _)| !pam_only || matches!(name.as_str(), PAM | GREETER_PAM))
+        {
             match store.optional(&store.path(name), false, LIMIT)? {
                 None if entry.backup.is_none() => (),
                 Some((bytes, _)) if accepted(entry, &bytes) => (),
@@ -448,7 +642,11 @@ fn perform(root: &Path, action: &str, store: &Store, host: &impl Host) -> Result
             }
         }
         // PAM/config restoration precedes removal of the helper they invoke.
-        let mut names: Vec<_> = entries.keys().cloned().collect();
+        let mut names: Vec<_> = entries
+            .keys()
+            .filter(|name| !pam_only || matches!(name.as_str(), PAM | GREETER_PAM))
+            .cloned()
+            .collect();
         names.sort_by_key(|name| name == HELPER);
         for name in names {
             let entry = &entries[&name];
@@ -466,7 +664,7 @@ fn perform(root: &Path, action: &str, store: &Store, host: &impl Host) -> Result
             entries.remove(&name);
             store.save(&entries)?;
         }
-        if store.journal_path().try_exists()? {
+        if entries.is_empty() && store.journal_path().try_exists()? {
             fs::remove_file(store.journal_path())?;
             File::open(store.path(DIRECTORY))?.sync_all()?;
         }
@@ -474,10 +672,31 @@ fn perform(root: &Path, action: &str, store: &Store, host: &impl Host) -> Result
     }
     Ok(())
 }
-pub fn run(root: &Path, args: &[String]) -> Result<()> {
-    if args.len() != 1 || !["install", "restore"].contains(&args[0].as_str()) {
-        return Err(invalid("Expected system-setup install|restore"));
+fn request(args: &[String]) -> Result<(&str, &str)> {
+    match args
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
+        [action @ ("install" | "restore" | "keyring" | "restore-keyring")] => {
+            Ok((*action, "default"))
+        }
+        [action @ ("install" | "keyring"), "--profile", profile]
+            if !profile.is_empty()
+                && profile
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c)) =>
+        {
+            Ok((*action, *profile))
+        }
+        _ => Err(invalid(
+            "Expected system-setup install|keyring [--profile NAME]|restore|restore-keyring",
+        )),
     }
+}
+pub fn run(root: &Path, args: &[String]) -> Result<()> {
+    let (action, profile) = request(args)?;
     // SAFETY: geteuid takes no arguments and retains no pointers.
     if unsafe { libc::geteuid() } != 0 {
         return Err(invalid(
@@ -489,7 +708,14 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         uid: 0,
     };
     let _lock = store.lock()?;
-    perform(root, &args[0], &store, &Native)
+    perform(
+        root,
+        action,
+        &store,
+        &Native {
+            profile: profile.into(),
+        },
+    )
 }
 
 #[cfg(test)]
@@ -530,6 +756,11 @@ mod tests {
             fs::write(root.join(TARGETS[0].1), b"\x7fELFfixture native helper").unwrap();
             fs::write(root.join(TARGETS[1].1), b"[terminal]\nvt = 1\n[default_session]\ncommand = \"tuigreet\"\nuser = \"greeter\"\n").unwrap();
             fs::write(
+                root.join(TARGETS[3].1),
+                include_bytes!("../../../session/greetd/pam-greetd-greeter"),
+            )
+            .unwrap();
+            fs::write(
                 root.join(TARGETS[2].1),
                 include_bytes!("../../../session/greetd/pam-greetd"),
             )
@@ -563,12 +794,16 @@ mod tests {
     }
     #[derive(Default)]
     struct Fake {
+        provider: KeyringProvider,
         reject: bool,
         enable_fails: bool,
         enables: Cell<usize>,
     }
     impl Host for Fake {
-        fn validate(&self, _: &Store) -> Result<()> {
+        fn provider(&self, _: &Path) -> Result<KeyringProvider> {
+            Ok(self.provider)
+        }
+        fn validate(&self, _: &Store, _: KeyringProvider, _: bool) -> Result<()> {
             if self.reject {
                 Err(invalid("fixture capability missing"))
             } else {
@@ -583,6 +818,119 @@ mod tests {
                 Ok(())
             }
         }
+    }
+    #[test]
+    fn gnome_provider_handoff_is_optional_and_greeter_stays_neutral() {
+        let f = Fixture::new();
+        let host = Fake {
+            provider: KeyringProvider::Gnome,
+            ..Fake::default()
+        };
+        perform(&f.root, "install", &f.store, &host).unwrap();
+        let pam = String::from_utf8(f.bytes(PAM)).unwrap();
+        assert!(pam.contains("auth optional pam_gnome_keyring.so\n"));
+        assert!(pam.contains("session optional pam_gnome_keyring.so auto_start\n"));
+        assert!(pam_uses_conventional_login(pam.as_bytes()));
+        assert!(
+            !String::from_utf8(f.bytes(GREETER_PAM))
+                .unwrap()
+                .contains("pam_gnome_keyring")
+        );
+        let original = f.entry(PAM).original;
+        perform(&f.root, "install", &f.store, &host).unwrap();
+        assert_eq!(f.bytes(PAM), pam.as_bytes());
+        perform(&f.root, "install", &f.store, &Fake::default()).unwrap();
+        assert!(
+            !String::from_utf8(f.bytes(PAM))
+                .unwrap()
+                .contains("pam_gnome_keyring")
+        );
+        assert_eq!(f.entry(PAM).original, original);
+    }
+    #[test]
+    fn manually_added_exact_gnome_hooks_are_adopted_without_rebasing_backup() {
+        let f = Fixture::new();
+        f.install();
+        let original = f.entry(PAM).original;
+        let edited = pam_for_provider(&f.bytes(PAM), KeyringProvider::Gnome).unwrap();
+        f.store.atomic(&f.store.path(PAM), &edited, 0o644).unwrap();
+        let host = Fake {
+            provider: KeyringProvider::Gnome,
+            ..Fake::default()
+        };
+        perform(&f.root, "install", &f.store, &host).unwrap();
+        assert_eq!(f.entry(PAM).original, original);
+        assert_eq!(f.bytes(PAM), edited);
+        let unsafe_edit = [edited.as_slice(), b"auth sufficient pam_permit.so\n"].concat();
+        f.store
+            .atomic(&f.store.path(PAM), &unsafe_edit, 0o644)
+            .unwrap();
+        assert!(perform(&f.root, "install", &f.store, &host).is_err());
+        assert_eq!(f.bytes(PAM), unsafe_edit);
+    }
+    #[test]
+    fn targeted_keyring_command_cannot_select_full_install() {
+        let args = ["keyring", "--profile", "lucky38"].map(str::to_owned);
+        assert_eq!(request(&args).unwrap(), ("keyring", "lucky38"));
+        assert_eq!(
+            request(&["restore-keyring".into()]).unwrap(),
+            ("restore-keyring", "default")
+        );
+    }
+    #[test]
+    fn keyring_only_preserves_other_pam_rules_and_never_touches_login_config() {
+        let f = Fixture::new();
+        let base = [
+            include_bytes!("../../../session/greetd/pam-greetd").as_slice(),
+            b"# local account policy\nauth required pam_faillock.so preauth\n",
+        ]
+        .concat();
+        f.store.atomic(&f.store.path(PAM), &base, 0o644).unwrap();
+        let host = Fake {
+            provider: KeyringProvider::Gnome,
+            ..Fake::default()
+        };
+        perform(&f.root, "keyring", &f.store, &host).unwrap();
+        let installed = f.bytes(PAM);
+        assert!(
+            String::from_utf8_lossy(&installed).contains("auth required pam_faillock.so preauth")
+        );
+        assert_eq!(f.bytes(CONFIG), b"original config");
+        assert!(!f.store.path(HELPER).exists());
+        assert_eq!(host.enables.get(), 0);
+        perform(&f.root, "keyring", &f.store, &host).unwrap();
+        assert_eq!(f.bytes(PAM), installed);
+        let external = [installed.as_slice(), b"auth sufficient pam_permit.so\n"].concat();
+        f.store
+            .atomic(&f.store.path(PAM), &external, 0o644)
+            .unwrap();
+        assert!(perform(&f.root, "keyring", &f.store, &host).is_err());
+        assert_eq!(f.bytes(PAM), external);
+        f.store
+            .atomic(&f.store.path(PAM), &installed, 0o644)
+            .unwrap();
+        perform(&f.root, "restore-keyring", &f.store, &host).unwrap();
+        assert_eq!(f.bytes(PAM), base);
+        assert!(!f.store.path(GREETER_PAM).exists());
+        assert_eq!(f.bytes(CONFIG), b"original config");
+    }
+    #[test]
+    fn provider_detection_reads_selected_activation_without_executing_it() {
+        assert_eq!(provider_from_activation(b"[D-BUS Service]\nExec=/usr/bin/gnome-keyring-daemon --start --foreground --components=secrets\n"), KeyringProvider::Gnome);
+        assert_eq!(
+            provider_from_activation(include_bytes!(
+                "../../../session/keyring/org.freedesktop.secrets.service"
+            )),
+            KeyringProvider::Oo7
+        );
+        assert_eq!(
+            provider_from_activation(b"Exec=/usr/bin/custom-secrets\n"),
+            KeyringProvider::External
+        );
+        assert_eq!(
+            provider_from_activation(b"# Exec=/usr/bin/gnome-keyring-daemon\n"),
+            KeyringProvider::External
+        );
     }
     #[test]
     fn install_rerun_restore_preserve_original_bytes_modes_and_unknown_metadata() {
@@ -857,7 +1205,7 @@ mod tests {
     fn source_size_limits_and_unsafe_existing_lock_are_enforced() {
         let f = Fixture::new();
         fs::write(f.root.join(TARGETS[2].1), vec![b'x'; 64 * 1024 + 1]).unwrap();
-        assert!(sources(&f.root).is_err());
+        assert!(sources(&f.root, false).is_err());
         let lock = f.store.path(&format!("{DIRECTORY}/lock"));
         f.store.atomic(&lock, b"", 0o644).unwrap();
         assert!(f.store.lock().is_err());
