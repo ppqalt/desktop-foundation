@@ -1049,7 +1049,13 @@ pub fn execute(
         sudo_script(r, root, "apparmor-setup")?;
     }
     if o.greeter {
-        sudo_script(r, root, "system-setup")?;
+        let mut setup = vec!["sudo".into()];
+        setup.extend(script(
+            root,
+            "system-setup",
+            &["install", "--profile", &o.profile],
+        ));
+        r.command(&setup)?;
     }
     if o.packages {
         let mut args = vec!["sudo".into()];
