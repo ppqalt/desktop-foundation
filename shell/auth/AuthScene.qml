@@ -21,6 +21,7 @@ Item {
     property int clearEpoch: 0
     property bool active: true
     property bool finishing: false
+    property int finishingDuration: animation.exit_ms
     property bool authenticationVisible: true
     property bool sleeping: false
     property bool autoSleep: false
@@ -111,7 +112,7 @@ Item {
     }
     Behavior on renderedPresence {
         NumberAnimation {
-            duration: root.finishing ? root.animation.exit_ms : root.animation.enter_ms
+            duration: root.finishing ? root.finishingDuration : root.animation.enter_ms
             easing.type: root.finishing ? Easing.InOutQuart : Easing.OutQuint
         }
     }

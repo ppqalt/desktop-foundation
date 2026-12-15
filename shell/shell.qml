@@ -74,9 +74,61 @@ ShellRoot {
         requested: root.popupBackdropRequested
     }
     readonly property bool popupBackdropRequested: (root.launcherEnabled && !root.launcher?.superseded && !root.launcher?.closing) || (root.clipboardEnabled && !root.clipboard?.superseded && !root.clipboard?.closing) || (root.bluetoothEnabled && !bluetoothLoader.item?.superseded && !bluetoothLoader.item?.closing) || (root.powerEnabled && !powerLoader.item?.superseded && !powerLoader.item?.closing) || ["launcher", "clipboard", "bluetooth", "power"].includes(surfaceRouter.pending)
+    readonly property bool clockAtLogin: desktopSettings.settings.widgets?.clock_at_login_allowed === true
+        && !root.widgetPerformance && Quickshell.env("DF_CLOCK_AT_LOGIN") === "1"
+    property bool loginRevealReady: false
+    property int wallpaperChecks: 0
+
+    // Only the optional login clock waits. Manual actions and the rest of the
+    // desktop stay available while the wallpaper maps.
+    Timer {
+        id: wallpaperCheck
+        interval: 100
+        running: root.clockAtLogin && !root.loginRevealReady
+            && !Theme.reducedMotion && !revealClock.running && root.wallpaperChecks < 6
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: {
+            if (!wallpaperLayers.running) {
+                ++root.wallpaperChecks;
+                wallpaperLayers.running = true;
+            }
+        }
+    }
+    Process {
+        id: wallpaperLayers
+        command: ["niri", "msg", "--json", "layers"]
+        stdout: StdioCollector { id: layerOutput }
+        onExited: code => {
+            if (code === 0) {
+                try {
+                    const layers = JSON.parse(layerOutput.text);
+                    if (layers.some(layer => layer.layer === "Background"
+                        && ["wallpaper", "mpvpaper"].includes(layer.namespace)
+                        && layer.output === root.launcherScreen?.name))
+                        revealClock.restart();
+                } catch (error) {
+                    // The deadline below also covers invalid IPC replies.
+                }
+            }
+        }
+    }
+    Timer {
+        id: revealClock
+        interval: 220
+        onTriggered: root.loginRevealReady = true
+    }
+    Timer {
+        interval: 850
+        running: root.clockAtLogin && !root.loginRevealReady && !Theme.reducedMotion
+        onTriggered: {
+            wallpaperLayers.running = false;
+            root.loginRevealReady = true;
+        }
+    }
     ClockVisibility {
         id: clockVisibility
-        enabled: desktopSettings.settings.widgets?.clock_at_login_allowed === true && !root.widgetPerformance && Quickshell.env("DF_CLOCK_AT_LOGIN") === "1"
+        enabled: root.clockAtLogin && (root.loginRevealReady || Theme.reducedMotion)
         autoReveal: desktopSettings.settings.widgets?.recording !== false && !root.widgetPerformance
         recordingPhase: recordingState.phase
     }

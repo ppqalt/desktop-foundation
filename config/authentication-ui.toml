@@ -83,6 +83,9 @@ hardware_decode = true
 muted = true
 color = "#000000"
 [boot]
+[login.animation]
+# The greeter finishes this fade before starting the native compositor.
+exit_ms = 220
 [login.behaviour]
 show_authentication = true
 [lock]

@@ -17,9 +17,20 @@ QtObject {
             }
         })
     readonly property string error: request.phase === "error" ? request.failure : ""
+    property bool refreshPending: false
+
     function refresh(): void {
-        if (!request.running)
-            request.running = true;
+        if (request.running) {
+            refreshPending = true;
+            return;
+        }
+        refreshPending = false;
+        request.running = true;
+    }
+
+    function drainRefresh(): void {
+        if (refreshPending)
+            refresh();
     }
     property ControlRequest request: ControlRequest {
         command: [Quickshell.env("DF_FOUNDATION_ROOT") + "/scripts/foundation", "config", "desktop"]
@@ -29,6 +40,8 @@ QtObject {
                 root.settings = response.settings;
             else
                 console.warn("Desktop settings: " + failure);
+            if (root.refreshPending)
+                Qt.callLater(root.drainRefresh);
         }
     }
 }

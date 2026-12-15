@@ -7,6 +7,8 @@
 #include <QQuickFramebufferObject>
 #include <QQuickOpenGLUtils>
 #include <QUrl>
+#include <QDebug>
+#include <QByteArray>
 #include <mpv/client.h>
 #include <mpv/render_gl.h>
 #include <atomic>
@@ -209,7 +211,13 @@ public:
     Renderer *createRenderer() const override;
     std::shared_ptr<Playback> player() const { return playback; }
     void frameReady() {
-        if (!isReady && playback->loaded.load() && failure.isEmpty()) { isReady = true; emit readyChanged(); }
+        if (!isReady && playback->loaded.load() && failure.isEmpty()) {
+            isReady = true;
+            const QByteArray stage = qgetenv("DF_AUTH_STAGE");
+            if (stage == "login" || stage == "lock")
+                qInfo().noquote() << "DF_AUTH_EVENT event=wallpaper_frame_rendered stage=" + stage;
+            emit readyChanged();
+        }
     }
 signals:
     void sourceChanged();
@@ -275,7 +283,7 @@ public:
         gl->functions()->glClearColor(0, 0, 0, 1);
         gl->functions()->glClear(GL_COLOR_BUFFER_BIT);
         if (context) {
-            mpv_render_context_update(context);
+            const uint64_t updates = mpv_render_context_update(context);
             const QSize size = framebufferObject()->size();
             mpv_opengl_fbo target{static_cast<int>(framebufferObject()->handle()), size.width(), size.height(), 0};
             int flip = 0;
@@ -286,7 +294,7 @@ public:
             };
             if (mpv_render_context_render(context, params) < 0) {
                 playback->fail(QStringLiteral("GPU video rendering failed"));
-            } else if (playback->loaded.load()) {
+            } else if (playback->loaded.load() && (updates & MPV_RENDER_UPDATE_FRAME)) {
                 playback->updates->rendered();
             }
         }

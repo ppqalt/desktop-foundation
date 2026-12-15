@@ -16,6 +16,13 @@ ShellRoot {
     property var submittingScene: null
     property int clearEpoch: 0
     property bool finishing: false
+    function finishingDuration(outputName) {
+        const view = presentation.outputs?.[outputName] ?? presentation;
+        return view.settings?.animation?.exit_ms ?? 220;
+    }
+    readonly property int launchFadeDuration: Quickshell.screens.reduce(
+        (longest, screen) => Math.max(longest, finishingDuration(screen.name)), 0
+    )
     readonly property string account: accountList[accountIndex]?.name ?? ""
     Component.onCompleted: Quickshell.watchFiles = false
     FileView {
@@ -88,19 +95,26 @@ ShellRoot {
             root.fail();
         }
         function onReadyToLaunch() {
+            console.log("DF_AUTH_EVENT event=authentication_ready");
             root.clear();
             root.phase = "launching";
             root.finishing = true;
             launchDelay.restart();
         }
-        function onLaunched() { console.log("DF_GREETER_LAUNCHED"); Qt.quit(); }
+        function onLaunched() {
+            console.log("DF_AUTH_EVENT event=session_launch_accepted");
+            console.log("DF_GREETER_LAUNCHED"); Qt.quit();
+        }
     }
     Timer {
         id: launchDelay
-        interval: root.presentation.settings?.animation?.exit_ms ?? 650
+        interval: root.launchFadeDuration
         onTriggered: {
             if (Greetd.state === GreetdState.ReadyToLaunch)
-                Greetd.launch(["/usr/bin/niri-session"], [], false);
+                {
+                    console.log("DF_AUTH_EVENT event=session_launch_requested");
+                    Greetd.launch(["/usr/bin/niri-session"], [], false);
+                }
             else { root.finishing = false; root.fail(); }
         }
     }
@@ -131,6 +145,7 @@ ShellRoot {
                 busy: root.phase !== "idle" && !root.responseRequired
                 clearEpoch: root.clearEpoch
                 finishing: root.finishing
+                finishingDuration: root.finishingDuration(output.modelData.name)
                 Component.onDestruction: if (root.submittingScene === scene) {
                     Greetd.cancelSession(); root.clear(); root.phase = "idle";
                 }

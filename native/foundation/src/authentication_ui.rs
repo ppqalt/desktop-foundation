@@ -9,6 +9,7 @@ use std::{
 };
 mod assets;
 mod greeter;
+mod timing;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -543,6 +544,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         ["publish"] => assets::publish()?,
         ["activate"] => assets::activate()?,
         ["check-runtime"] => runtime_check(root, false)?,
+        ["timeline"] => println!("{}", serde_json::to_string_pretty(&timing::collect()?)?),
         ["greeter"] => greeter::compositor()?,
         ["greeter-shell"] => greeter::shell()?,
         ["power", state] if matches!(*state, "on" | "off") => {

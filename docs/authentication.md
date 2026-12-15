@@ -60,6 +60,32 @@ The check runs only for sleep, with no additional boot service or idle daemon.
 Forced firmware/root-level sleep and compositor/driver failures are outside this
 user-session guarantee.
 
+## Native login transition
+
+The greeter fades its authentication scene before handing off to greetd. The
+login fade defaults to 220 ms and can be overridden in `[login.animation]` or
+for an output. The lock retains its separate timing. On startup, patched Niri
+fades the existing static or video wallpaper layer in over 220 ms. To disable
+that fade for a particular layer, set `map-fade-ms 0` in a matching layer rule.
+Niri's global animation disable also skips it. The optional login clock uses
+its normal shell animation after the wallpaper layer appears, with a fallback
+deadline for wallpapers that are disabled or unavailable.
+
+For a physical comparison, collect these reports on a baseline login and on
+the first fresh login with the candidate. Keep the output mode, wallpaper,
+and login method the same.
+
+```sh
+./scripts/foundation authentication-ui timeline
+./scripts/doctor --startup
+```
+
+The authentication timeline separates the greeter fade, teardown, compositor
+initialization, and first DRM page flip. The startup report separates shell
+logging setup from QML loading. A missing event appears as a null duration.
+A first page flip establishes presentation timing, while wallpaper visibility,
+the shell reveal, and the absence of a distracting flash need visual checks.
+
 ## Installation, recovery and validation
 
 `authentication-setup install` installs reviewed native helper/PAM/unit assets,

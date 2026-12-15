@@ -120,6 +120,7 @@ fn serve(root: &Path) -> Result<()> {
         .env("DF_FOUNDATION_ROOT", root)
         .env("QT_QUICK_CONTROLS_STYLE", "Basic")
         .env("QSG_RHI_BACKEND", "opengl")
+        .env("DF_AUTH_STAGE", "lock")
         .env("QT_QPA_PLATFORMTHEME", "")
         .env_remove("LC_ALL")
         .env("LC_NUMERIC", "C")

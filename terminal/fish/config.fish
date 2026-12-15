@@ -19,3 +19,6 @@ abbr -a -- gl 'git log --oneline -12'
 if test -d "$HOME/.spicetify"
     fish_add_path "$HOME/.spicetify"
 end
+
+# opencode
+fish_add_path "$HOME/.opencode/bin"

@@ -3,7 +3,7 @@
 # replace the compositor with a build that rejects the Foundation config.
 pkgname=niri-foundation
 pkgver=26.04
-pkgrel=13
+pkgrel=14
 pkgdesc='Niri-spicy with Desktop Foundation overview input, workspace edges and shadow fixes'
 arch=('x86_64' 'x86_64_v3')
 url='https://github.com/losnoco/niri'
@@ -30,7 +30,9 @@ source=("niri::git+https://github.com/losnoco/niri.git#commit=$_nirirev"
         'highest-refresh.patch'
         'vulkan-fallback.patch'
         'shortcut-dispatch.patch'
-        'live-overview.patch')
+        'live-overview.patch'
+        'startup-timing.patch'
+        'startup-wallpaper-fade.patch')
 sha256sums=('SKIP' 'SKIP'
             'be8e7244374577a0d8c08b732e986ec7de7a794c3234938899dbb58f50fc1c9a'
             '22fdd60623bb2e198704961908092510b51394a5988c909e83c3cd58da06f320'
@@ -38,7 +40,9 @@ sha256sums=('SKIP' 'SKIP'
             'ed1560ba5a426f5e8d0e900dbb309894e83d5630431b255ecf18205fc5963cb4'
             '1c01c49fcab850094a5ddf10a104c66b90c06c18489f30b16a0facbc7393596b'
             'e2f8491c76f2f41d856758419bc10fbb78401942b85a8360f82c91b72728a074'
-            'e4c86eb6bf227b254644e378654fbde18bc61c0c2dad9e59c1abf60243789ffd')
+            'e4c86eb6bf227b254644e378654fbde18bc61c0c2dad9e59c1abf60243789ffd'
+            '4616a878ba12718005ce73623ccff38bea2056571f602ee8411d0d3c71c29870'
+            'aab09dfeb4ed5d92dc9931d49143206e7ec60d4a45adff9e6112aef0e1e0e27f')
 
 prepare() {
   if [[ $(git -C "$srcdir/niri" rev-parse --verify HEAD) != "$_nirirev" ||
@@ -61,6 +65,8 @@ prepare() {
   git apply "$srcdir/shortcut-dispatch.patch"
   git apply --check "$srcdir/live-overview.patch"
   git apply "$srcdir/live-overview.patch"
+  git apply "$srcdir/startup-timing.patch"
+  git apply "$srcdir/startup-wallpaper-fade.patch"
   cargo +1.98.1 fetch --locked
 }
 

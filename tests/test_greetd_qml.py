@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import tomllib
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,9 +35,11 @@ class GreetdIntegration(unittest.TestCase):
                        DF_AUTH_ASSETS=name, GREETD_SOCK=str(base/'greetd.sock'),
                        QML_IMPORT_PATH=str(ROOT/'native/auth-wallpaper/build/qml'))
             (base/'auth').symlink_to(ROOT/'shell/auth', target_is_directory=True)
+            configured = tomllib.loads((ROOT/'config/authentication-ui.toml').read_text())
+            animation = configured['shared']['animation'] | configured.get('login', {}).get('animation', {})
             (base/'settings.json').write_text(json.dumps({
                 'schema': 1, 'stage': 'login', 'settings': {
-                    'animation': {'enter_ms': 800, 'exit_ms': 650, 'reveal_ms': 400},
+                    'animation': animation,
                     'movement': {'enabled': True}},
                 'wallpaper': {'kind': 'solid', 'color': '#000000'}}))
             (base/'accounts.json').write_text('[{"name":"fixture","label":"Fixture"}]')
@@ -101,6 +104,10 @@ class GreetdIntegration(unittest.TestCase):
                                 if mode == 'auth-retry' and attempts == 1:
                                     response = {'type':'error', 'error_type':'auth_error', 'description':'Denied'}
                             elif request['type'] == 'start_session':
+                                elapsed = time.monotonic() - auth_ready
+                                print(f"GREETER_LAUNCH_WAIT mode={mode} elapsed_ms={elapsed * 1000:.0f}")
+                                self.assertGreaterEqual(elapsed, (animation['exit_ms'] - 35) / 1000)
+                                self.assertLess(elapsed, (animation['exit_ms'] + 350) / 1000)
                                 self.assertEqual(request['cmd'], ['/usr/bin/niri-session'])
                                 self.assertEqual(request['env'], [])
                                 launches += 1
@@ -113,6 +120,8 @@ class GreetdIntegration(unittest.TestCase):
                             else:
                                 raise AssertionError(request['type'])
                             encoded = json.dumps(response).encode()
+                            if request['type'] == 'post_auth_message_response' and response['type'] == 'success':
+                                auth_ready = time.monotonic()
                             connection.sendall(struct.pack('<I', len(encoded))+encoded)
                             if request['type'] == 'start_session' and response['type'] == 'success':
                                 # greetd closes its socket immediately after successful handoff.

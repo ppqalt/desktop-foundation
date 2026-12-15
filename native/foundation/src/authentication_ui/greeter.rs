@@ -11,6 +11,7 @@ fn command(program: &str) -> Command {
     let mut command = Command::new(program);
     command
         .env("DF_AUTH_ASSETS", ASSETS)
+        .env("DF_AUTH_STAGE", "login")
         .env("QML_IMPORT_PATH", format!("{ASSETS}/qml"))
         .env("QSG_RHI_BACKEND", "opengl")
         .env("QT_QPA_PLATFORMTHEME", "")
@@ -34,22 +35,38 @@ fn failure_marker() -> Result<PathBuf> {
     }
     Ok(runtime.join("desktop-foundation-greeter-failed"))
 }
+fn console_login() -> Result<()> {
+    // The fallback still goes through greetd and PAM.
+    Err(Command::new("/usr/bin/agreety")
+        .args(["--cmd", "/usr/bin/niri-session"])
+        .exec()
+        .into())
+}
+
 pub(super) fn compositor() -> Result<()> {
-    if super::runtime_check(Path::new("/"), true).is_err() {
-        return Err(Command::new("/usr/bin/agreety")
-            .args(["--cmd", "/usr/bin/niri-session"])
-            .exec()
-            .into());
-    }
-    let marker = failure_marker()?;
-    if marker.exists() {
-        fs::remove_file(&marker)?;
-    }
     if unsafe { libc::geteuid() } == 0 {
         return Err(invalid(
             "The login compositor must run as the unprivileged greeter account",
         ));
     }
+    eprintln!("DF_AUTH_EVENT event=greeter_start");
+    if super::runtime_check(Path::new("/"), true).is_err() {
+        return console_login();
+    }
+    let marker = match failure_marker() {
+        Ok(marker) => marker,
+        Err(error) => {
+            eprintln!("Greeter runtime unavailable: {error}");
+            return console_login();
+        }
+    };
+    if let Err(error) = fs::remove_file(&marker)
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        eprintln!("Could not clear previous greeter failure: {error}");
+        return console_login();
+    }
+    eprintln!("DF_AUTH_EVENT event=greeter_compositor_start");
     let status = command("/usr/bin/dbus-run-session")
         .env_remove("NIRI_SOCKET")
         .env_remove("WAYLAND_DISPLAY")
@@ -61,18 +78,19 @@ pub(super) fn compositor() -> Result<()> {
             "--config",
             &format!("{ASSETS}/niri.kdl"),
         ])
-        .status()?;
-    if marker.exists() || !status.success() {
+        .status();
+    eprintln!("DF_AUTH_EVENT event=greeter_compositor_exit");
+    if let Err(error) = &status {
+        eprintln!("Could not start the greeter compositor: {error}");
+    }
+    if marker.exists() || !status.is_ok_and(|status| status.success()) {
         let _ = fs::remove_file(marker);
-        // Plain, conventional PAM login remains available if the GPU UI fails.
-        let error = Command::new("/usr/bin/agreety")
-            .args(["--cmd", "/usr/bin/niri-session"])
-            .exec();
-        return Err(error.into());
+        return console_login();
     }
     Ok(())
 }
 pub(super) fn shell() -> Result<()> {
+    eprintln!("DF_AUTH_EVENT event=greeter_shell_start");
     let mut launched = false;
     let status = match command("/usr/bin/quickshell")
         .args(["--no-color", "--path", &format!("{ASSETS}/greet.qml")])
@@ -88,13 +106,24 @@ pub(super) fn shell() -> Result<()> {
                     if line.ends_with("DF_GREETER_LAUNCHED") {
                         launched = true;
                     }
-                    // No PAM data or password input is copied into logs.
+                    for event in [
+                        "authentication_ready",
+                        "session_launch_requested",
+                        "session_launch_accepted",
+                        "wallpaper_frame_rendered stage=login",
+                    ] {
+                        if line.ends_with(&format!("DF_AUTH_EVENT event={event}")) {
+                            eprintln!("DF_AUTH_EVENT event={event}");
+                        }
+                    }
+                    // Only fixed event names leave the greeter log pipe.
                 }
             }
             child.wait()
         }
         Err(error) => Err(error),
     };
+    eprintln!("DF_AUTH_EVENT event=greeter_shell_exit launched={launched}");
     if !launched || !status.as_ref().is_ok_and(|s| s.success()) {
         state::atomic(&failure_marker()?, b"UI failed\n", 0o600)?;
     }

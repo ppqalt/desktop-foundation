@@ -1,7 +1,13 @@
 // lucky38: preserve the established AOC monitor / LG TV layout.
 // DP-1 confirmed live at 155 Hz; HDMI-A-1 is currently disconnected.
 output "DP-1" {
-    mode "2560x1440@155.000"
+    allow-tearing "always"
+
+
+
+
+
+    mode "2560x1440@279.961"
     scale 1
     position x=0 y=0
 }

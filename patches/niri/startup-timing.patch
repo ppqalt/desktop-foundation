@@ -1,0 +1,83 @@
+--- a/src/backend/tty.rs
++++ b/src/backend/tty.rs
+@@ -425,6 +425,7 @@
+     /// Whether the last rendered frame did direct scan-out on the primary plane. `None` until
+     /// the first frame. Used to log scan-out transitions.
+     was_direct_scanout: Option<bool>,
++    first_presentation_reported: bool,
+     gamma_props: Option<GammaProps>,
+     /// Gamma change to apply upon session resume.
+     pending_gamma_change: Option<Option<Vec<u16>>>,
+@@ -514,11 +515,13 @@
+     ) -> anyhow::Result<Self> {
+         let _span = tracy_client::span!("Tty::new");
+ 
++        info!("DF_AUTH_EVENT event=niri_tty_start");
+         let (session, notifier) = LibSeatSession::new().context(
+             "Error creating a session. This might mean that you're trying to run niri on a TTY \
+              that is already busy, for example if you're running this inside tmux that had been \
+              originally started on a different TTY",
+         )?;
++        info!("DF_AUTH_EVENT event=niri_seat_ready");
+         let seat_name = session.seat();
+ 
+         let udev_backend =
+@@ -530,6 +533,7 @@
+             .register_dispatcher(udev_dispatcher.clone())
+             .unwrap();
+ 
++        info!("DF_AUTH_EVENT event=niri_udev_ready");
+         let mut libinput = Libinput::new_with_udev(LibinputSessionInterface::from(session.clone()));
+         unsafe { init_libinput_plugin_system(&libinput) };
+         {
+@@ -546,6 +550,7 @@
+             libinput.suspend();
+         }
+ 
++        info!("DF_AUTH_EVENT event=niri_input_ready");
+         let input_backend = LibinputInputBackend::new(libinput.clone());
+         event_loop
+             .insert_source(input_backend, |mut event, _, state| {
+@@ -560,6 +565,7 @@
+             })
+             .unwrap();
+ 
++        info!("DF_AUTH_EVENT event=niri_gpu_manager_start");
+         let gpu_manager = if config.borrow().debug.vulkan_renderer {
+             let api = VulkanBackend::default();
+             match GpuManager::new(api) {
+@@ -577,6 +583,7 @@
+             TtyGpuManager::Gles(GpuManager::new(api).context("error creating the GPU manager")?)
+         };
+ 
++        info!("DF_AUTH_EVENT event=niri_gpu_manager_ready");
+         let (primary_node, primary_render_node) = primary_node_from_config(&config.borrow())
+             .ok_or(())
+             .or_else(|()| {
+@@ -605,6 +612,7 @@
+             write!(node_path, "{primary_render_node}").unwrap();
+         }
+         info!("using as the render node: {node_path}");
++        info!("DF_AUTH_EVENT event=niri_render_node_ready");
+ 
+         Ok(Self {
+             config,
+@@ -1971,6 +1979,7 @@
+             compositor,
+             dmabuf_feedback,
+             was_direct_scanout: None,
++            first_presentation_reported: false,
+             gamma_props,
+             pending_gamma_change: None,
+             post_blend_unsupported_logged: false,
+@@ -2193,6 +2202,10 @@
+         // Mark the last frame as submitted.
+         match surface.compositor.frame_submitted() {
+             Ok((mut feedback, target_presentation_time)) => {
++                if !surface.first_presentation_reported && !presentation_time.is_zero() {
++                    surface.first_presentation_reported = true;
++                    info!("DF_AUTH_EVENT event=niri_first_presentation output={name} presentation_ns={}", presentation_time.as_nanos());
++                }
+                 let refresh = match refresh_interval {
+                     Some(refresh) => {
+                         if output_state.frame_clock.vrr() {

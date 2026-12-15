@@ -1,0 +1,139 @@
+--- a/niri-config/src/layer_rule.rs
++++ b/niri-config/src/layer_rule.rs
+@@ -11,6 +11,8 @@
+ 
+     #[knuffel(child, unwrap(argument))]
+     pub opacity: Option<f32>,
++    #[knuffel(child, unwrap(argument))]
++    pub map_fade_ms: Option<u16>,
+     #[knuffel(child, unwrap(argument))]
+     pub block_out_from: Option<BlockOutFrom>,
+     #[knuffel(child, default)]
+@@ -42,6 +44,17 @@
+ #[cfg(test)]
+ mod overview_backdrop_tests {
+     #[test]
++    fn background_map_fade_is_optional_and_accepts_zero() {
++        let config = crate::Config::parse_mem(
++            "layer-rule { match layer=\"background\" at-startup=true; map-fade-ms 220; }",
++        ).unwrap();
++        assert_eq!(config.layer_rules[0].map_fade_ms, Some(220));
++        let config = crate::Config::parse_mem("layer-rule { map-fade-ms 0; }").unwrap();
++        assert_eq!(config.layer_rules[0].map_fade_ms, Some(0));
++        assert!(crate::Config::parse_mem("layer-rule { map-fade-ms -1; }").is_err());
++    }
++
++    #[test]
+     fn live_overview_backdrop_is_explicit_and_boolean() {
+         let config = crate::Config::parse_mem("layer-rule { overview-backdrop true; }").unwrap();
+         assert_eq!(config.layer_rules[0].overview_backdrop, Some(true));
+--- a/src/layer/mod.rs
++++ b/src/layer/mod.rs
+@@ -12,6 +12,9 @@
+ pub struct ResolvedLayerRules {
+     /// Extra opacity to draw this layer surface with.
+     pub opacity: Option<f32>,
++
++    /// Duration of the optional background fade on map.
++    pub map_fade_ms: Option<u16>,
+ 
+     /// Whether to block out this layer surface from certain render targets.
+     pub block_out_from: Option<BlockOutFrom>,
+@@ -42,7 +45,13 @@
+     pub fn compute(rules: &[LayerRule], surface: &LayerSurface, is_at_startup: bool) -> Self {
+         let _span = tracy_client::span!("ResolvedLayerRules::compute");
+ 
+-        let mut resolved = ResolvedLayerRules::default();
++        let mut resolved = ResolvedLayerRules {
++            map_fade_ms: (is_at_startup
++                && surface.layer() == Layer::Background
++                && matches!(surface.namespace(), "wallpaper" | "mpvpaper"))
++            .then_some(220),
++            ..ResolvedLayerRules::default()
++        };
+ 
+         for rule in rules {
+             let matches = |m: &Match| {
+@@ -65,6 +74,9 @@
+ 
+             if let Some(x) = rule.opacity {
+                 resolved.opacity = Some(x);
++            }
++            if let Some(x) = rule.map_fade_ms {
++                resolved.map_fade_ms = Some(x);
+             }
+             if let Some(x) = rule.block_out_from {
+                 resolved.block_out_from = Some(x);
+--- a/src/layer/mapped.rs
++++ b/src/layer/mapped.rs
+@@ -7,7 +7,7 @@
+ use smithay::wayland::shell::wlr_layer::{ExclusiveZone, Layer};
+ 
+ use super::ResolvedLayerRules;
+-use crate::animation::Clock;
++use crate::animation::{Animation, Clock, Curve};
+ use crate::layout::shadow::Shadow;
+ use crate::niri_render_elements;
+ use crate::render_helpers::background_effect::BackgroundEffectElement;
+@@ -53,6 +53,9 @@
+ 
+     /// Clock for driving animations.
+     clock: Clock,
++
++    /// The initial background fade, if a matching rule enabled it.
++    map_fade: Option<Animation>,
+ }
+ 
+ niri_render_elements! {
+@@ -162,6 +165,10 @@
+         // Shadows for layer surfaces need to be explicitly enabled.
+         shadow_config.on = false;
+         shadow_config.merge_with(&rules.shadow);
++        let map_fade = rules
++            .map_fade_ms
++            .filter(|&ms| ms > 0 && surface.layer() == Layer::Background && !config.animations.off)
++            .map(|ms| Animation::ease(clock.clone(), 0., 1., 0., ms.into(), Curve::EaseOutCubic));
+ 
+         Self {
+             surface,
+@@ -174,6 +181,7 @@
+             shadow: Shadow::new(shadow_config),
+             blur_config: config.blur,
+             clock,
++            map_fade,
+         }
+     }
+ 
+@@ -211,7 +219,7 @@
+     }
+ 
+     pub fn are_animations_ongoing(&self) -> bool {
+-        self.rules.baba_is_float
++        self.rules.baba_is_float || self.map_fade.as_ref().is_some_and(|fade| !fade.is_done())
+     }
+ 
+     pub fn surface(&self) -> &LayerSurface {
+@@ -284,7 +292,12 @@
+         push: &mut dyn FnMut(LayerSurfaceRenderElement<R>),
+     ) {
+         let scale = Scale::from(self.scale);
+-        let alpha = self.rules.opacity.unwrap_or(1.).clamp(0., 1.);
++        let fade = self
++            .map_fade
++            .as_ref()
++            .filter(|fade| !fade.is_done())
++            .map_or(1., |fade| fade.value() as f32);
++        let alpha = self.rules.opacity.unwrap_or(1.).clamp(0., 1.) * fade;
+ 
+         let bob_offset = self.bob_offset();
+         let location = location + bob_offset;
+--- a/niri-config/src/lib.rs
++++ b/niri-config/src/lib.rs
+@@ -1989,6 +1989,7 @@
+                     ],
+                     excludes: [],
+                     opacity: None,
++                    map_fade_ms: None,
+                     block_out_from: Some(
+                         Screencast,
+                     ),
