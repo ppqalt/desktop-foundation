@@ -141,7 +141,13 @@ ShellRoot {
                 fixture.check(power.busy, "Space did not invoke the inert worker");
                 keyboard.keyClick(Qt.Key_Down);
                 fixture.check(power.selected === 1, "Pending action did not block a second action");
+                keyboard.keyClick(Qt.Key_Escape);
+                fixture.check(power.closing && power.busy, "A pending session action blocked Escape");
             } else if (fixture.stage === 4) {
+                fixture.check(fixture.lifecycle.powerEnabled && power.busy, "Closing disposed the pending session action");
+                power.present();
+                fixture.check(!power.closing, "Reopen waited for the pending session action");
+            } else if (fixture.stage === 5) {
                 if (power.busy)
                     return;
                 fixture.check(power.error === "Isolated action error", "Action failure is not visible");
@@ -151,16 +157,16 @@ ShellRoot {
                 fixture.check(power.closing && fixture.lifecycle.powerEnabled, "Escape bypasses the shared exit animation");
                 fixture.check(!card.geometryMotionEnabled, "Card geometry can still animate during exit");
                 keyboard.keyClick(Qt.Key_Return);
-            } else if (fixture.stage === 5) {
+            } else if (fixture.stage === 6) {
                 fixture.check(!fixture.lifecycle.powerEnabled, "Exit animation did not close the surface");
                 // Re-present the offscreen host to check dismissal by clicking outside.
                 power.present();
                 fixture.lifecycle.powerEnabled = true;
                 card.forceActiveFocus();
-            } else if (fixture.stage === 6) {
+            } else if (fixture.stage === 7) {
                 keyboard.mouseClick(power.contentItem, 5, 5, Qt.LeftButton);
                 fixture.check(power.closing && fixture.lifecycle.powerEnabled, "Outside click lost the animated close action");
-            } else if (fixture.stage === 7) {
+            } else if (fixture.stage === 8) {
                 fixture.check(!fixture.lifecycle.powerEnabled, "Mouse exit did not complete");
                 console.log("POWER_RESULT " + JSON.stringify({
                     failures: fixture.failures

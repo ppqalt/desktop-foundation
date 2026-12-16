@@ -353,7 +353,6 @@ ShellRoot {
                     present: () => clipboardLoader.item?.present()
                 },
                 bluetooth: {
-                    retiring: () => !!bluetoothLoader.item?.closeAfterControls,
                     item: () => bluetoothLoader.item,
                     alive: () => root.bluetoothEnabled,
                     open: handoff => {

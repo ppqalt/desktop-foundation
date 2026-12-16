@@ -22,11 +22,14 @@ PanelWindow {
     property alias closing: presentation.closing
     property alias closeBlocked: presentation.closeBlocked
     property alias canDispose: presentation.canDispose
+    readonly property int dismissalRevision: presentation.dismissalRevision
     readonly property string phase: presentation.phase
     signal closeRequested
     signal disposalReady
     screen: targetScreen
-    visible: !superseded
+    visible: !superseded && !presentation.visuallyClosed
+    mask: closing ? emptyInput : null
+    property Region emptyInput: Region {}
     anchors {
         top: true
         bottom: true
@@ -38,6 +41,9 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: closing || superseded ? WlrKeyboardFocus.None : WlrKeyboardFocus.Exclusive
     color: "transparent"
+    function stillPresented(revision: int): bool {
+        return revision === dismissalRevision && !closing && !superseded;
+    }
     function restoreInitialFocus(): void {
         if (initialFocusItem && !closing && !superseded)
             Material.restoreFocus(initialFocusItem, Qt.PopupFocusReason);

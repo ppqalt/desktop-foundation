@@ -436,11 +436,16 @@ ShellRoot {
                 verify(!lifecycle.dismiss());
                 lifecycle.closeBlocked = false;
                 lifecycle.canDispose = false;
+                const previousRevision = lifecycle.dismissalRevision;
                 verify(lifecycle.dismiss());
+                compare(lifecycle.dismissalRevision, previousRevision + 1);
                 verify(!lifecycle.dismiss());
                 wait(Theme.timing.exit + 40);
                 compare(disposals, 0);
+                verify(lifecycle.visuallyClosed);
                 lifecycle.present();
+                verify(!lifecycle.visuallyClosed);
+                compare(lifecycle.dismissalRevision, previousRevision + 1);
                 lifecycle.canDispose = true;
                 wait(Theme.timing.exit + 40);
                 compare(disposals, 0);
@@ -491,9 +496,8 @@ ShellRoot {
                 compare(router.pending, "");
                 routeB.busy = true;
                 router.request("first");
-                verify(!routeA.alive);
-                verify(!routeB.closing);
-                verify(!routeB.superseded);
+                verify(routeA.alive && !routeA.closing);
+                verify(routeB.closing && routeB.superseded && routeB.busy);
                 routeB.busy = false;
                 routeB.alive = false;
                 router.request("first");

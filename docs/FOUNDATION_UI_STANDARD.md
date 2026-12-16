@@ -122,7 +122,7 @@ close action controls their lifetime; centered popups retain mutual replacement.
   because a window is being reopened. Use an existing cache/projection and
   bounded explicit recovery when unavailable.
 - `present()` requests open/reopen and cancels obsolete close completion.
-  `dismiss()` requests close, subject to explicit safety guards. Same-shortcut
+  `dismiss()` requests close even while a backend request runs. Same-shortcut
   toggle belongs to the router, not a second widget-local toggle machine.
 - State proceeds opening → open → closing → disposed. A reopen retargets the
   current values. First entrance begins at a queued window frame, not a guessed
@@ -135,8 +135,8 @@ close action controls their lifetime; centered popups retain mutual replacement.
 - Close stops view refresh work and releases focus immediately when allowed.
   Dispose releases watchers, handlers and owned processes. Never destroy a
   mutating request to achieve an animation, or keep idle polling to simplify reopen.
-- Power/session actions can block dismissal. Nothing transport shutdown and
-  Transparency restoration are explicit domain exceptions, not generic timers.
+- Power/session actions can finish offscreen. Nothing transport shutdown and
+  Transparency restoration still follow their domain cleanup rules.
 
 ### Focus, keyboard and geometry contract
 
@@ -388,8 +388,8 @@ has one current view and one destination; new input replaces an obsolete intent.
   and the incoming entrance. Retain hidden owners only until their backend work
   and cleanup finish. A requested target still shutting down reopens after its
   own shutdown. Rapid requests select the most recent destination.
-- A busy session action cannot be replaced. Do not cancel system operations by
-  destroying their process owner. Normal transitions must not lock input globally.
+- A busy session action retains its process owner while its popup is hidden.
+  Release input during dismissal and suppress close callbacks from older presentations.
 - Use `Behavior`/`SurfaceAnimation` retargeting. Do not restart an animation with
   `from: 0` while the current opacity is 0.6. Never unload before exit completes.
 - Use a single close completion owner. Stop obsolete close timers on reopening.

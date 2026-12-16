@@ -29,6 +29,12 @@ SurfaceCard {
     property string playbackReadback: ""
     property bool busy: false
     property bool leaving: false
+    property bool backendExited: false
+    property bool shutdownComplete: false
+    onBusyChanged: {
+        if (leaving && !busy)
+            Qt.callLater(finishShutdown);
+    }
     property string error: ""
     readonly property string page: pages.currentKey
     readonly property bool pageChanging: !pages.acceptsInput
@@ -239,12 +245,22 @@ SurfaceCard {
     }
     signal batteryReported(var battery)
     function stop(): void {
-        shutdownDeadline.restart();
-        backend.signal(15);
+        leaving = true;
         if (codecDiscovery.running)
             codecDiscovery.signal(15);
-        if (playbackChange.running)
-            playbackChange.signal(15);
+        finishShutdown();
+    }
+    function finishShutdown(): void {
+        if (!leaving || shutdownComplete || busy || playbackChange.running)
+            return;
+        if (backendExited) {
+            shutdownComplete = true;
+            shutdownDeadline.stop();
+            back();
+        } else if (!shutdownDeadline.running) {
+            shutdownDeadline.start();
+            backend.signal(15);
+        }
     }
     function goBack(): void {
         hoverNavigationEnabled = false;
@@ -599,9 +615,12 @@ SurfaceCard {
             }
         }
         onExited: {
-            if (root.leaving)
-                root.back();
-            else
+            root.backendExited = true;
+            if (root.leaving) {
+                if (!playbackChange.running)
+                    root.busy = false;
+                root.finishShutdown();
+            } else
                 root.reportFailure(root.error || "Earbud controls disconnected. Reconnect and try again.");
         }
     }

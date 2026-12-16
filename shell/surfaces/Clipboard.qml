@@ -14,10 +14,19 @@ PopupWindow {
     surfaceNamespace: "desktop-foundation-clipboard"
     ClipboardHistory {
         id: history
+        property int actionRevision: -1
+        onBusyChanged: {
+            if (busy)
+                actionRevision = root.dismissalRevision;
+        }
         onAboutToUpdate: root.captureViewport()
         onCompleted: action => {
+            const revision = actionRevision;
             if (action === "copy" || action === "copy-plain")
-                Qt.callLater(() => root.dismiss());
+                Qt.callLater(() => {
+                    if (root.stillPresented(revision))
+                        root.dismiss();
+                });
         }
     }
     readonly property var results: history.entries.filter(entry => [entry.label, entry.preview, entry.detail, entry.mime, entry.kind, (entry.formats || []).join(" ")].join(" ").toLocaleLowerCase().includes(search.text.toLocaleLowerCase().trim()))
@@ -153,8 +162,6 @@ PopupWindow {
         actionFocus = 0;
     }
     function dismiss(): void {
-        if (history.busy || closing)
-            return;
         beginDismissal();
     }
     function plainAvailable(): bool {
@@ -380,7 +387,6 @@ PopupWindow {
     Component.onDestruction: lifecycle.clipboardAlive = false
     motionItem: panel
     initialFocusItem: search
-    closeBlocked: history.busy
     canDispose: !history.busy
     onDisposalReady: root.lifecycle.clipboardEnabled = false
     onCloseRequested: root.dismiss()
@@ -678,7 +684,7 @@ PopupWindow {
                     else
                         root.launchSelected();
                 }
-                escapeEnabled: !root.closing && !history.busy
+                escapeEnabled: !root.closing
                 onEscapeRequested: {
                     if (root.confirmClear)
                         root.confirmClear = false;

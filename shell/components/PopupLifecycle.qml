@@ -8,6 +8,8 @@ QtObject {
     property Item targetItem: null
     property bool closeBlocked: false
     property bool canDispose: true
+    property int dismissalRevision: 0
+    readonly property bool visuallyClosed: closing && exitElapsed
     property bool entered: false
     property bool closing: false
     property bool hasPresented: false
@@ -31,6 +33,7 @@ QtObject {
     function dismiss(): bool {
         if (closeBlocked || closing || finishedSent)
             return false;
+        dismissalRevision++;
         closing = true;
         exitElapsed = false;
         closeClock.restart();

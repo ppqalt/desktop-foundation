@@ -37,7 +37,7 @@ def install_window_transport(base):
     if count != 1:
         raise AssertionError('Layer-shell transport changed; review the offscreen host')
     source = '\n'.join(line for line in source.splitlines()
-                       if not line.startswith(('    screen:', '    exclusionMode:', '    WlrLayershell.'))) + '\n'
+                       if not line.startswith(('    screen:', '    mask:', '    exclusionMode:', '    WlrLayershell.'))) + '\n'
     (components / 'PopupWindow.qml').write_text(source)
 
 

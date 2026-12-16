@@ -23,10 +23,6 @@ QtObject {
                 target.open(false);
             return;
         }
-        for (const key of Object.keys(surfaces)) {
-            if (key === "power" && surfaces[key].item()?.busy)
-                return;
-        }
         if (pending === name && !showOnly) {
             pending = "";
             return;
@@ -82,7 +78,10 @@ QtObject {
             surfaces[next].open(true);
         }
     }
-    readonly property bool retiring: Object.keys(surfaces).some(key => !!surfaces[key].item()?.superseded)
+    readonly property bool retiring: Object.keys(surfaces).some(key => {
+        const item = surfaces[key].item();
+        return !!item?.superseded && !item.closing;
+    })
     property Timer retirement: Timer {
         interval: 16
         repeat: true

@@ -88,7 +88,12 @@ const context = {
     lifecycle: {powerEnabled: true}, actionProcess: {command: [], running: false},
     Quickshell: {shellDir: '/isolated/fixture/shell', env() {return '/isolated/fixture';}},
     panel: {forceActiveFocus() {events.push('panel-focus');}},
-    beginDismissal() {context.closing = true; events.push('dismiss');},
+    dismissalRevision: 0,
+    beginDismissal() {
+        if (context.closing) return false;
+        context.dismissalRevision++; context.closing = true; events.push('dismiss');
+        return true;
+    },
     restoreInitialFocus() {context.card.forceActiveFocus();}
 };
 context.root = context;
@@ -127,7 +132,7 @@ context.card = {
 };
 '''.replace('SHARED', json.dumps(shared))
         code = code.replace('PRODUCTION', json.dumps(production(surface, names))) + checks
-        result = subprocess.run(['node', '-e', code], capture_output=True, text=True,
+        result = subprocess.run([shutil.which('node'), '-e', code], capture_output=True, text=True,
                                 timeout=10, env={'PATH': '/usr/bin:/bin'})
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -229,10 +234,12 @@ assert.equal(context.closing, false);
         self.run_policy('Clipboard', self.CLIPBOARD_FUNCTIONS, r'''
 key('Up'); assert.equal(context.clearSelected, true);
 for (let i = 0; i < 3; i++) {
-    key('Up', 0, true); key('Backtab'); key('PageUp');
+    key('Up', 0, true); key('PageUp');
     assert.equal(context.clearSelected, true);
     assert.equal(context.selectedIndex, 0, 'Clear must not wrap to the last item');
 }
+key('Backtab'); assert.equal(context.clearSelected, false); assert.equal(events.at(-1), 'focus');
+key('Up'); assert.equal(context.clearSelected, true);
 key('Down'); assert.equal(context.clearSelected, false); assert.equal(context.selectedIndex, 0);
 key('Backtab'); assert.equal(context.clearSelected, true);
 key('Tab'); assert.equal(context.clearSelected, false); assert.equal(context.selectedIndex, 0);
@@ -379,6 +386,15 @@ context.controlDevice = null;
 key('Down'); key('Return'); assert.equal(context.action.running, true);
 assert.equal(context.action.command.at(-2), 'connect');
 assert.equal(context.action.command.at(-1), '/second');
+key('Escape');
+assert.equal(context.closing, true, 'Connect must not block dismissal');
+assert.equal(context.action.running, true, 'Dismissal must keep the connect worker');
+assert.notEqual(context.dismissalRevision, context.actionRevision);
+context.closing = false;
+context.radioBusy = true;
+key('Escape');
+assert.equal(context.closing, true, 'Radio change must not block dismissal');
+context.closing = false; context.radioBusy = false;
 context.busy = false;
 context.controlsOpening = true; context.action.running = false;
 key('Return'); assert.equal(context.action.running, false);

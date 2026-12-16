@@ -12,6 +12,7 @@ PopupWindow {
     property alias selected: card.selected
     property alias armed: card.armed
     property bool busy: false
+    property int actionRevision: -1
     property string error: ""
     readonly property var actions: card.actions
     surfaceNamespace: "desktop-foundation-power"
@@ -20,14 +21,10 @@ PopupWindow {
             card.navigate(delta);
     }
     function present(): void {
-        if (busy)
-            return;
         card.cancelConfirmation();
         beginPresentation();
     }
     function dismiss(): void {
-        if (busy || closing)
-            return;
         beginDismissal();
     }
     function choose(index: int): void {
@@ -39,6 +36,7 @@ PopupWindow {
     function execute(): void {
         if (busy || closing)
             return;
+        actionRevision = dismissalRevision;
         busy = true;
         actionProcess.command = [Quickshell.env("DF_FOUNDATION_ROOT") + "/scripts/power-action", actions[selected].id];
         actionProcess.running = true;
@@ -48,9 +46,10 @@ PopupWindow {
         expectJson: false
         onFinished: code => {
             root.busy = false;
-            if (code === 0)
-                root.dismiss();
-            else {
+            if (code === 0) {
+                if (root.stillPresented(root.actionRevision))
+                    root.dismiss();
+            } else {
                 card.cancelConfirmation();
                 root.error = failure || "The session action could not be completed.";
             }
@@ -58,7 +57,6 @@ PopupWindow {
     }
     motionItem: card
     initialFocusItem: card
-    closeBlocked: root.busy
     canDispose: !root.busy
     onDisposalReady: root.lifecycle.powerEnabled = false
     onCloseRequested: root.dismiss()
@@ -77,15 +75,18 @@ PopupWindow {
         Keys.priority: Keys.BeforeItem
         Keys.onPressed: event => {
             const activate = Material.isActivation(event) || (event.key >= Qt.Key_1 && event.key <= Qt.Key_4);
-            if (root.busy || root.closing || ((activate || event.key === Qt.Key_Escape) && event.isAutoRepeat)) {
+            if (root.closing || ((activate || event.key === Qt.Key_Escape) && event.isAutoRepeat)) {
                 event.accepted = true;
                 return;
             }
             if (event.key === Qt.Key_Escape) {
-                if (root.armed >= 0)
+                if (root.armed >= 0 && !root.busy)
                     card.cancelConfirmation();
                 else
                     root.dismiss();
+            } else if (root.busy) {
+                event.accepted = true;
+                return;
             } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
                 root.choose(root.selected);
             } else if (event.key === Qt.Key_Down || event.key === Qt.Key_S || event.key === Qt.Key_D || event.key === Qt.Key_Right || (event.key === Qt.Key_Tab && !(event.modifiers & Qt.ShiftModifier))) {

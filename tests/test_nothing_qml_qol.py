@@ -231,11 +231,20 @@ ShellRoot {
                 fixture.check(controls.confirmedRowId === "", "Confirmed highlight stays resident");
                 fixture.capture("ready");
             } else if (fixture.stage === 26) {
-                controls.ready = false;
+                fixture.select("inEar");
+                fixture.key(Qt.Key_Left);
+                fixture.check(controls.busy, "Expected an in-flight earbud write");
                 fixture.key(Qt.Key_Escape);
-                fixture.check(controls.leaving, "Escape cannot cancel startup");
-            } else if (fixture.stage === 28) {
-                fixture.check(fixture.backCount > 0, "Backend shutdown does not return");
+                fixture.check(controls.leaving && controls.busy, "Leaving dropped the earbud write");
+            } else if (fixture.stage === 27) {
+                fixture.check(controls.backendPid > 0 && fixture.backCount === 0, "Transport stopped before its write completed");
+                controls.handleBackendMessage({event: "complete", success: true});
+            } else if (fixture.stage >= 28) {
+                if (fixture.stage < 31 && !fixture.backCount) {
+                    fixture.stage++;
+                    return;
+                }
+                fixture.check(fixture.backCount === 1, "Backend shutdown must return exactly once");
                 console.log("QOL_RESULT " + JSON.stringify({failures: fixture.failures}));
                 Qt.quit();
             }

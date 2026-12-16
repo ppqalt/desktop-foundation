@@ -26,7 +26,7 @@ PopupWindow {
     property bool discoveryDone: false
     property string pendingActivation: ""
     property var pendingControls: null
-    readonly property bool controlsOpening: pendingActivation !== "" || pendingControls !== null
+    readonly property bool controlsOpening: pendingActivation !== "" || pendingControls !== null || closeAfterControls
     property var batteryDevice: null
     property var batteryQueue: []
     property var deviceBatteries: ({})
@@ -41,6 +41,7 @@ PopupWindow {
     property bool radioTarget: false
     property bool busy: false
     property var pendingDevice: null
+    property int actionRevision: -1
     property string pendingAction: ""
     property string error: ""
     property var result: ({})
@@ -148,26 +149,23 @@ PopupWindow {
         hoverNavigationEnabled = false;
         lastPointer = Qt.point(-1, -1);
         Qt.callLater(() => {
-            if (!root.controlDevice && !root.closing)
+            if ((!root.controlDevice || root.closeAfterControls) && !root.closing)
                 root.restoreInitialFocus();
         });
     }
     function present(): void {
-        if (closeAfterControls)
-            return;
         beginPresentation();
         restoreFocus();
     }
     function dismiss(): void {
-        if (busy || radioBusy || closing)
+        if (!beginDismissal())
             return;
-        if (controlDevice && controlsLoader.item) {
+        pendingActivation = "";
+        pendingControls = null;
+        if (controlDevice && controlsLoader.item && !closeAfterControls) {
             closeAfterControls = true;
-            controlsLoader.item.leaving = true;
             controlsLoader.item.stop();
-            return;
         }
-        beginDismissal();
     }
     function supportsControls(device): bool {
         return (controlPaths.includes(device.dbusPath) || retryControlsPaths.includes(device.dbusPath)) && !unsupportedPaths.includes(device.dbusPath);
@@ -214,6 +212,7 @@ PopupWindow {
                 controlDevice = device;
             return;
         }
+        actionRevision = dismissalRevision;
         pendingDevice = device;
         pendingAction = device.connected ? "disconnect" : "connect";
         busy = true;
@@ -361,6 +360,7 @@ PopupWindow {
         z: 2
         anchors.centerIn: parent
         active: root.controlDevice !== null
+        visible: !root.closeAfterControls
         sourceComponent: NothingControls {
             availableWidth: root.width
             availableHeight: root.height
@@ -369,10 +369,8 @@ PopupWindow {
             onBatteryReported: battery => root.rememberBattery(root.controlDevice, battery)
             onBack: {
                 root.controlDevice = null;
-                if (root.closeAfterControls)
-                    root.dismiss();
-                else
-                    root.restoreFocus();
+                root.closeAfterControls = false;
+                root.restoreFocus();
             }
             onFailed: (message, unsupported) => {
                 if (root.controlDevice) {
@@ -397,7 +395,6 @@ PopupWindow {
     }
     motionItem: card
     initialFocusItem: card
-    closeBlocked: root.busy || root.radioBusy
     canDispose: !root.busy && !root.radioBusy && !root.controlDevice
     onDisposalReady: root.lifecycle.bluetoothEnabled = false
     onCloseRequested: root.dismiss()
@@ -411,7 +408,7 @@ PopupWindow {
                 const device = root.pendingDevice;
                 const body = root.result.warning || (root.result.connected ? "Connected" : "Disconnected") + (root.result.codec ? " · " + root.result.codec.toUpperCase().replace(/_/g, " ") : "") + (device?.batteryAvailable ? " · " + Math.round(device.battery * 100) + "%" : "");
                 Quickshell.execDetached(["notify-send", "--app-name=Bluetooth", "--expire-time=2000", device?.name ?? "Bluetooth", body]);
-                if (root.result.connected)
+                if (root.result.connected && root.stillPresented(root.actionRevision))
                     root.dismiss();
             } else {
                 root.error = root.result.error || "Bluetooth request could not be completed. Try again.";
@@ -420,7 +417,7 @@ PopupWindow {
     }
     PopupCard {
         id: card
-        visible: root.controlDevice === null
+        visible: root.controlDevice === null || root.closeAfterControls
         anchors.centerIn: parent
         width: Material.popupWidth(Theme.dimensions.deviceMenuWidth, root.width)
         height: Material.popupHeight(128 + Math.max(1, Math.min(6, root.devices.length)) * 76 + (root.error ? 38 : 0) + (root.busy || root.radioBusy || root.controlsOpening ? 48 : 0), root.height)
