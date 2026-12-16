@@ -13,8 +13,8 @@ manual reboot and rerunning the same command. Desktop deployment can finish
 with boot verification pending; see [Secure Boot and recovery](docs/secure-boot.md).
 
 ```sh
-git clone https://github.com/ppqalt/desktop-foundation.git
-cd desktop-foundation
+git clone https://github.com/ppqalt/desktop-foundation.git "$HOME/desktop-foundation"
+cd "$HOME/desktop-foundation"
 ./scripts/install --standard
 ```
 

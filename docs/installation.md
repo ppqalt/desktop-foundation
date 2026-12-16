@@ -1,8 +1,10 @@
 # Installation
 
 Desktop Foundation supports CachyOS with Niri. Start with a normal
-login user, sudo, network access, working graphics, Git and Python. Keep the
-checkout in a permanent directory and run the installer as that user. Installer
+login user, sudo, network access, working graphics, Git and Python. For a new
+installation, clone into `~/desktop-foundation` and run the installer as that
+user. Existing deployments use their recorded checkout as the source for
+updates and recovery. Installer
 orchestration is native Rust; Python remains necessary for the not-yet-migrated
 privileged helpers.
 
