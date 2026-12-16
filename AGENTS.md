@@ -631,8 +631,14 @@ A fix belongs at the narrowest layer that owns the defect. Use this decision tab
 
 1. Read this file, the UI standard if applicable, working-tree status, affected
    implementation and relevant specialized docs. Search with `rg` first.
-2. Identify state/process owners and source-of-truth files before editing. Do not
-   patch only deployed generated files when the repository renderer is responsible.
+2. Implement all DF changes in the DF repository. Keep defaults, dependencies,
+   migrations and checks in version-controlled source. The installer and both
+   `df-update --local` and GitHub-based `df-update` must reproduce the result
+   on supported installations. Machine-specific state is useful for diagnosis
+   and testing. Apply settings to the current machine only when requested.
+   A machine-specific edit never substitutes for the repository fix. Reconcile
+   completed changes into the owning checkout before testing
+   `df-update --local`.
 3. Preserve unrelated edits, untracked user files, settings and original backups.
    Do not stage a whole tree without reviewing what it includes.
 4. Make the smallest connected correction, including shared callers and regression
@@ -643,11 +649,9 @@ A fix belongs at the narrowest layer that owns the defect. Use this decision tab
    termination and changing unrelated privileged policy require explicit authority.
    A user request to implement a feature is not permission to exercise its dangerous
    real-world action as a test.
-7. Commit task-owned changes locally, including incomplete alpha work as a clearly
-   described checkpoint when work cannot be finished in the current turn. Preserve
-   unrelated changes and never represent a checkpoint as a completed feature.
-   Prefer separate focused documentation and
-   behavior commits when both are requested. Never push/tag/release without a request.
+7. Commit task-owned changes locally, including incomplete alpha work. If work
+   must pause, use a clearly described checkpoint commit and report what remains.
+   Keep commits scoped to the task. Push, tag or release only when requested.
 8. Report outcomes, relevant checks, material gaps, commit hash and working-tree
    state. Do not claim a test passed when not run, a queued reload succeeded before
    inspecting it, or an offscreen fixture proved compositor rendering.
