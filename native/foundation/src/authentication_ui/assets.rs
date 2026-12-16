@@ -442,6 +442,19 @@ fn publish_for(account: &Account, entries: &mut BTreeMap<String, Owned>) -> Resu
         0o644,
     )
 }
+pub(super) fn installation_status() -> (bool, bool) {
+    (
+        [
+            Path::new(HELPER),
+            Path::new(SERVICE),
+            &Path::new(THEME).join("greet.qml"),
+        ]
+        .iter()
+        .any(|path| path.is_file()),
+        journal().is_file(),
+    )
+}
+
 pub(super) fn install(root: &Path) -> Result<()> {
     require_root()?;
     let account = account()?;

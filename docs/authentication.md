@@ -95,6 +95,14 @@ for older encrypted boot journals. It leaves the active display manager running.
 User lock/event units use the normal deployment journal. `--no-packages` and
 dry-run skip privileged provisioning.
 
+If the saved installation selected greetd and it still owns login, `df-update`
+installs missing native greeter assets and refreshes previously installed
+assets. It authenticates in the update terminal and leaves the active login
+session running. Older updaters may need a second run to pick up this setup.
+A Quickshell and Qt build mismatch still selects the console greeter until the
+graphical runtime passes validation. A saved choice to use another display
+manager, or an explicit presentation restore, stays in effect.
+
 `sudo ./scripts/authentication-setup restore` restores owned privileged files,
 checks retained backups and refuses unrelated modifications. It preserves explicit
 administrator edits to authentication.toml. Restore authentication before reversing

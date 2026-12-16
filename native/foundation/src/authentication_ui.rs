@@ -462,22 +462,50 @@ pub fn snapshot(root: &Path, stage: Stage, output: &str) -> View {
         information,
     }
 }
-pub fn refresh(root: &Path) -> Result<()> {
-    if !Path::new("/var/lib/desktop-foundation/authentication-ui/manifest.json").exists() {
+fn refresh_presentation(
+    installed: bool,
+    has_journal: bool,
+    expects_greeter: bool,
+    display_manager: Option<&str>,
+) -> bool {
+    (has_journal && installed)
+        || (!has_journal
+            && !installed
+            && expects_greeter
+            && display_manager == Some("greetd.service"))
+}
+
+pub fn refresh(root: &Path, state_dir: &Path) -> Result<()> {
+    let (installed, has_journal) = assets::installation_status();
+    // An empty journal left by restore keeps automatic setup disabled.
+    let expects_greeter = crate::install::expects_native_greeter(state_dir);
+    let manager = if !installed && !has_journal && expects_greeter {
+        crate::install::system_display_manager()?
+    } else {
+        None
+    };
+    if !refresh_presentation(installed, has_journal, expects_greeter, manager.as_deref()) {
         return Ok(());
     }
     assets::export(root)?;
-    crate::process::checked(
-        &[
-            "sudo".into(),
-            root.join("scripts/foundation").to_string_lossy().into(),
-            "authentication-ui".into(),
-            "install".into(),
-        ],
-        None,
-        std::time::Duration::from_secs(300),
-        true,
-    )?;
+    let status = std::process::Command::new("sudo")
+        .arg(root.join("scripts/foundation"))
+        .args(["authentication-ui", "install"])
+        .status()?;
+    if !status.success() {
+        return Err(invalid(format!(
+            "Authentication presentation setup failed ({status})"
+        )));
+    }
+    if manager.as_deref() == Some("greetd.service") {
+        if let Err(error) = runtime_check(root, false) {
+            eprintln!(
+                "Native greetd presentation will use its fallback until the runtime passes validation: {error}"
+            );
+        } else {
+            println!("DF login presentation installed for the next greetd start.");
+        }
+    }
     Ok(())
 }
 pub fn runtime_check(root: &Path, installed: bool) -> Result<()> {
@@ -576,6 +604,41 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn updates_provision_the_native_view_only_for_a_selected_greetd() {
+        assert!(refresh_presentation(true, true, false, None));
+        assert!(!refresh_presentation(
+            true,
+            false,
+            true,
+            Some("greetd.service")
+        ));
+        assert!(refresh_presentation(
+            false,
+            false,
+            true,
+            Some("greetd.service")
+        ));
+        assert!(!refresh_presentation(
+            false,
+            false,
+            true,
+            Some("gdm.service")
+        ));
+        assert!(!refresh_presentation(
+            false,
+            false,
+            false,
+            Some("greetd.service")
+        ));
+        assert!(!refresh_presentation(
+            false,
+            true,
+            true,
+            Some("greetd.service")
+        ));
+    }
+
     #[test]
     fn stage_and_monitor_override_shared_values() {
         let mut d = Document::default();

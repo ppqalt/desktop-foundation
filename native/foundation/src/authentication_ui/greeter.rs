@@ -50,7 +50,8 @@ pub(super) fn compositor() -> Result<()> {
         ));
     }
     eprintln!("DF_AUTH_EVENT event=greeter_start");
-    if super::runtime_check(Path::new("/"), true).is_err() {
+    if let Err(error) = super::runtime_check(Path::new("/"), true) {
+        eprintln!("Native greeter runtime unavailable: {error}");
         return console_login();
     }
     let marker = match failure_marker() {

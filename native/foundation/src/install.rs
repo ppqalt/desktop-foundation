@@ -1243,16 +1243,24 @@ struct SavedSelection {
     recovery_only_dkms: bool,
     #[serde(default = "default_enabled")]
     host_defaults: bool,
-    #[serde(default = "default_enabled")]
-    maintenance: bool,
+    #[serde(default = "default_enabled", alias = "maintenance")]
+    packages: bool,
 }
 
-pub(crate) fn expects_maintenance(dir: &Path) -> bool {
+fn saved_installation(dir: &Path) -> Option<SavedSelection> {
     state::optional_text(&dir.join("installation.toml"), 16 * 1024)
         .ok()
         .flatten()
         .and_then(|document| toml::from_str::<SavedSelection>(&document).ok())
-        .is_some_and(|saved| saved.version == 1 && saved.maintenance)
+        .filter(|saved| saved.version == 1)
+}
+
+pub(crate) fn expects_maintenance(dir: &Path) -> bool {
+    saved_installation(dir).is_some_and(|saved| saved.packages)
+}
+
+pub(crate) fn expects_native_greeter(dir: &Path) -> bool {
+    saved_installation(dir).is_some_and(|saved| saved.greeter && saved.packages)
 }
 
 pub(crate) fn focused_preset(dir: &Path) -> bool {
@@ -1389,7 +1397,7 @@ fn save_selection(dir: &Path, o: &Options) -> Result<()> {
         .collect::<Vec<_>>()
         .join(", ");
     let document = format!(
-        "version = 1\nlayer = \"{layer}\"\nextras = [{extras}]\nhardware_profile = \"{}\"\ngreeter = {}\npatched_niri = {}\nboot_profile = \"{}\"\nrecovery_only_dkms = {}\nhost_defaults = {}\nmaintenance = {}\n",
+        "version = 1\nlayer = \"{layer}\"\nextras = [{extras}]\nhardware_profile = \"{}\"\ngreeter = {}\npatched_niri = {}\nboot_profile = \"{}\"\nrecovery_only_dkms = {}\nhost_defaults = {}\npackages = {}\n",
         o.profile,
         o.greeter,
         o.patched_niri,

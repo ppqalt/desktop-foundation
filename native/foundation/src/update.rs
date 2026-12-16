@@ -1048,7 +1048,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
             writeln!(&log, "DNS setup needs attention: {error}")?;
         }
         crate::maintenance::update(&root, &home)?;
-        crate::authentication_ui::refresh(&root)?;
+        crate::authentication_ui::refresh(&root, &home)?;
         phase = "component reload";
         let compositor_after = compositor_config_digest(&home);
         let compositor_changed =
