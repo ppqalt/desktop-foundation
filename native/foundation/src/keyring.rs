@@ -52,6 +52,27 @@ pub fn default_collection_locked() -> Result<bool> {
     }
 }
 
+fn unlock_error(stderr: &str) -> &'static str {
+    if stderr.lines().any(|line| {
+        line.contains("org.freedesktop.DBus.Error.UnknownObject")
+            && line.contains("/org/freedesktop/secrets/prompt/")
+    }) {
+        return "Secret Service returned an expired unlock prompt. With packaged oo7, close apps using the keyring, restart oo7-daemon.service in your user session, then retry. Your encrypted keyring stays in place.";
+    }
+    "Keyring unlock did not finish. Use the existing keyring password and check that the password dialog is available."
+}
+
+#[cfg(test)]
+#[test]
+fn expired_prompt_is_distinguished_from_a_dismissal_or_missing_collection() {
+    let stale = "Error: service error org.freedesktop.DBus.Error.UnknownObject: Unknown object '/org/freedesktop/secrets/prompt/p0'";
+    let missing =
+        "org.freedesktop.DBus.Error.UnknownObject: /org/freedesktop/secrets/aliases/default";
+    assert!(unlock_error(stale).contains("expired unlock prompt"));
+    assert!(!unlock_error(missing).contains("expired unlock prompt"));
+    assert!(!unlock_error("Error: Prompt was dismissed").contains("expired unlock prompt"));
+}
+
 fn preserve_login(directory: &Path) -> Result<PathBuf> {
     let owner = unsafe { libc::geteuid() };
     let private = |path: &Path, directory: bool| -> Result<()> {
@@ -141,10 +162,10 @@ pub fn run(args: &[String]) -> Result<()> {
                 println!("The default keyring is already unlocked.");
                 return Ok(());
             }
-            if ["WAYLAND_DISPLAY", "DISPLAY"]
+            let graphical = ["WAYLAND_DISPLAY", "DISPLAY"]
                 .iter()
-                .any(|key| std::env::var_os(key).is_some_and(|display| !display.is_empty()))
-            {
+                .any(|key| std::env::var_os(key).is_some_and(|display| !display.is_empty()));
+            if graphical {
                 // In a graphical logind session oo7 selects GCR even for oo7-cli.
                 // Activate it explicitly so a missing/broken prompter fails with a
                 // diagnostic instead of leaving the Secret Service prompt pending.
@@ -156,13 +177,21 @@ pub fn run(args: &[String]) -> Result<()> {
                     "Cannot start the keyring password dialog. Check the gcr package and log into Niri: {error}"
                 )))?;
             }
-            let status = std::process::Command::new("/usr/bin/timeout")
+            let output = std::process::Command::new("/usr/bin/timeout")
                 .args(["--foreground", "120s", "/usr/bin/oo7-cli", "unlock"])
-                .status()?;
-            if !status.success() {
-                return Err(invalid(
-                    "Keyring unlock did not finish. Use the existing keyring password and check that the password dialog is available.",
-                ));
+                .stdin(std::process::Stdio::inherit())
+                .stdout(std::process::Stdio::inherit())
+                // A terminal prompter needs to write to the terminal directly.
+                .stderr(if graphical {
+                    std::process::Stdio::piped()
+                } else {
+                    std::process::Stdio::inherit()
+                })
+                .output()?;
+            if !output.status.success() {
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                eprint!("{stderr}");
+                return Err(invalid(unlock_error(&stderr)));
             }
             if default_collection_locked()? {
                 return Err(invalid("The default keyring is still locked."));

@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import select
+import shlex
 import tempfile
 import time
 from contextlib import contextmanager, ExitStack
@@ -15,6 +16,7 @@ SECRET = "Desktop-Foundation-fixture-only-7eb5"
 VALUE = b"df-fixture-value"
 SERVICE = "org.freedesktop.secrets"
 ALIAS = "/org/freedesktop/secrets/aliases/default"
+SERVICE_PATH = "/org/freedesktop/secrets"
 
 
 @contextmanager
@@ -63,6 +65,31 @@ def locked(env):
     ).stdout.strip()
 
 
+def prompt_lifecycle(env):
+    def request_unlock():
+        reply = call(
+            ["busctl", "--user", "call", SERVICE, SERVICE_PATH,
+             "org.freedesktop.Secret.Service", "Unlock", "ao", "1", ALIAS], env,
+        )
+        prompt = shlex.split(reply.stdout.decode())[-1]
+        assert prompt.startswith(f"{SERVICE_PATH}/prompt/"), reply.stdout
+        return prompt
+
+    def dismiss(prompt, check=True):
+        return call(
+            ["busctl", "--user", "call", SERVICE, prompt,
+             "org.freedesktop.Secret.Prompt", "Dismiss"], env, check=check,
+        )
+
+    first = request_unlock()
+    dismiss(first)
+    assert dismiss(first, check=False).returncode != 0, "Dismissed prompt is still exported"
+    second = request_unlock()
+    assert second != first, f"Secret Service returned the dismissed prompt {first} again"
+    dismiss(second)
+    assert locked(env) == b"b true", "Dismissal unexpectedly unlocked the collection"
+
+
 def unlock(env, log):
     command = [str(ROOT / "scripts/foundation"), "keyring", "unlock"]
     with worker(command, env, log) as client:
@@ -103,11 +130,12 @@ def test(args, base, stack):
         (base / name).mkdir(mode=0o700)
 
     log = base / "processes.log"
-    xserver = stack.enter_context(worker(
-        ["Xvfb", "-displayfd", "1", "-nolisten", "tcp", "-screen", "0", "800x600x24"],
-        env, log, stdout=subprocess.PIPE,
-    ))
-    env["DISPLAY"] = f":{ready_line(xserver, 'Xvfb')}"
+    if not args.prompt_lifecycle_only:
+        xserver = stack.enter_context(worker(
+            ["Xvfb", "-displayfd", "1", "-nolisten", "tcp", "-screen", "0", "800x600x24"],
+            env, log, stdout=subprocess.PIPE,
+        ))
+        env["DISPLAY"] = f":{ready_line(xserver, 'Xvfb')}"
     bus_config = base / "bus.conf"
     bus_config.write_text(f"""<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
 <busconfig>
@@ -124,7 +152,13 @@ def test(args, base, stack):
     env["DBUS_SESSION_BUS_ADDRESS"] = ready_line(bus, "D-Bus")
     keyring = base / "data/keyrings/v1/login.keyring"
 
-    with worker(["/usr/lib/oo7-daemon"], env, log):
+    if args.prompt_lifecycle_only:
+        with worker([args.daemon], env, log):
+            until(lambda: locked(env) == b"b true", "Fresh Login collection was not published locked")
+            prompt_lifecycle(env)
+        return
+
+    with worker([args.daemon], env, log):
         until(lambda: locked(env) == b"b true", "Fresh Login collection was not published locked")
         missing = call([str(ROOT / "scripts/foundation"), "keyring", "unlock"], env, check=False)
         assert missing.returncode != 0
@@ -140,7 +174,7 @@ def test(args, base, stack):
         electron(args, env, base, "write")
     original = keyring.read_bytes()
 
-    with worker(["/usr/lib/oo7-daemon", "--login"], env, log, stdin=subprocess.PIPE) as daemon:
+    with worker([args.daemon, "--login"], env, log, stdin=subprocess.PIPE) as daemon:
         daemon.stdin.write(b"incorrect-fixture-password")
         daemon.stdin.close()
         until(lambda: locked(env) == b"b true", "Wrong password did not leave the collection locked")
@@ -152,11 +186,17 @@ def test(args, base, stack):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--electron", required=True)
+    parser.add_argument("--electron")
+    parser.add_argument("--daemon", default="/usr/lib/oo7-daemon")
+    parser.add_argument("--prompt-lifecycle-only", action="store_true")
     parser.add_argument("--prompter", default="/usr/lib/gcr-prompter")
     parser.add_argument("--no-electron-sandbox", action="store_true", help="For an externally isolated fixture only")
     args = parser.parse_args()
-    args.electron = str(Path(args.electron).resolve())
+    if not args.prompt_lifecycle_only and not args.electron:
+        parser.error("--electron is required for the graphical runtime check")
+    if args.electron:
+        args.electron = str(Path(args.electron).resolve())
+    args.daemon = str(Path(args.daemon).resolve())
     args.prompter = str(Path(args.prompter).resolve())
     with tempfile.TemporaryDirectory(prefix="df-oo7-") as directory:
         base = Path(directory)
@@ -168,7 +208,10 @@ def main():
             if log.is_file():
                 print(log.read_text(errors="replace"))
             raise
-    print("PASS encrypted first use, graphical unlock, wrong-password preservation and Electron safeStorage")
+    if args.prompt_lifecycle_only:
+        print("PASS dismissed prompt is removed and a new prompt is issued")
+    else:
+        print("PASS encrypted first use, graphical unlock, wrong-password preservation and Electron safeStorage")
 
 
 if __name__ == "__main__":

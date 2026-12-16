@@ -72,6 +72,12 @@ command checks that GCR can start, bounds the wait and checks that the default
 collection unlocked. Applications can also request the same dialog through
 Secret Service. Reopen an application after a failed or cancelled unlock.
 
+oo7 0.7.3 can return an expired prompt after a dismissal. It removes the
+exported D-Bus object but keeps returning its path for later unlock requests.
+This failure is independent of the password. DF identifies it in graphical
+sessions. An upstream fix clears the pending reference on dismissal.
+[oo7 prompt fix](https://github.com/linux-credentials/oo7/commit/0a15171f36a8ee72c5366a84127ccc9f188ef2b9)
+
 ## Repair an existing installation
 
 On CachyOS, the `gcr` package supplies the graphical SystemPrompter that oo7
@@ -117,3 +123,9 @@ backend and run `tests/test-keyring-runtime --electron /usr/bin/electron`. The
 test uses a private D-Bus server, display and XDG directories. It checks encrypted
 first use, unlock after daemon restart, preservation after a wrong password and
 Electron safeStorage using libsecret.
+
+Run `tests/test-keyring-runtime --prompt-lifecycle-only` for the headless
+prompt check. It uses a private D-Bus session, dismisses a prompt and checks
+that a second request gets a usable prompt. The check exposes the bug on
+stock oo7 0.7.3. Use `--daemon /absolute/path/to/oo7-daemon` to validate an
+updated package or upstream build with the same fixture.
