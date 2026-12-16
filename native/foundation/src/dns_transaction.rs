@@ -1,5 +1,5 @@
 //! Reversible, explicitly targeted NetworkManager DNS changes.
-use crate::{Result, invalid, process, state};
+use crate::{Result, dns_proxy, invalid, process, state};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -40,12 +40,21 @@ struct Journal {
     pending: Option<Settings>,
 }
 trait Backend {
+    fn uses_quic(&self) -> bool {
+        false
+    }
+    fn prepare(&self) -> Result<()> {
+        Ok(())
+    }
     fn settings(&self, uuid: &str) -> Result<Settings>;
     fn change(&self, uuid: &str, s: &Settings) -> Result<()>;
     fn reapply(&self, uuid: &str, device: &str) -> Result<String>;
     fn verify(&self, device: &str, desired: &Settings) -> Result<()>;
 }
-struct NetworkManager;
+struct NetworkManager {
+    quic: bool,
+    setup: dns_proxy::Setup,
+}
 fn command(args: &[String]) -> Result<String> {
     let output = process::run(args, None, Duration::from_secs(20), true)?;
     if !output.status.success() {
@@ -63,6 +72,17 @@ fn nm(args: &[&str]) -> Result<String> {
     command(&cmd)
 }
 impl Backend for NetworkManager {
+    fn uses_quic(&self) -> bool {
+        self.quic
+    }
+
+    fn prepare(&self) -> Result<()> {
+        if self.quic {
+            dns_proxy::ensure(self.setup)?;
+        }
+        Ok(())
+    }
+
     fn settings(&self, uuid: &str) -> Result<Settings> {
         let get = |field| {
             nm(&[
@@ -98,6 +118,9 @@ impl Backend for NetworkManager {
         Ok(device)
     }
     fn verify(&self, device: &str, desired: &Settings) -> Result<()> {
+        if self.quic {
+            return verify_quic_link(device);
+        }
         let status = command(&["resolvectl".into(), "status".into(), device.into()])?;
         if desired.tls == "2" && !status.split_whitespace().any(|s| s == "+DNSOverTLS") {
             return Err(invalid("The active connection did not report DNS-over-TLS"));
@@ -120,6 +143,45 @@ fn verification_query(device: &str) -> Vec<String> {
     .map(|value| (*value).to_owned())
     .collect()
 }
+fn verify_quic_link(device: &str) -> Result<()> {
+    let output = command(&crate::install::words(&["resolvectl", "dns", device]))?;
+    let servers = output
+        .lines()
+        .next()
+        .and_then(|line| line.split_once(':'))
+        .map_or("", |(_, servers)| servers);
+    if servers.trim().is_empty()
+        || !servers
+            .split_whitespace()
+            .all(|server| dns_proxy::LOOPBACK.contains(&server))
+    {
+        return Err(invalid(
+            "The active link did not report only local Blocky DNS listeners",
+        ));
+    }
+    let mut query = verification_query(device);
+    query.pop();
+    query.extend(crate::install::words(&[
+        "--type=TXT",
+        "--legend=no",
+        dns_proxy::PROTOCOL_QUERY,
+    ]));
+    if !dns_proxy::quad9_quic_answer(&command(&query)?) {
+        return Err(invalid(
+            "The active link did not report DNS-over-QUIC to Quad9",
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn verify_quic(uuid: &str) -> Result<Value> {
+    if !valid_uuid(uuid) {
+        return Err(invalid("A NetworkManager connection UUID is required"));
+    }
+    let device = active_device(uuid)?;
+    verify_quic_link(&device)?;
+    Ok(json!({"connection":uuid,"device":device,"provider":"quad9","transport":"quic"}))
+}
 fn valid_uuid(s: &str) -> bool {
     s.len() == 36
         && s.bytes().enumerate().all(|(i, c)| {
@@ -130,11 +192,15 @@ fn valid_uuid(s: &str) -> bool {
             }
         })
 }
+fn directory() -> Result<PathBuf> {
+    Ok(state::xdg("XDG_STATE_HOME", ".local/state")?.join("desktop-foundation/dns"))
+}
+
 fn journal_path(dir: &Path, uuid: &str) -> PathBuf {
     dir.join(format!("{uuid}.json"))
 }
 pub fn journals() -> Result<Vec<String>> {
-    let dir = state::xdg("XDG_STATE_HOME", ".local/state")?.join("desktop-foundation/dns");
+    let dir = directory()?;
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -239,7 +305,7 @@ fn write_and_verify<B: Backend>(
     backend.verify(&active_device, target)
 }
 
-fn legacy_default_migration(previous: &Settings, target: &Settings) -> bool {
+fn legacy_default_migration(previous: &Settings, target: &Settings, quic: bool) -> bool {
     let settings = |addresses: &[&str], tls_name| {
         let servers = addresses
             .iter()
@@ -251,7 +317,19 @@ fn legacy_default_migration(previous: &Settings, target: &Settings) -> bool {
     let adguard = settings(&ADGUARD_SERVERS, ADGUARD_TLS);
     let quad9_ipv4 = settings(&QUAD9_SERVERS[..2], QUAD9_TLS);
     let quad9 = settings(&QUAD9_SERVERS, QUAD9_TLS);
-    (equal(previous, &adguard) || equal(previous, &quad9_ipv4)) && equal(target, &quad9)
+    let older_default = equal(previous, &adguard) || equal(previous, &quad9_ipv4);
+    (older_default && equal(target, &quad9))
+        || (quic && (older_default || equal(previous, &quad9)) && is_quic_profile(target))
+}
+
+fn prepare_connection<B: Backend>(backend: &B, uuid: &str, expected: &Settings) -> Result<()> {
+    backend.prepare()?;
+    if !equal(&backend.settings(uuid)?, expected) {
+        return Err(invalid(
+            "DNS settings changed during preparation; preserving the connection",
+        ));
+    }
+    Ok(())
 }
 
 fn apply<B: Backend>(
@@ -262,52 +340,66 @@ fn apply<B: Backend>(
     desired: Settings,
 ) -> Result<()> {
     let path = journal_path(dir, uuid);
-    if path.exists() {
+    if path.try_exists()? {
         let mut existing = load(dir, uuid)?;
         let current = backend.settings(uuid)?;
         if existing.pending.is_none()
             && equal(&current, &existing.desired)
             && equal(&desired, &existing.desired)
         {
+            prepare_connection(backend, uuid, &current)?;
             backend.verify(device, &existing.desired)?;
             return Ok(());
         }
-        if legacy_default_migration(&existing.desired, &desired)
+        if legacy_default_migration(&existing.desired, &desired, backend.uses_quic())
             && existing
                 .pending
                 .as_ref()
                 .is_none_or(|pending| equal(pending, &desired))
         {
-            if equal(&current, &desired) {
-                let active_device = backend.reapply(uuid, device)?;
-                backend.verify(&active_device, &desired)?;
+            let operation = if equal(&current, &desired) {
+                if existing.pending.is_some() {
+                    // Resume our own interrupted handoff, including a failed
+                    // proxy activation or an unapplied NetworkManager change.
+                    prepare_connection(backend, uuid, &current).and_then(|()| {
+                        let active_device = backend.reapply(uuid, device)?;
+                        backend.verify(&active_device, &desired)
+                    })
+                } else {
+                    // An already working Hello setup can be adopted in place.
+                    prepare_connection(backend, uuid, &current)?;
+                    backend.verify(device, &desired)?;
+                    Ok(())
+                }
             } else if equal(&current, &existing.desired) {
+                prepare_connection(backend, uuid, &current)?;
                 existing.pending = Some(desired.clone());
                 save(dir, &existing)?;
-                if let Err(error) = write_and_verify(backend, uuid, device, &desired) {
-                    let current = backend.settings(uuid)?;
-                    if !equal(&current, &desired) && !equal(&current, &existing.desired) {
-                        return Err(invalid(format!(
-                            "DNS migration failed: {error}; settings changed, journal retained"
-                        )));
-                    }
-                    backend.change(uuid, &existing.desired)?;
-                    backend.reapply(uuid, device)?;
-                    if !equal(&backend.settings(uuid)?, &existing.desired) {
-                        return Err(invalid(
-                            "DNS migration rollback could not be verified; journal retained",
-                        ));
-                    }
-                    existing.pending = None;
-                    save(dir, &existing)?;
-                    return Err(invalid(format!(
-                        "DNS migration failed and prior settings were restored: {error}"
-                    )));
-                }
+                write_and_verify(backend, uuid, device, &desired)
             } else {
                 return Err(invalid(
                     "DNS settings changed outside Foundation; preserving the connection and journal",
                 ));
+            };
+            if let Err(error) = operation {
+                let current = backend.settings(uuid)?;
+                if !equal(&current, &desired) && !equal(&current, &existing.desired) {
+                    return Err(invalid(format!(
+                        "DNS migration failed: {error}; settings changed, journal retained"
+                    )));
+                }
+                backend.change(uuid, &existing.desired)?;
+                backend.reapply(uuid, device)?;
+                if !equal(&backend.settings(uuid)?, &existing.desired) {
+                    return Err(invalid(
+                        "DNS migration rollback could not be verified; journal retained",
+                    ));
+                }
+                existing.pending = None;
+                save(dir, &existing)?;
+                return Err(invalid(format!(
+                    "DNS migration failed and prior settings were restored: {error}"
+                )));
             }
             existing.desired = desired;
             existing.pending = None;
@@ -319,6 +411,11 @@ fn apply<B: Backend>(
         ));
     }
     let original = backend.settings(uuid)?;
+    prepare_connection(backend, uuid, &original)?;
+    let already_set = equal(&original, &desired);
+    if already_set {
+        backend.verify(device, &desired)?;
+    }
     let journal = Journal {
         version: 1,
         uuid: uuid.into(),
@@ -328,6 +425,9 @@ fn apply<B: Backend>(
         pending: None,
     };
     save(dir, &journal)?;
+    if already_set {
+        return Ok(());
+    }
     let operation = write_and_verify(backend, uuid, device, &journal.desired);
     if let Err(error) = operation {
         return match restore(backend, dir, uuid) {
@@ -342,9 +442,9 @@ fn apply<B: Backend>(
     Ok(())
 }
 fn desired(servers: &[IpAddr], tls_name: &str, transport: &str) -> Result<Settings> {
-    if transport == "https" {
+    if !matches!(transport, "tls" | "plaintext") {
         return Err(invalid(
-            "DNS-over-HTTPS is not supported by the NetworkManager/systemd-resolved backend; settings were not changed",
+            "The direct NetworkManager backend supports TLS and plaintext DNS",
         ));
     }
     let encode = |v: &IpAddr| {
@@ -372,6 +472,35 @@ fn desired(servers: &[IpAddr], tls_name: &str, transport: &str) -> Result<Settin
         auto6: "yes".into(),
     })
 }
+fn quic_profile(ipv4: bool, ipv6: bool) -> Settings {
+    Settings {
+        tls: "0".into(),
+        dns4: if ipv4 { dns_proxy::LOOPBACK[0] } else { "" }.into(),
+        auto4: "yes".into(),
+        dns6: if ipv6 { dns_proxy::LOOPBACK[1] } else { "" }.into(),
+        auto6: "yes".into(),
+    }
+}
+
+fn is_quic_profile(settings: &Settings) -> bool {
+    let ipv4 = !settings.dns4.is_empty();
+    let ipv6 = !settings.dns6.is_empty();
+    (ipv4 || ipv6) && equal(settings, &quic_profile(ipv4, ipv6))
+}
+
+fn quic_target(uuid: &str) -> Result<Settings> {
+    let enabled = |field| {
+        let method = nm(&["-g", field, "connection", "show", "uuid", uuid])?;
+        Ok::<_, crate::Error>(!matches!(method.as_str(), "disabled" | "ignore" | ""))
+    };
+    let ipv4 = enabled("ipv4.method")?;
+    let ipv6 = enabled("ipv6.method")?;
+    if !ipv4 && !ipv6 {
+        return Err(invalid("This connection has neither IPv4 nor IPv6 enabled"));
+    }
+    Ok(quic_profile(ipv4, ipv6))
+}
+
 fn ensure_backend() -> Result<()> {
     let active = |service: &str| {
         command(&["systemctl".into(), "is-active".into(), service.into()])
@@ -500,36 +629,88 @@ pub fn default_connection() -> Result<String> {
         )),
     }
 }
-pub fn run(
-    action: &str,
+fn connection_device(uuid: &str) -> Result<String> {
+    if !valid_uuid(uuid) {
+        return Err(invalid("A NetworkManager connection UUID is required"));
+    }
+    ensure_backend()?;
+    active_device(uuid)
+}
+
+pub(crate) fn apply_connection(
     uuid: &str,
     servers: &[IpAddr],
     tls_name: &str,
     transport: &str,
 ) -> Result<Value> {
+    let quic = transport == "quic";
+    let device = connection_device(uuid)?;
+    let target = if quic {
+        quic_target(uuid)?
+    } else {
+        desired(servers, tls_name, transport)?
+    };
+    let dir = directory()?;
+    state::private_directory(&dir)?;
+    let _lock = state::lock(&dir.join("lock"), Duration::from_secs(5))?;
+    apply(
+        &NetworkManager {
+            quic,
+            setup: dns_proxy::Setup::Terminal,
+        },
+        &dir,
+        uuid,
+        &device,
+        target,
+    )?;
+    Ok(
+        json!({"applied":true,"connection":uuid,"device":device,"transport":transport,
+        "scope":"selected connection only; VPN and other connections retain their own DNS"}),
+    )
+}
+
+pub(crate) fn restore_connection(uuid: &str) -> Result<Value> {
     if !valid_uuid(uuid) {
         return Err(invalid("A NetworkManager connection UUID is required"));
     }
-    let dir = state::xdg("XDG_STATE_HOME", ".local/state")?.join("desktop-foundation/dns");
+    let dir = directory()?;
     state::private_directory(&dir)?;
     let _lock = state::lock(&dir.join("lock"), Duration::from_secs(5))?;
-    let backend = NetworkManager;
-    match action {
-        "apply" => {
-            let target = desired(servers, tls_name, transport)?;
-            ensure_backend()?;
-            let device = active_device(uuid)?;
-            apply(&backend, &dir, uuid, &device, target)?;
-            Ok(
-                json!({"applied":true,"connection":uuid,"device":device,"scope":"selected connection only; VPN and other connections retain their own DNS"}),
-            )
+    let backend = NetworkManager {
+        quic: false,
+        setup: dns_proxy::Setup::Terminal,
+    };
+    restore(&backend, &dir, uuid)?;
+    Ok(json!({"restored":true,"connection":uuid}))
+}
+
+fn migration_candidate(journal: &Journal, current: &Settings, target: &Settings) -> bool {
+    (equal(&journal.desired, target) || legacy_default_migration(&journal.desired, target, true))
+        && (equal(current, &journal.desired) || equal(current, target))
+}
+
+/// Reconcile enrolled connections that are currently active.
+pub(crate) fn reconcile_quic(setup: dns_proxy::Setup) -> Result<()> {
+    let dir = directory()?;
+    let backend = NetworkManager { quic: true, setup };
+    for uuid in journals()? {
+        let Ok(device) = active_device(&uuid) else {
+            continue;
+        };
+        let _guard = state::lock(&dir.join("lock"), Duration::from_secs(5))?;
+        if !journal_path(&dir, &uuid).try_exists()? {
+            continue;
         }
-        "restore" => {
-            restore(&backend, &dir, uuid)?;
-            Ok(json!({"restored":true,"connection":uuid}))
+        let target = quic_target(&uuid)?;
+        let journal = load(&dir, &uuid)?;
+        if !migration_candidate(&journal, &backend.settings(&uuid)?, &target) {
+            continue;
         }
-        _ => Err(invalid("Unknown DNS operation")),
+        ensure_backend()?;
+        apply(&backend, &dir, &uuid, &device, target)?;
+        println!("Quad9 over QUIC verified for {device}.");
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -543,12 +724,23 @@ mod tests {
     const UUID: &str = "00000000-0000-0000-0000-000000000001";
     struct Fake {
         current: RefCell<Settings>,
+        fail_prepare: Cell<bool>,
         fail_verify: Cell<bool>,
+        quic: Cell<bool>,
         writes: Cell<u32>,
         active_device: RefCell<Option<String>>,
         verified_device: RefCell<String>,
     }
     impl Backend for Fake {
+        fn uses_quic(&self) -> bool {
+            self.quic.get()
+        }
+        fn prepare(&self) -> Result<()> {
+            if self.fail_prepare.get() {
+                return Err(invalid("fixture proxy unavailable"));
+            }
+            Ok(())
+        }
         fn settings(&self, _: &str) -> Result<Settings> {
             Ok(self.current.borrow().clone())
         }
@@ -589,7 +781,9 @@ mod tests {
         };
         let backend = Fake {
             current: RefCell::new(original.clone()),
+            fail_prepare: Cell::new(false),
             fail_verify: Cell::new(false),
+            quic: Cell::new(false),
             writes: Cell::new(0),
             active_device: RefCell::new(None),
             verified_device: RefCell::new(String::new()),
@@ -668,6 +862,97 @@ mod tests {
             assert_eq!(*backend.current.borrow(), original);
             fs::remove_dir_all(dir).unwrap();
         }
+    }
+
+    #[test]
+    fn migrates_quad9_tls_to_quic_without_losing_restore_or_overwriting_external_dns() {
+        let (dir, backend, original) = fixture();
+        let official = crate::dns::QUAD9_SERVERS.map(|ip| ip.parse().unwrap());
+        let dot = desired(&official, crate::dns::QUAD9_TLS, "tls").unwrap();
+        let doq = quic_profile(true, true);
+        apply(&backend, &dir, UUID, "test0", dot.clone()).unwrap();
+        let writes = backend.writes.get();
+        // A plaintext override pointing to localhost is not a QUIC migration.
+        assert!(apply(&backend, &dir, UUID, "test0", doq.clone()).is_err());
+        backend.quic.set(true);
+        backend.fail_prepare.set(true);
+        assert!(apply(&backend, &dir, UUID, "test0", doq.clone()).is_err());
+        assert_eq!(backend.writes.get(), writes);
+        assert_eq!(*backend.current.borrow(), dot);
+
+        backend.fail_prepare.set(false);
+        backend.fail_verify.set(true);
+        assert!(apply(&backend, &dir, UUID, "test0", doq.clone()).is_err());
+        assert_eq!(*backend.current.borrow(), dot);
+        assert_eq!(load(&dir, UUID).unwrap().original, original);
+
+        backend.fail_verify.set(false);
+        backend.current.borrow_mut().dns4 = "192.0.2.9".into();
+        let external = backend.current.borrow().clone();
+        assert!(!migration_candidate(
+            &load(&dir, UUID).unwrap(),
+            &external,
+            &doq
+        ));
+        assert!(apply(&backend, &dir, UUID, "test0", doq.clone()).is_err());
+        assert_eq!(*backend.current.borrow(), external);
+
+        *backend.current.borrow_mut() = dot;
+        apply(&backend, &dir, UUID, "test0", doq.clone()).unwrap();
+        let writes = backend.writes.get();
+        apply(&backend, &dir, UUID, "test0", doq.clone()).unwrap();
+        assert_eq!(backend.writes.get(), writes);
+        assert_eq!(*backend.current.borrow(), doq);
+        assert_eq!(load(&dir, UUID).unwrap().original, original);
+        restore(&backend, &dir, UUID).unwrap();
+        assert_eq!(*backend.current.borrow(), original);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn reuses_an_existing_hello_connection_without_rewriting_it() {
+        let (dir, backend, _) = fixture();
+        let doq = quic_profile(true, true);
+        *backend.current.borrow_mut() = doq.clone();
+        backend.quic.set(true);
+        apply(&backend, &dir, UUID, "test0", doq.clone()).unwrap();
+        assert_eq!(backend.writes.get(), 0);
+        restore(&backend, &dir, UUID).unwrap();
+        assert_eq!(backend.writes.get(), 0);
+        assert_eq!(*backend.current.borrow(), doq);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn interrupted_quic_migration_recovers_prior_dns_if_the_proxy_cannot_start() {
+        let (dir, backend, original) = fixture();
+        let dot = desired(
+            &crate::dns::QUAD9_SERVERS.map(|ip| ip.parse().unwrap()),
+            crate::dns::QUAD9_TLS,
+            "tls",
+        )
+        .unwrap();
+        let doq = quic_profile(true, false);
+        apply(&backend, &dir, UUID, "test0", dot.clone()).unwrap();
+
+        let mut interrupted = load(&dir, UUID).unwrap();
+        interrupted.pending = Some(doq.clone());
+        save(&dir, &interrupted).unwrap();
+        backend.change(UUID, &doq).unwrap();
+        backend.quic.set(true);
+        backend.fail_prepare.set(true);
+
+        assert!(apply(&backend, &dir, UUID, "test0", doq.clone()).is_err());
+        assert_eq!(*backend.current.borrow(), dot);
+        let saved = load(&dir, UUID).unwrap();
+        assert_eq!(saved.original, original);
+        assert!(saved.pending.is_none());
+
+        backend.fail_prepare.set(false);
+        apply(&backend, &dir, UUID, "test0", doq).unwrap();
+        restore(&backend, &dir, UUID).unwrap();
+        assert_eq!(*backend.current.borrow(), original);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

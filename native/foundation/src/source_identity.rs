@@ -44,6 +44,12 @@ pub fn inputs(manifest: &Path) -> io::Result<(Vec<PathBuf>, Vec<PathBuf>)> {
         .to_vec();
     let mut directories = Vec::new();
     collect(&manifest.join("src"), &mut files, &mut directories)?;
+    for input in [
+        "../../session/system/desktop-foundation-blocky.service",
+        "../../session/system/quad9-blocky.yml",
+    ] {
+        files.push(manifest.join(input));
+    }
     files.sort();
     directories.sort();
     Ok((files, directories))

@@ -17,6 +17,7 @@ pub mod deploy;
 pub mod deploy_units;
 pub mod diagnostics;
 pub mod dns;
+mod dns_proxy;
 pub mod dns_transaction;
 pub mod doctor;
 pub mod failure;

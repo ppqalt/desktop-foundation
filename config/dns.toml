@@ -1,3 +1,4 @@
-# DNS management is opt-in. These settings make no network changes by themselves.
+# Used when the installer or an explicit command applies DF DNS settings.
 provider = "quad9"
-transport = "tls"
+# Auto uses QUIC for Quad9 and strict DNS-over-TLS for other providers.
+transport = "auto"

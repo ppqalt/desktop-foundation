@@ -1,9 +1,10 @@
 # DNS configuration
 
-The CachyOS installer host profile applies Quad9 with strict DNS-over-TLS
-when NetworkManager and the systemd-resolved stub are in use. Use
-`--no-host-defaults` to skip this installer action. DNS changes are transactional
-and use the settings below, including any explicit user overrides.
+The CachyOS installer defaults to Quad9 over QUIC through Blocky on the
+NetworkManager default connection when systemd-resolved is in use. Use
+`--no-host-defaults` to skip this installer action. DNS changes apply only to
+the selected connection. VPNs and other connections keep their own DNS and
+may take precedence for their domains.
 
 ```sh
 scripts/dns plan
@@ -15,47 +16,68 @@ scripts/dns apply --connection UUID
 scripts/dns restore --connection UUID
 ```
 
-Without a UUID, apply selects the sole active non-VPN default connection and
-otherwise asks for an explicit selection. Find a UUID with `nmcli connection
-show --active`. Apply selects an active, non-VPN connection with one device.
-It requires NetworkManager configured
-to use systemd-resolved and a resolver file pointing exclusively to its stub.
-NetworkManager may request authorization. Changes persist with that connection;
-repeat the operation explicitly for each additional connection. VPNs and other
-connections keep their own DNS and may take precedence for their domains.
+Without a UUID, apply selects the sole active non-VPN default connection.
+Use `nmcli connection show --active` to find a UUID when multiple default
+connections exist. The selected connection must be active on one device.
+NetworkManager must be configured to use systemd-resolved, with the system
+resolver pointing to its stub.
 
-The original DNS fields are saved in a private journal before modification. On
-failure the operation attempts restoration; if interrupted, run `restore` for
-the same UUID. Restore refuses to overwrite subsequent external edits. Keep the
-journal until restoration succeeds. Restore currently requires the same connection
-to be active for reapplication; it will retain the journal if
-that cannot be confirmed.
+## Quad9 over QUIC
 
-`plan` reads `config/dns.toml`, followed by alphabetically sorted
-`$XDG_CONFIG_HOME/desktop-foundation/dns.d/*.toml` and finally
+On a fresh DF setup, `desktop-foundation-blocky.service` uses the packaged Blocky
+binary and listens on `127.0.0.1:53` and `[::1]:53`. DF verifies that the local
+resolver reaches Quad9 over QUIC before switching the connection. NetworkManager
+uses the loopback listeners and ignores DNS offered by DHCP on that connection.
+Blocky forwards queries to `dns.quad9.net:853` over QUIC. It uses authenticated
+DNS-over-TLS to bootstrap the upstream hostname with Quad9's four service IPs.
+
+When an active, boot-enabled `blocky.service` already supplies working Quad9
+over QUIC on the loopback listeners, DF reuses it. This includes CachyOS Hello's
+Quad9 over QUIC setup. A conflicting Blocky configuration is preserved and the
+connection stays as it was. DF's own service has a separate unit and leaves
+`/etc/blocky/blocky.yml` to its existing owner.
+
+The installer includes `blocky` and `bind` in the CachyOS host profiles.
+Installing missing packages or a new DF service requires administrator
+authorization. `scripts/dns verify` checks the active link's loopback DNS
+servers and queries Quad9's protocol-reporting TXT record through that link.
+A working QUIC configuration reports `"transport":"quic"`. Use
+`scripts/dns verify --connection UUID` to check a specific QUIC connection.
+
+## Overrides and recovery
+
+`plan` reads `config/dns.toml`, followed by sorted
+`$XDG_CONFIG_HOME/desktop-foundation/dns.d/*.toml` files and finally
 `$XDG_CONFIG_HOME/desktop-foundation/dns.toml` (defaulting to `~/.config`).
-The available providers are `quad9`, `adguard` and `custom`. Quad9's preset uses
-`9.9.9.9`, `149.112.112.112`, `2620:fe::fe` and `2620:fe::9` with TLS
-authentication for `dns.quad9.net`. To keep AdGuard, set `provider = "adguard"`
-in your user settings. Its preset filters advertisements and trackers.
-
-`scripts/dns apply` can move a connection with a journaled legacy AdGuard or
-IPv4-only Quad9 preset to dual-stack Quad9 while retaining the original backup.
-It refuses to overwrite a connection with different external DNS settings.
+`transport = "auto"` selects QUIC for the Quad9 preset and strict DNS-over-TLS
+for AdGuard or custom providers. Use these settings to keep Quad9 over TLS.
 
 ```toml
-provider = "custom"
+provider = "quad9"
 transport = "tls"
-servers = ["192.0.2.1"]
-tls_name = "dns.example.org"
 ```
 
-TLS requires an authentication hostname and disables plaintext fallback for the
-selected connection. DNS-over-HTTPS is not supported by this backend and is
-rejected before making changes. Plain DNS is used only when explicitly selected.
-A successful lookup in `verify` demonstrates name resolution, not the provider
-or transport used. Applying checks the selected link's reported TLS setting and
-runs a link-specific, uncached DNS lookup. The installed `resolvectl` must
-support `--cache=no`; if it does not, application fails and attempts restoration.
-Other applications and VPNs can use their own
-resolvers. Browser DNS-over-HTTPS settings are not managed.
+The Quad9 preset uses `9.9.9.9`, `149.112.112.112`, `2620:fe::fe` and
+`2620:fe::9` with the authentication name `dns.quad9.net`. AdGuard's preset
+filters advertisements and trackers. Custom TLS settings require a hostname
+and usable IP addresses. Plain DNS requires an explicit `transport = "plaintext"`.
+This backend rejects DNS-over-HTTPS.
+
+The original DNS settings are saved in a private journal before a profile
+changes. A failed application attempts restoration. For interrupted operations,
+run `restore` with the same active UUID. It preserves later external edits and
+retains the journal if restoration cannot be confirmed. Restore recovers the
+connection settings and ends automatic DNS management for that connection.
+It leaves the shared Blocky service available to other connections.
+
+`df-update --local` and GitHub-based updates reuse the same DNS workflow.
+When automatic host defaults are enabled, the updater can move active,
+journaled DF DNS defaults to Quad9 over QUIC while retaining their originals.
+Explicit DNS settings, externally edited profiles, restored connections, and
+remote sessions stay outside automatic migration. Older versions of the updater
+can apply the migration with Blocky already installed. If the first update
+reports pending DNS dependencies, rerun `df-update` with the newly installed
+updater to provision them.
+
+Other applications can use their own resolvers. Browser DNS-over-HTTPS settings
+are outside this policy.

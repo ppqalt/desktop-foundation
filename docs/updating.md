@@ -113,6 +113,12 @@ If compiler prerequisites are missing, their authenticated installation uses a
 full pacman upgrade to avoid an unsupported partial upgrade. Review that package
 transaction before confirming. Unmanaged stock Niri is left alone. See [package recovery](../patches/niri/README.md).
 
+Managed DNS has its own update path. If an active connection has a DF DNS
+journal and still uses an eligible DF default, deployment can migrate it to
+Quad9 over QUIC. The updater can install Blocky and its verification tools with
+administrator authorization. The first update from an older updater may need
+a second run if those packages are missing. See [DNS configuration](dns.md).
+
 Other system/AUR packages, Spotify/Geode modifications and privileged
 boot/login integration are not installed or upgraded. Cargo may download the
 Rust dependencies recorded in the repository's lockfiles; builds use the pinned

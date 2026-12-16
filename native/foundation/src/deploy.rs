@@ -475,6 +475,7 @@ pub fn run_command(root: &Path, args: &[String]) -> Result<()> {
     let mut profile = "default";
     let mut dry = false;
     let mut update = false;
+    let mut defer_dns = false;
     let mut index = 0;
     if let Some(first) = args.first()
         && ["install", "restore"].contains(&first.as_str())
@@ -486,6 +487,7 @@ pub fn run_command(root: &Path, args: &[String]) -> Result<()> {
         match args[index].as_str() {
             "--dry-run" => dry = true,
             "--update" => update = true,
+            "--defer-dns" => defer_dns = true,
             "--profile" => {
                 index += 1;
                 profile = args.get(index).ok_or_else(|| invalid("Missing profile"))?;
@@ -503,6 +505,9 @@ pub fn run_command(root: &Path, args: &[String]) -> Result<()> {
             }
         }
         index += 1;
+    }
+    if defer_dns && !update {
+        return Err(invalid("--defer-dns requires --update"));
     }
     if profile.is_empty()
         || !profile
@@ -611,6 +616,14 @@ pub fn run_command(root: &Path, args: &[String]) -> Result<()> {
     manifest.compositor = Some("niri".into());
     save(&paths, &manifest)?;
     run(&["fc-cache".into(), "-f".into()])?;
+    // Run with the newly deployed backend, including on the first update
+    // driven by a previous version of the updater.
+    if update
+        && !defer_dns
+        && let Err(error) = crate::dns::update(&root, crate::dns_proxy::Setup::Deployment)
+    {
+        eprintln!("Desktop deployed; DNS setup needs attention: {error}");
+    }
     // Reconcile only an explicit opt-in. Never prompt for privilege on updates.
     if paths.state.join("performance-profile").try_exists()?
         && let Err(error) = run(&[

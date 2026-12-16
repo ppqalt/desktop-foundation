@@ -1,5 +1,7 @@
 packages = [
     "cachyos-settings",
+    "blocky",
+    "bind",
     "cachyos-ananicy-rules",
     "cachyos-gaming-meta",
     "cachyos-gaming-applications",

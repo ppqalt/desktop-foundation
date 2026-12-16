@@ -1,0 +1,24 @@
+upstreams:
+  groups:
+    default:
+      - "quic:dns.quad9.net:853"
+  strategy: strict
+  timeout: 5s
+
+bootstrapDns:
+  - upstream: "tcp-tls:dns.quad9.net:853"
+    ips:
+      - "9.9.9.9"
+      - "149.112.112.112"
+      - "2620:fe::fe"
+      - "2620:fe::9"
+
+ports:
+  dns:
+    - "127.0.0.1:53"
+    - "[::1]:53"
+
+caching:
+  minTime: 5m
+  maxTime: 30m
+  prefetching: true

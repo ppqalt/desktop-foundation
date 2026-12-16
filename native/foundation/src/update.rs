@@ -378,6 +378,18 @@ impl Drop for Staging {
         }
     }
 }
+fn reconcile_dns(root: &Path) -> Result<()> {
+    let status = std::process::Command::new(root.join(BINARIES[0]))
+        .arg("--root")
+        .arg(root)
+        .args(["dns", "reconcile"])
+        .status()?;
+    if !status.success() {
+        return Err(invalid(format!("DNS reconciliation exited with {status}")));
+    }
+    Ok(())
+}
+
 fn step(log: &File, label: &str, command: &[String], timeout: Duration) -> Result<()> {
     writeln!(&*log, "\n{label}")?;
     process::checked_logged(command, timeout, log)
@@ -1020,6 +1032,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
             &[
                 root.join("scripts/deploy").to_string_lossy().into_owned(),
                 "--update".into(),
+                "--defer-dns".into(),
                 "--compositor".into(),
                 selected.compositor.clone(),
                 "--profile".into(),
@@ -1027,6 +1040,12 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
             ],
             Duration::from_secs(300),
         )?;
+        // The freshly built command can authenticate in the caller's terminal.
+        // Package transactions are outside the deployment child's deadline.
+        if let Err(error) = reconcile_dns(&root) {
+            eprintln!("Desktop deployed; DNS setup needs attention: {error}");
+            writeln!(&log, "DNS setup needs attention: {error}")?;
+        }
         crate::maintenance::update(&root)?;
         crate::authentication_ui::refresh(&root)?;
         phase = "component reload";

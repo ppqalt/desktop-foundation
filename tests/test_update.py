@@ -35,7 +35,7 @@ class Update(unittest.TestCase):
         self.git('init', '-b', 'main')
         self.git('config', 'user.name', 'Fixture'); self.git('config', 'user.email', 'fixture@example.invalid')
         self.git('config', '--global', 'url.' + self.remote.as_uri() + '.insteadOf', OFFICIAL)
-        (self.root / '.gitignore').write_text('/native/*/target/\n')
+        (self.root / '.gitignore').write_text('/native/*/target/\n/native/auth-wallpaper/build/\n')
         (self.root / 'profiles/default').mkdir(parents=True)
         (self.root / 'profiles/default/niri.kdl').write_text('// fixture\n')
         for name in ['build-backend', 'build-nothing', 'preflight', 'deploy', 'niri', 'shell-reload', 'monitor']:
@@ -58,6 +58,8 @@ class Update(unittest.TestCase):
                          'native/foundation/target/release/foundation-oo7-ready',
                          'native/foundation/target/release/foundation-browser-policy',
                          'native/foundation/target/release/foundation-auth',
+                         'native/foundation/target/release/foundation-auth-ui',
+                         'native/foundation/target/release/foundation-maintenance',
                          'native/nothing/target/release/foundation-nothing']:
             p = self.root / relative; p.parent.mkdir(parents=True, exist_ok=True); p.write_text('old backend'); p.chmod(0o755)
         for name in ['sudo', 'pacman', 'paru', 'yay']:
@@ -93,13 +95,28 @@ if os.environ.get('DF_FAIL_STAGE') == name:
     sys.exit(7)
 if name in ['build-backend', 'build-nothing']:
     crate = 'foundation' if name == 'build-backend' else 'nothing'
-    names = ['desktop-foundationctl','foundation-oo7-ready','foundation-browser-policy','foundation-auth'] if crate == 'foundation' else ['foundation-nothing']
+    names = ['desktop-foundationctl','foundation-oo7-ready','foundation-browser-policy','foundation-auth','foundation-auth-ui','foundation-maintenance'] if crate == 'foundation' else ['foundation-nothing']
     target = root / 'native' / crate / 'target/release'
     target.mkdir(parents=True, exist_ok=True)
     for binary in names:
         p = target / binary
         p.write_text('#!/bin/sh\\n# new backend\\nexit 0\\n')
         p.chmod(0o755)
+    if crate == 'foundation':
+        candidate = target / 'desktop-foundationctl'
+        candidate.write_text("""#!/usr/bin/env python3
+# new backend
+import json, os, sys
+from pathlib import Path
+assert sys.argv[1] == '--root' and sys.argv[3:] == ['dns', 'reconcile'], sys.argv
+assert Path(__file__).resolve().parents[4] == Path(sys.argv[2])
+with open(os.environ['DF_UPDATE_TEST_LOG'], 'a') as f:
+    print(json.dumps({'name':'dns-reconcile', 'args':sys.argv[1:]}), file=f)
+""")
+        plugin = root / 'native/auth-wallpaper/build/qml/Foundation/Auth'
+        plugin.mkdir(parents=True, exist_ok=True)
+        (plugin / 'qmldir').write_text('module Foundation.Auth\\n')
+        (plugin / 'libfoundationauthplugin.so').write_bytes(b'\\x7fELF fixture')
 ''')
         p.chmod(0o755)
         # Real worktree checkout needs the crate directory, even with fake builds.
@@ -150,7 +167,7 @@ if name in ['build-backend', 'build-nothing']:
         self.assertEqual(self.git('status', '--porcelain'), before_status)
         self.assertEqual(self.git('diff', '--cached'), before_index)
         calls = self.calls()
-        self.assertEqual([c['name'] for c in calls[:4]], ['build-backend', 'build-nothing', 'preflight', 'deploy'])
+        self.assertEqual([c['name'] for c in calls[:5]], ['build-backend', 'build-nothing', 'preflight', 'deploy', 'dns-reconcile'])
         self.assertEqual(calls[0]['payload'], 'unstaged edits')
         self.assertEqual(calls[0]['private'], 'private')
         for path in self.sentinels: self.assertEqual(path.read_text(), 'user settings\n')
@@ -183,11 +200,11 @@ if name in ['build-backend', 'build-nothing']:
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.git('rev-parse', 'HEAD').strip(), revision)
         calls = self.calls()
-        self.assertEqual([c['name'] for c in calls], ['build-backend', 'build-nothing', 'preflight', 'deploy', 'niri', 'shell-reload', 'monitor'])
+        self.assertEqual([c['name'] for c in calls], ['build-backend', 'build-nothing', 'preflight', 'deploy', 'dns-reconcile', 'niri', 'shell-reload', 'monitor'])
         self.assertTrue(all(c['root'] != str(self.root) for c in calls[:3]))
         self.assertEqual(calls[0]['private'], 'private')
         self.assertEqual(calls[3]['root'], str(self.root))
-        self.assertEqual(calls[3]['args'], ['--update', '--compositor', 'niri', '--profile', 'default'])
+        self.assertEqual(calls[3]['args'], ['--update', '--defer-dns', '--compositor', 'niri', '--profile', 'default'])
         for path in self.sentinels: self.assertEqual(path.read_text(), 'user settings\n')
         self.assertEqual(untracked.read_text(), 'private')
         self.assertIn('new backend', (self.root / 'native/foundation/target/release/desktop-foundationctl').read_text())
@@ -646,6 +663,9 @@ class Bootstrap(unittest.TestCase):
         self.bin = self.base / 'bin'; self.bin.mkdir()
         for name in ['df-update', 'build-backend']:
             shutil.copy(ROOT / 'scripts' / name, self.root / 'scripts' / name)
+        auth_build = self.root / 'scripts/build-auth-wallpaper'
+        auth_build.write_text('#!/bin/sh\nexit 0\n')
+        auth_build.chmod(0o700)
         self.entry = self.bin / 'df-update'; self.entry.symlink_to(self.root / 'scripts/df-update')
         self.cache = self.base / 'cache'
         self.log = self.base / 'cargo.json'

@@ -98,6 +98,9 @@ fn run() -> Result<()> {
         Some("widget-performance") => {
             desktop_foundationctl::widget_performance::run(&root, &args[1..])
         }
+        Some("dns") if args.as_slice() == ["dns", "reconcile"] => {
+            desktop_foundationctl::dns::reconcile(&root)
+        }
         Some("dns") => print_json(&desktop_foundationctl::dns::run(&root, &args[1..])?),
         Some("shell-profile") => desktop_foundationctl::profiler::run(&root, &args[1..]),
         Some("bench") => desktop_foundationctl::benchmark::run(&root, &args[1..]),

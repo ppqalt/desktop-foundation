@@ -1,5 +1,5 @@
-//! Declarative DNS selection and read-only system capability inspection.
-use crate::{Result, invalid, process, state};
+//! DNS settings and entry points shared by installation and updates.
+use crate::{Result, dns_proxy, dns_transaction, invalid, process, state};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -27,7 +27,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             provider: "quad9".into(),
-            transport: "tls".into(),
+            transport: "auto".into(),
             servers: Vec::new(),
             tls_name: String::new(),
         }
@@ -124,9 +124,21 @@ fn plan(root: &Path, user: &Path) -> Result<Plan> {
         "custom" => (config.servers.clone(), config.tls_name.clone()),
         _ => return Err(invalid("DNS provider must be adguard, quad9, or custom")),
     };
-    if !matches!(config.transport.as_str(), "tls" | "https" | "plaintext") {
-        return Err(invalid("DNS transport must be tls, https, or plaintext"));
-    }
+    let transport = match config.transport.as_str() {
+        "auto" if config.provider == "quad9" => "quic",
+        "auto" => "tls",
+        "quic" if config.provider != "quad9" => {
+            return Err(invalid(
+                "DF's Blocky QUIC preset requires the Quad9 provider",
+            ));
+        }
+        value @ ("quic" | "tls" | "https" | "plaintext") => value,
+        _ => {
+            return Err(invalid(
+                "DNS transport must be auto, quic, tls, https, or plaintext",
+            ));
+        }
+    };
     if servers.is_empty()
         || servers
             .iter()
@@ -134,14 +146,14 @@ fn plan(root: &Path, user: &Path) -> Result<Plan> {
     {
         return Err(invalid("DNS requires usable unicast server addresses"));
     }
-    if config.transport == "tls" && !valid_name(&tls_name) {
+    if matches!(transport, "tls" | "quic") && !valid_name(&tls_name) {
         return Err(invalid(
-            "DNS-over-TLS requires a valid authentication hostname",
+            "Encrypted DNS requires a valid authentication hostname",
         ));
     }
     Ok(Plan {
         provider: config.provider,
-        transport: config.transport,
+        transport: transport.into(),
         servers,
         tls_name,
         sources,
@@ -177,28 +189,80 @@ fn inspect() -> Value {
                 && matches!(fields.next(), Some("127.0.0.53" | "127.0.0.54"))
         })
     });
-    json!({"network_manager_active":nm,"resolved_active":resolved,"network_manager_dns":nm_dns,"resolver_uses_systemd_stub":uses_stub,"resolved_status":if resolved { command(&["resolvectl", "status"]) } else { None }})
+    let blocky =
+        |service| command(&["systemctl", "is-active", service]).as_deref() == Some("active");
+    json!({
+        "network_manager_active": nm,
+        "resolved_active": resolved,
+        "network_manager_dns": nm_dns,
+        "resolver_uses_systemd_stub": uses_stub,
+        "resolved_status": if resolved { command(&["resolvectl", "status"]) } else { None },
+        "blocky_active": blocky("blocky.service"),
+        "df_blocky_active": blocky("desktop-foundation-blocky.service"),
+    })
 }
+fn user_plan(root: &Path) -> Result<Plan> {
+    plan(root, &state::xdg("XDG_CONFIG_HOME", ".config")?)
+}
+
+fn apply(plan: &Plan, uuid: &str) -> Result<Value> {
+    dns_transaction::apply_connection(uuid, &plan.servers, &plan.tls_name, &plan.transport)
+}
+
+// A DNS journal is the enrollment record. Restoring it also opts that
+// connection out of future automatic application.
+fn managed_quic(root: &Path) -> Result<bool> {
+    if ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"]
+        .iter()
+        .any(|name| std::env::var_os(name).is_some())
+        || dns_transaction::journals()?.is_empty()
+    {
+        return Ok(false);
+    }
+    let directory = state::xdg("XDG_STATE_HOME", ".local/state")?.join("desktop-foundation");
+    if let Some(text) = state::optional_text(&directory.join("installation.toml"), 16384)? {
+        let selection: toml::Table = toml::from_str(&text)
+            .map_err(|error| invalid(format!("Invalid saved installation selection: {error}")))?;
+        if selection
+            .get("host_defaults")
+            .and_then(toml::Value::as_bool)
+            == Some(false)
+        {
+            return Ok(false);
+        }
+    }
+    Ok(user_plan(root)?.transport == "quic")
+}
+
+pub(crate) fn update(root: &Path, setup: dns_proxy::Setup) -> Result<()> {
+    if managed_quic(root)? {
+        dns_transaction::reconcile_quic(setup)?;
+    }
+    Ok(())
+}
+
+pub fn reconcile(root: &Path) -> Result<()> {
+    update(root, dns_proxy::Setup::Terminal)
+}
+
 pub fn run(root: &Path, args: &[String]) -> Result<Value> {
     match args {
-        [action] if action == "plan" => Ok(serde_json::to_value(plan(
-            root,
-            &state::xdg("XDG_CONFIG_HOME", ".config")?,
-        )?)?),
+        [action] if action == "plan" => Ok(serde_json::to_value(user_plan(root)?)?),
         [action] if action == "status" => Ok(inspect()),
         [action] if action == "journals" => {
-            Ok(json!({"connections": crate::dns_transaction::journals()?}))
+            Ok(json!({"connections": dns_transaction::journals()?}))
+        }
+        [action] if action == "install-proxy" => {
+            dns_proxy::install()?;
+            Ok(json!({"blocky_ready":true}))
         }
         [action] if action == "apply" => {
-            let plan = plan(root, &state::xdg("XDG_CONFIG_HOME", ".config")?)?;
-            let uuid = crate::dns_transaction::default_connection()?;
-            crate::dns_transaction::run(
-                action,
-                &uuid,
-                &plan.servers,
-                &plan.tls_name,
-                &plan.transport,
-            )
+            let plan = user_plan(root)?;
+            let uuid = dns_transaction::default_connection()?;
+            apply(&plan, &uuid)
+        }
+        [action] if action == "verify" && user_plan(root)?.transport == "quic" => {
+            dns_transaction::verify_quic(&dns_transaction::default_connection()?)
         }
         [action] if action == "verify" => {
             let result = command(&["resolvectl", "query", "example.com"]);
@@ -212,21 +276,17 @@ pub fn run(root: &Path, args: &[String]) -> Result<Value> {
                 ))
             }
         }
+        [action, flag, uuid] if action == "verify" && flag == "--connection" => {
+            dns_transaction::verify_quic(uuid)
+        }
         [action, flag, uuid] if action == "restore" && flag == "--connection" => {
-            crate::dns_transaction::run(action, uuid, &[], "", "")
+            dns_transaction::restore_connection(uuid)
         }
         [action, flag, uuid] if action == "apply" && flag == "--connection" => {
-            let plan = plan(root, &state::xdg("XDG_CONFIG_HOME", ".config")?)?;
-            crate::dns_transaction::run(
-                action,
-                uuid,
-                &plan.servers,
-                &plan.tls_name,
-                &plan.transport,
-            )
+            apply(&user_plan(root)?, uuid)
         }
         _ => Err(invalid(
-            "usage: dns plan|status|verify|journals|apply [--connection UUID]|restore --connection UUID",
+            "usage: dns plan|status|journals|apply [--connection UUID]|verify [--connection UUID]|restore --connection UUID",
         )),
     }
 }
@@ -246,7 +306,7 @@ mod tests {
         fs::create_dir_all(dir.join("user/desktop-foundation")).unwrap();
         let p = plan(&dir, &dir.join("user")).unwrap();
         assert_eq!(p.provider, "quad9");
-        assert_eq!(p.transport, "tls");
+        assert_eq!(p.transport, "quic");
         assert_eq!(p.tls_name, "dns.quad9.net");
         assert_eq!(
             p.servers
@@ -259,6 +319,14 @@ mod tests {
         let p = plan(&repository, &dir.join("user")).unwrap();
         assert_eq!(p.provider, "quad9");
         assert_eq!(p.servers.len(), 4);
+        assert_eq!(p.transport, "quic");
+        let user_config = dir.join("user/desktop-foundation/dns.toml");
+        fs::write(&user_config, "transport = 'tls'\n").unwrap();
+        assert_eq!(
+            plan(&repository, &dir.join("user")).unwrap().transport,
+            "tls"
+        );
+        fs::remove_file(user_config).unwrap();
         let fragments = dir.join("user/desktop-foundation/dns.d");
         fs::create_dir(&fragments).unwrap();
         fs::write(
@@ -268,6 +336,7 @@ mod tests {
         .unwrap();
         let p = plan(&repository, &dir.join("user")).unwrap();
         assert_eq!(p.provider, "custom");
+        assert_eq!(p.transport, "tls");
         assert_eq!(p.tls_name, "dns.example.org");
         fs::write(
             dir.join("user/desktop-foundation/dns.toml"),
