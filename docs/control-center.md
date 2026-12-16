@@ -146,8 +146,8 @@ live device controls.
 
 ## Wallpaper selector
 
-The overview's four-column grid reads `Wallpapers` inside the XDG Pictures
-directory (normally `~/Pictures/Wallpapers`). To choose another directory, set
+The overview's four-column grid reads `wallpapers` inside the XDG Pictures
+directory (normally `~/Pictures/wallpapers`). To choose another directory, set
 `directory = "~/My Wallpapers"` in `~/.config/desktop-foundation/wallpapers.toml`.
 Absolute paths are supported. Image names are
 shown on hover and exposed to accessibility tools; the active wallpaper has a

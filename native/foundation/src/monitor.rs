@@ -339,7 +339,7 @@ fn settings(root: &Path) -> Result<Settings> {
         || settings.padding > 24
         || !settings.background_opacity.is_finite()
         || !(0.0..=1.0).contains(&settings.background_opacity)
-        || !(1000..=10000).contains(&settings.update_ms)
+        || !(100..=10000).contains(&settings.update_ms)
     {
         return Err(invalid(
             "Monitor size, font, corners, padding, opacity, animation or update interval is out of range",

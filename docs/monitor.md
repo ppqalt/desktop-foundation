@@ -75,7 +75,7 @@ btop owns a persistent `$XDG_CONFIG_HOME/desktop-foundation/monitor/btop.conf`
 (normally `~/.config/desktop-foundation/monitor/btop.conf`). On first deployment
 or opening, Desktop Foundation copies `$XDG_CONFIG_HOME/btop/btop.conf`, retaining
 its settings and comments. If absent, the former sidebar state file is adopted;
-otherwise a default profile is created. The source files remain untouched.
+otherwise a default profile is created with a 100 ms update interval and disk I/O statistics hidden. The source files remain untouched.
 
 The initial import selects the wallpaper theme, sets `theme_background = false`
 and enables `save_config_on_exit`. Later launches never rewrite the profile or

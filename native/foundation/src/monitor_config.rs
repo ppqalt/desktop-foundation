@@ -203,7 +203,7 @@ pub fn btop(update_ms: u32) -> Result<PathBuf> {
                 .join("desktop-foundation/monitor/btop.conf");
             source(&legacy)?.unwrap_or_else(|| {
                 format!(
-                    "truecolor = true\nrounded_corners = true\nterminal_sync = true\nshown_boxes = \"cpu mem net proc\"\nupdate_ms = {update_ms}\n"
+                    "truecolor = true\nrounded_corners = true\nterminal_sync = true\nshown_boxes = \"cpu mem net proc\"\nshow_io_stat = false\nupdate_ms = {update_ms}\n"
                 )
             })
         }

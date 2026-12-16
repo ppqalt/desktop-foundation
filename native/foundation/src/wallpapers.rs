@@ -62,7 +62,12 @@ fn wallpaper_directory(home: &Path, config: &Path) -> Result<PathBuf> {
             })
         })
         .unwrap_or_else(|| home.join("Pictures"));
-    Ok(pictures.join("Wallpapers"))
+    let preferred = pictures.join("wallpapers");
+    let legacy = pictures.join("Wallpapers");
+    if !preferred.exists() && legacy.is_dir() {
+        return Ok(legacy);
+    }
+    Ok(preferred)
 }
 
 fn preview(path: &Path, cache: &Path) -> Result<PathBuf> {
@@ -294,7 +299,7 @@ mod directory_tests {
         let home = Path::new("/home/example");
         assert_eq!(
             wallpaper_directory(home, &base).unwrap(),
-            home.join("Pictures/Wallpapers")
+            home.join("Pictures/wallpapers")
         );
         fs::write(
             base.join("user-dirs.dirs"),
@@ -303,7 +308,7 @@ mod directory_tests {
         .unwrap();
         assert_eq!(
             wallpaper_directory(home, &base).unwrap(),
-            home.join("My Pictures/Wallpapers")
+            home.join("My Pictures/wallpapers")
         );
         let settings = base.join("desktop-foundation/wallpapers.toml");
         fs::write(&settings, "directory = '~/Art'\n").unwrap();

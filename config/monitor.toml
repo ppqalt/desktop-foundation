@@ -8,4 +8,4 @@ corner_radius = 14
 padding = 12
 # background_opacity overrides appearance.surface_opacity when specified.
 # Initial value only; btop's saved profile controls subsequent update intervals.
-update_ms = 2000
+update_ms = 100

@@ -643,7 +643,10 @@ A fix belongs at the narrowest layer that owns the defect. Use this decision tab
    termination and changing unrelated privileged policy require explicit authority.
    A user request to implement a feature is not permission to exercise its dangerous
    real-world action as a test.
-7. Commit task-owned changes locally. Prefer separate focused documentation and
+7. Commit task-owned changes locally, including incomplete alpha work as a clearly
+   described checkpoint when work cannot be finished in the current turn. Preserve
+   unrelated changes and never represent a checkpoint as a completed feature.
+   Prefer separate focused documentation and
    behavior commits when both are requested. Never push/tag/release without a request.
 8. Report outcomes, relevant checks, material gaps, commit hash and working-tree
    state. Do not claim a test passed when not run, a queued reload succeeded before
