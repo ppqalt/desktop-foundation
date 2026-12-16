@@ -23,9 +23,13 @@ latest transaction in History instead of inserting an empty entry.
 The copied executable is `/usr/local/libexec/desktop-foundation-maintenance`.
 Its service, policy and state are root-owned; the service never runs code from a
 user-writable checkout. `df-update` publishes the validated helper alongside the
-other build outputs and reconciles its protected copy when it changes. Updating
-that protected executable requires administrator authentication once. Routine
-maintenance requires no terminal or authentication prompt.
+other build outputs and reconciles its protected copy when it changes. Existing
+CachyOS installations that used the package-enabled installer also get first-time
+setup through `df-update`. A saved `--no-packages` choice skips first-time setup.
+Setup or refresh may prompt for administrator authentication in the update terminal.
+If maintenance tools are missing, their package transaction uses a full pacman
+upgrade. The maintenance timer begins work at boot. An explicit maintenance
+restore prevents future automatic setup until an administrator installs it again.
 
 `/etc/desktop-foundation/maintenance.toml` is the authoritative policy. It survives
 reinstallation, source updates and uninstall. User-facing QML cannot authorize
@@ -33,8 +37,9 @@ package operations. `/var/lib/desktop-foundation/maintenance/report.json` is the
 single public, read-only status/history projection. Private installation records,
 guards and recovery files remain inaccessible to ordinary users.
 
-DF retires its recorded Arch Update integration, preserves the current user timer
-state for uninstall and keeps the original tray-file deployment backup. Existing
+DF retires its recorded Arch Update timer after system maintenance is configured.
+It preserves the original user timer state for uninstall and keeps the original
+tray-file deployment backup. Existing
 Cachy Update packages are not forcibly removed. Uninstall disables maintenance,
 waits for active package work to finish and removes only unchanged DF-owned assets.
 Policy, history and recovery data remain available.

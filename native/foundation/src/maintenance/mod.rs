@@ -244,7 +244,8 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         .collect::<Vec<_>>()
         .as_slice()
     {
-        ["install"] => setup::install(root),
+        ["install"] => setup::install(root, false),
+        ["reconcile"] => setup::install(root, true),
         ["restore"] => setup::restore(),
         ["resume"] => system::resume(),
         ["finish"] => system::run(engine::Mode::FinishOnly),
@@ -275,24 +276,89 @@ pub fn privileged(args: &[String]) -> Result<()> {
         _ => Err(invalid("Expected run|finish|observe|guard|resume")),
     }
 }
-pub fn update(root: &Path) -> Result<()> {
-    if Path::new(&format!("{DIRECTORY}/installation.json")).is_file() {
-        if setup::up_to_date(root).unwrap_or(false) {
-            return Ok(());
-        }
-        crate::process::checked(
-            &[
-                "sudo".into(),
-                root.join("scripts/foundation").to_string_lossy().into(),
-                "maintenance".into(),
-                "install".into(),
-            ],
-            None,
-            std::time::Duration::from_secs(120),
-            false,
-        )?;
+fn maintenance_configured() -> bool {
+    [HELPER, setup::TIMER_FILE, REPORT]
+        .iter()
+        .all(|path| Path::new(path).is_file())
+        && !Path::new(setup::OPT_OUT).exists()
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Reconciliation {
+    Install,
+    Refresh,
+}
+
+fn reconciliation(system: &Path, state_dir: &Path) -> Option<Reconciliation> {
+    let path = |absolute: &str| system.join(absolute.trim_start_matches('/'));
+    let owned = path(setup::JOURNAL).is_file();
+    if path(setup::OPT_OUT).exists() {
+        return None;
     }
-    Ok(())
+    // Old restore operations left a private journal and preserved policy and
+    // history after removing the service.
+    if owned
+        && !path(HELPER).exists()
+        && !path(setup::TIMER_FILE).exists()
+        && path(POLICY).exists()
+        && path(REPORT).exists()
+    {
+        return None;
+    }
+    if !owned {
+        let cachyos = std::fs::read_to_string(path("/etc/os-release"))
+            .is_ok_and(|text| crate::install_host::is_cachyos(&text));
+        if !cachyos || !crate::install::expects_maintenance(state_dir) {
+            return None;
+        }
+    }
+    Some(if owned {
+        Reconciliation::Refresh
+    } else {
+        Reconciliation::Install
+    })
+}
+
+pub fn update(root: &Path, state_dir: &Path) -> Result<()> {
+    let Some(action) = reconciliation(Path::new("/"), state_dir) else {
+        return Ok(());
+    };
+    if action == Reconciliation::Install || !setup::up_to_date(root)? {
+        if [
+            "/usr/bin/checkupdates",
+            "/usr/bin/paccache",
+            "/usr/bin/checkservices",
+        ]
+        .iter()
+        .any(|path| !Path::new(path).is_file())
+        {
+            println!("Installing missing system maintenance tools…");
+            let status = std::process::Command::new("sudo")
+                .args([
+                    "/usr/bin/pacman",
+                    "-Syu",
+                    "--needed",
+                    "pacman-contrib",
+                    "archlinux-contrib",
+                ])
+                .status()?;
+            if !status.success() {
+                return Err(invalid(format!(
+                    "Installing system maintenance tools failed ({status})"
+                )));
+            }
+        }
+        let status = std::process::Command::new("sudo")
+            .arg(root.join("scripts/foundation"))
+            .args(["maintenance", "reconcile"])
+            .status()?;
+        if !status.success() {
+            return Err(invalid(format!(
+                "System maintenance setup failed ({status})"
+            )));
+        }
+    }
+    migrate_legacy(root)
 }
 
 /// Retire only DF's recorded legacy tray/timer integration; retain prior user state.
@@ -304,7 +370,7 @@ pub fn migrate_legacy(root: &Path) -> Result<()> {
             &crate::state::optional_text(&marker, 4096)?
                 .ok_or_else(|| invalid("Legacy timer journal disappeared"))?,
         )?;
-        if saved["eligible"] == true {
+        if saved["eligible"] == true && maintenance_configured() {
             crate::process::checked(
                 &[
                     "systemctl".into(),
@@ -362,7 +428,7 @@ pub fn migrate_legacy(root: &Path) -> Result<()> {
         )?,
         0o600,
     )?;
-    if eligible && (enabled || active) {
+    if eligible && (enabled || active) && maintenance_configured() {
         crate::process::checked(
             &[
                 "systemctl".into(),
@@ -402,4 +468,49 @@ fn restore_legacy() -> Result<()> {
     }
     std::fs::remove_file(path)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod reconciliation_tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn updates_enroll_missing_maintenance_and_respect_opt_outs() {
+        let system =
+            std::env::temp_dir().join(format!("df-maintenance-enrollment-{}", std::process::id()));
+        let state = system.join("home/state");
+        let write = |path: &Path, bytes: &[u8]| {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, bytes).unwrap();
+        };
+        let local = |absolute: &str| system.join(absolute.trim_start_matches('/'));
+        let detected = || reconciliation(&system, &state);
+        let selection = state.join("installation.toml");
+        let saved = "version = 1\nlayer = 'focused'\nextras = []\nhardware_profile = 'default'\ngreeter = false\n";
+
+        assert_eq!(detected(), None);
+        write(&selection, saved.as_bytes());
+        assert_eq!(detected(), None);
+        write(&local("/etc/os-release"), b"ID=cachyos\n");
+        assert_eq!(detected(), Some(Reconciliation::Install));
+        write(
+            &selection,
+            format!("{saved}maintenance = false\n").as_bytes(),
+        );
+        assert_eq!(detected(), None);
+
+        write(&local(setup::JOURNAL), b"{}");
+        write(&local(HELPER), b"binary");
+        assert_eq!(detected(), Some(Reconciliation::Refresh));
+        write(&local(setup::OPT_OUT), b"disabled\n");
+        assert_eq!(detected(), None);
+
+        fs::remove_file(local(setup::OPT_OUT)).unwrap();
+        fs::remove_file(local(HELPER)).unwrap();
+        write(&local(POLICY), b"enabled = true\n");
+        write(&local(REPORT), b"{}");
+        assert_eq!(detected(), None, "A legacy restore stays excluded");
+        fs::remove_dir_all(system).unwrap();
+    }
 }

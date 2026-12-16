@@ -1,9 +1,10 @@
 use super::{system::*, *};
 use serde_json::Value;
 use std::{collections::BTreeMap, fs, os::unix::fs::PermissionsExt, path::Path};
-const JOURNAL: &str = "/var/lib/desktop-foundation/maintenance/installation.json";
+pub(super) const JOURNAL: &str = "/var/lib/desktop-foundation/maintenance/installation.json";
 const UNIT: &str = "/etc/systemd/system/desktop-foundation-maintenance.service";
-const TIMER_FILE: &str = "/etc/systemd/system/desktop-foundation-maintenance.timer";
+pub(super) const TIMER_FILE: &str = "/etc/systemd/system/desktop-foundation-maintenance.timer";
+pub(super) const OPT_OUT: &str = "/var/lib/desktop-foundation/maintenance/automatic-setup-disabled";
 const GUARD: &str = "/etc/pacman.d/hooks/00-desktop-foundation-maintenance.hook";
 const HOOK: &str = "/etc/pacman.d/hooks/zzzz-desktop-foundation-maintenance.hook";
 #[derive(Clone, Deserialize, Serialize)]
@@ -93,6 +94,9 @@ fn assets(binary: Vec<u8>, p: &Policy) -> [(&'static str, Vec<u8>, u32); 5] {
     ]
 }
 pub(super) fn up_to_date(root: &Path) -> Result<bool> {
+    if !Path::new(REPORT).is_file() || !Path::new(POLICY).is_file() {
+        return Ok(false);
+    }
     let p = policy()?;
     let binary = fs::read(root.join("native/foundation/target/release/foundation-maintenance"))?;
     for (path, bytes, mode) in assets(binary, &p) {
@@ -104,7 +108,7 @@ pub(super) fn up_to_date(root: &Path) -> Result<bool> {
     }
     Ok(true)
 }
-pub(super) fn install(root: &Path) -> Result<()> {
+pub(super) fn install(root: &Path, automatic: bool) -> Result<()> {
     require_root()?;
     directory(Path::new(DIRECTORY), 0o755)?;
     let private = Path::new(DIRECTORY).join("originals");
@@ -113,6 +117,12 @@ pub(super) fn install(root: &Path) -> Result<()> {
         &Path::new(DIRECTORY).join("setup.lock"),
         std::time::Duration::from_secs(5),
     )?;
+    let mut journal = load()?;
+    if automatic
+        && (Path::new(OPT_OUT).exists() || Path::new(JOURNAL).exists() && journal.is_empty())
+    {
+        return Ok(());
+    }
     let p = if Path::new(POLICY).exists() {
         policy()?
     } else {
@@ -128,7 +138,6 @@ pub(super) fn install(root: &Path) -> Result<()> {
         return Err(invalid("Maintenance helper is not an ELF executable"));
     }
     let targets = assets(binary, &p);
-    let mut journal = load()?;
     // Validate every existing target before changing any privileged asset.
     for (path, _, _) in &targets {
         let current = installed(path)?;
@@ -203,6 +212,10 @@ pub(super) fn install(root: &Path) -> Result<()> {
         super::system::checked("/usr/bin/systemctl", &["disable", TIMER])?;
     }
     super::system::observe()?;
+    if !automatic && Path::new(OPT_OUT).exists() {
+        protected(Path::new(OPT_OUT))?;
+        fs::remove_file(OPT_OUT)?;
+    }
     println!(
         "System maintenance installed. Policy and history preserved; automatic work begins at the next boot."
     );
@@ -210,13 +223,12 @@ pub(super) fn install(root: &Path) -> Result<()> {
 }
 pub(super) fn restore() -> Result<()> {
     require_root()?;
+    directory(Path::new(DIRECTORY), 0o755)?;
+    let _lock = crate::state::lock(
+        &Path::new(DIRECTORY).join("setup.lock"),
+        std::time::Duration::from_secs(5),
+    )?;
     let mut journal = load()?;
-    if journal.is_empty() {
-        return Ok(());
-    }
-    super::system::checked("/usr/bin/systemctl", &["disable", "--now", TIMER])?;
-    // systemd's mixed kill mode stops only our parent; the package child drains.
-    super::system::checked("/usr/bin/systemctl", &["stop", SERVICE])?;
     for (path, entry) in &journal {
         let current = installed(path)?.map(|b| digest(&b));
         if current.as_ref() != Some(&entry.managed)
@@ -234,6 +246,13 @@ pub(super) fn restore() -> Result<()> {
             }
         }
     }
+    atomic(Path::new(OPT_OUT), b"disabled\n", 0o644)?;
+    if journal.is_empty() {
+        return Ok(());
+    }
+    super::system::checked("/usr/bin/systemctl", &["disable", "--now", TIMER])?;
+    // systemd's mixed kill mode stops only our parent; the package child drains.
+    super::system::checked("/usr/bin/systemctl", &["stop", SERVICE])?;
     for path in journal.keys().cloned().collect::<Vec<_>>() {
         let entry = &journal[&path];
         if let Some(backup) = &entry.backup {

@@ -1243,7 +1243,18 @@ struct SavedSelection {
     recovery_only_dkms: bool,
     #[serde(default = "default_enabled")]
     host_defaults: bool,
+    #[serde(default = "default_enabled")]
+    maintenance: bool,
 }
+
+pub(crate) fn expects_maintenance(dir: &Path) -> bool {
+    state::optional_text(&dir.join("installation.toml"), 16 * 1024)
+        .ok()
+        .flatten()
+        .and_then(|document| toml::from_str::<SavedSelection>(&document).ok())
+        .is_some_and(|saved| saved.version == 1 && saved.maintenance)
+}
+
 pub(crate) fn focused_preset(dir: &Path) -> bool {
     fs::read_to_string(dir.join("installation.toml"))
         .ok()
@@ -1378,13 +1389,14 @@ fn save_selection(dir: &Path, o: &Options) -> Result<()> {
         .collect::<Vec<_>>()
         .join(", ");
     let document = format!(
-        "version = 1\nlayer = \"{layer}\"\nextras = [{extras}]\nhardware_profile = \"{}\"\ngreeter = {}\npatched_niri = {}\nboot_profile = \"{}\"\nrecovery_only_dkms = {}\nhost_defaults = {}\n",
+        "version = 1\nlayer = \"{layer}\"\nextras = [{extras}]\nhardware_profile = \"{}\"\ngreeter = {}\npatched_niri = {}\nboot_profile = \"{}\"\nrecovery_only_dkms = {}\nhost_defaults = {}\nmaintenance = {}\n",
         o.profile,
         o.greeter,
         o.patched_niri,
         if o.eac_boot { "eac" } else { "existing" },
         o.recovery_only_dkms,
-        o.host_defaults
+        o.host_defaults,
+        o.packages
     );
     state::atomic(&dir.join("installation.toml"), document.as_bytes(), 0o600)
 }
