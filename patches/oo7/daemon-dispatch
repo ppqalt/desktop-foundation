@@ -1,0 +1,6 @@
+#!/bin/sh
+# A newer distribution daemon takes precedence over this version-specific backport.
+case "$(/usr/lib/oo7-daemon --version)" in
+    'oo7-daemon 0.7.3') exec /usr/lib/desktop-foundation/oo7-daemon-0.7.3 "$@" ;;
+    *) exec /usr/lib/oo7-daemon "$@" ;;
+esac

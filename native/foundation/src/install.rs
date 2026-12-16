@@ -976,6 +976,9 @@ pub fn execute(
     call(r, root, "build-nothing", &[])?;
     call(r, root, "build-backend", &[])?;
     if o.packages {
+        call(r, root, "foundation", &["keyring", "install-prompt-fix"])?;
+    }
+    if o.packages {
         if o.patched_niri {
             call(r, root, "niri-package", &["install"])?;
         } else {

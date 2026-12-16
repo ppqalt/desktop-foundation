@@ -172,6 +172,9 @@ fn run() -> Result<()> {
         Some("niri-features") if args.as_slice() == ["niri-features", "refresh"] => {
             desktop_foundationctl::niri_features::refresh(&root)
         }
+        Some("keyring") if args.as_slice() == ["keyring", "install-prompt-fix"] => {
+            desktop_foundationctl::keyring::ensure_prompt_fix(&root)
+        }
         Some("keyring") => desktop_foundationctl::keyring::run(&args[1..]),
         Some("refresh-rate") => desktop_foundationctl::refresh_rate::run(&args[1..]),
         Some("theme-runtime") => theme_runtime::run(&root, &args[1..]),

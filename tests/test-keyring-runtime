@@ -90,7 +90,7 @@ def prompt_lifecycle(env):
     assert locked(env) == b"b true", "Dismissal unexpectedly unlocked the collection"
 
 
-def unlock(env, log):
+def unlock(env, log, *, dismiss=False):
     command = [str(ROOT / "scripts/foundation"), "keyring", "unlock"]
     with worker(command, env, log) as client:
         def password_dialog():
@@ -101,10 +101,14 @@ def unlock(env, log):
 
         window = until(password_dialog, "GCR did not open a password dialog")[0].decode()
         call(["xdotool", "windowfocus", window], env)
-        call(["xdotool", "type", SECRET], env)
-        call(["xdotool", "key", "Return"], env)
-        assert client.wait(timeout=8) == 0
-    assert locked(env) == b"b false"
+        if dismiss:
+            call(["xdotool", "key", "Escape"], env)
+            assert client.wait(timeout=8) != 0
+        else:
+            call(["xdotool", "type", SECRET], env)
+            call(["xdotool", "key", "Return"], env)
+            assert client.wait(timeout=8) == 0
+    assert locked(env) == (b"b true" if dismiss else b"b false")
 
 
 def electron(args, env, base, phase):
@@ -179,6 +183,8 @@ def test(args, base, stack):
         daemon.stdin.close()
         until(lambda: locked(env) == b"b true", "Wrong password did not leave the collection locked")
         assert keyring.read_bytes() == original
+        if args.check_prompt_retry:
+            unlock(env, log, dismiss=True)
         unlock(env, log)
         assert call(["secret-tool", "lookup", "test", "df-keyring"], env).stdout.rstrip() == VALUE
         electron(args, env, base, "read")
@@ -189,6 +195,8 @@ def main():
     parser.add_argument("--electron")
     parser.add_argument("--daemon", default="/usr/lib/oo7-daemon")
     parser.add_argument("--prompt-lifecycle-only", action="store_true")
+    parser.add_argument("--check-prompt-retry", action="store_true",
+                        help="Dismiss the graphical unlock dialog and retry without restarting oo7")
     parser.add_argument("--prompter", default="/usr/lib/gcr-prompter")
     parser.add_argument("--no-electron-sandbox", action="store_true", help="For an externally isolated fixture only")
     args = parser.parse_args()

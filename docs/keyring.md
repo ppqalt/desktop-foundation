@@ -75,8 +75,15 @@ Secret Service. Reopen an application after a failed or cancelled unlock.
 oo7 0.7.3 can return an expired prompt after a dismissal. It removes the
 exported D-Bus object but keeps returning its path for later unlock requests.
 This failure is independent of the password. DF identifies it in graphical
-sessions. An upstream fix clears the pending reference on dismissal.
+sessions. On CachyOS, the installer and updater build and install a pinned
+backport for packaged oo7 0.7.3. The distribution's systemd unit still owns
+the daemon lifecycle and sandbox. The backport takes effect the next time the
+service starts. Other oo7 versions use their distribution executable. Stored
+collections, provider activation and the PAM stack are untouched.
 [oo7 prompt fix](https://github.com/linux-credentials/oo7/commit/0a15171f36a8ee72c5366a84127ccc9f188ef2b9)
+
+To remove the backport, remove `desktop-foundation-oo7-prompt-fix` with
+pacman. The stock daemon will run again on its next start.
 
 ## Repair an existing installation
 
@@ -129,3 +136,5 @@ prompt check. It uses a private D-Bus session, dismisses a prompt and checks
 that a second request gets a usable prompt. The check exposes the bug on
 stock oo7 0.7.3. Use `--daemon /absolute/path/to/oo7-daemon` to validate an
 updated package or upstream build with the same fixture.
+Add `--check-prompt-retry` to the graphical test to dismiss a GCR dialog
+and retry without restarting the daemon.

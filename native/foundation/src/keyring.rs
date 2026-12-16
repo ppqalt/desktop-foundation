@@ -24,6 +24,90 @@ const SERVICE: &str = "oo7-daemon.service";
 pub const GRAPHICAL_PROMPTER: &str =
     "/usr/share/dbus-1/services/org.gnome.keyring.SystemPrompter.service";
 
+const PROMPT_PACKAGE: &str = "desktop-foundation-oo7-prompt-fix";
+const PROMPT_VERSION: &str = "0.7.3-1";
+
+fn package_version(args: &[&str], name: &str) -> Result<Option<String>> {
+    let output = std::process::Command::new("pacman").args(args).output()?;
+    if !output.status.success() {
+        return Ok(None);
+    }
+    let text = std::str::from_utf8(&output.stdout)
+        .map_err(|_| invalid("Invalid keyring package metadata"))?;
+    let (actual, version) = text
+        .trim()
+        .split_once(' ')
+        .ok_or_else(|| invalid("Missing keyring package metadata"))?;
+    if actual != name || version.contains(char::is_whitespace) {
+        return Err(invalid("Unexpected keyring package metadata"));
+    }
+    Ok(Some(version.into()))
+}
+
+pub fn ensure_prompt_fix(root: &Path) -> Result<()> {
+    let recipe = root.join("patches/oo7");
+    if !recipe.join("PKGBUILD").is_file() {
+        return Ok(());
+    }
+    if !package_version(&["-Q", "oo7"], "oo7")?.is_some_and(|version| version.starts_with("0.7.3-"))
+        || package_version(&["-Q", PROMPT_PACKAGE], PROMPT_PACKAGE)?.as_deref()
+            == Some(PROMPT_VERSION)
+    {
+        return Ok(());
+    }
+    let build =
+        crate::state::xdg("XDG_CACHE_HOME", ".cache")?.join("desktop-foundation/oo7-package");
+    crate::state::private_directory(&build)?;
+    let _guard = crate::state::lock(&build.join("lock"), Duration::from_secs(5))?;
+    for asset in [
+        "PKGBUILD",
+        "prompt.patch",
+        "daemon-dispatch",
+        "40-desktop-foundation.conf",
+    ] {
+        crate::state::atomic(&build.join(asset), &fs::read(recipe.join(asset))?, 0o600)?;
+    }
+    let makepkg = || {
+        let mut command = std::process::Command::new("makepkg");
+        command
+            .current_dir(&build)
+            .env("PKGDEST", &build)
+            .env("BUILDDIR", &build);
+        command
+    };
+    let status = makepkg()
+        .args(["--force", "--cleanbuild", "--clean"])
+        .status()?;
+    if !status.success() {
+        return Err(invalid(format!(
+            "Building the oo7 prompt backport failed ({status})"
+        )));
+    }
+    let candidate = makepkg().arg("--packagelist").output()?;
+    let archive = std::str::from_utf8(&candidate.stdout)
+        .map_err(|_| invalid("Invalid oo7 package archive path"))?
+        .trim();
+    if !candidate.status.success()
+        || Path::new(archive).parent() != Some(build.as_path())
+        || package_version(&["-Qp", archive], PROMPT_PACKAGE)?.as_deref() != Some(PROMPT_VERSION)
+    {
+        return Err(invalid("Expected the DF oo7 prompt backport package"));
+    }
+    let status = std::process::Command::new("sudo")
+        .args(["/usr/bin/pacman", "-U", "--", archive])
+        .status()?;
+    if !status.success() {
+        return Err(invalid(format!(
+            "Installing the oo7 prompt backport failed ({status})"
+        )));
+    }
+    let _ = std::process::Command::new("systemctl")
+        .args(["--user", "daemon-reload"])
+        .status();
+    println!("The oo7 unlock prompt fix will take effect the next time the service starts.");
+    Ok(())
+}
+
 fn session_bus(args: &[&str]) -> Result<String> {
     let command = ["/usr/bin/busctl", "--user", "--timeout=5s"]
         .into_iter()

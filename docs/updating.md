@@ -119,6 +119,11 @@ Quad9 over QUIC. The updater can install Blocky and its verification tools with
 administrator authorization. The first update from an older updater may need
 a second run if those packages are missing. See [DNS configuration](dns.md).
 
+On CachyOS, the updater also installs DF's dismissed-prompt backport when
+packaged oo7 0.7.3 is present. The backport activates on the next daemon start.
+If the update began with an older updater, a second run picks up the package.
+See [keyring](keyring.md).
+
 Other system/AUR packages, Spotify/Geode modifications and privileged
 boot/login integration are not installed or upgraded. Cargo may download the
 Rust dependencies recorded in the repository's lockfiles; builds use the pinned

@@ -948,6 +948,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
                 "Checkout changed during compositor preparation; nothing deployed; package recovery journal retained",
             ));
         }
+        crate::keyring::ensure_prompt_fix(&staging.path)?;
         crate::scheduler::update(&staging.path, &home)?;
         phase = "publication";
         println!("Applying update…");

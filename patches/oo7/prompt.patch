@@ -1,0 +1,58 @@
+diff --git a/server/src/gnome/prompter.rs b/server/src/gnome/prompter.rs
+index 33ba2cb..736bb39 100644
+--- a/server/src/gnome/prompter.rs
++++ b/server/src/gnome/prompter.rs
+@@ -567,6 +567,7 @@ impl GNOMEPrompterCallback {
+         let prompter = GNOMEPrompterProxy::new(&self.service.connection()).await?;
+
+         tokio::spawn(async move { prompter.stop_prompting(&path).await });
++        self.service.remove_pending_unlocks(&prompt_path).await;
+         let signal_emitter = self.service.signal_emitter(prompt_path)?;
+         let result = wire::Variant::new::<Vec<OwnedObjectPath>>(vec![])
+             .try_into_owned()
+diff --git a/server/src/plasma/prompter.rs b/server/src/plasma/prompter.rs
+index bf41987..ad8f803 100644
+--- a/server/src/plasma/prompter.rs
++++ b/server/src/plasma/prompter.rs
+@@ -263,6 +263,7 @@ impl PlasmaPrompterCallback {
+     }
+
+     async fn prompter_dismissed(&self, prompt_path: OwnedObjectPath) -> Result<(), ServiceError> {
++        self.service.remove_pending_unlocks(&prompt_path).await;
+         let signal_emitter = self.service.signal_emitter(prompt_path)?;
+         let result = wire::Variant::new::<Vec<OwnedObjectPath>>(vec![])
+             .try_into_owned()
+diff --git a/server/src/service/mod.rs b/server/src/service/mod.rs
+index 44a3d14..3b31e3a 100644
+--- a/server/src/service/mod.rs
++++ b/server/src/service/mod.rs
+@@ -668,6 +668,16 @@ impl Service {
+         self.prompts.lock().await.remove(path);
+         // Also clean up pending collection if it exists
+         self.pending_collections.lock().await.remove(path);
++        self.remove_pending_unlocks(path).await;
++    }
++
++    /// Stop handing out a prompt to the callers of Unlock, the next one gets a
++    /// new prompt
++    pub(crate) async fn remove_pending_unlocks(&self, prompt_path: &ObjectPath<'_>) {
++        self.pending_unlocks
++            .lock()
++            .await
++            .retain(|_, path| path.as_str() != prompt_path.as_str());
+     }
+
+     pub async fn register_prompt(&self, path: OwnedObjectPath, prompt: Prompt) {
+diff --git a/server/src/prompt/mod.rs b/server/src/prompt/mod.rs
+index 74b6705..c258aae 100644
+--- a/server/src/prompt/mod.rs
++++ b/server/src/prompt/mod.rs
+@@ -149,6 +149,8 @@ impl Prompt {
+             .remove::<Self, _>(&self.path)
+             .await?;
+         self.service.remove_prompt(&self.path).await;
++        // Other callers of Unlock may be sharing this prompt
++        self.emit_dismissed().await;
+
+         Ok(())
+     }

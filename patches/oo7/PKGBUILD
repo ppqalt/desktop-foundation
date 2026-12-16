@@ -1,0 +1,35 @@
+# Backport upstream commits 0a15171 and be38822 to the packaged oo7 0.7.3.
+pkgname=desktop-foundation-oo7-prompt-fix
+pkgver=0.7.3
+pkgrel=1
+pkgdesc='Desktop Foundation backport for dismissed oo7 unlock prompts'
+arch=(x86_64 x86_64_v3)
+url=https://github.com/linux-credentials/oo7
+license=('MIT OR Apache-2.0')
+options=(!debug !lto)
+depends=(oo7 glibc)
+makedepends=(git rustup gcc)
+_revision=5cbd7a60afd8bd73063b98e553d908205cdc14a2
+source=("oo7::git+https://github.com/linux-credentials/oo7.git#commit=$_revision"
+        prompt.patch daemon-dispatch 40-desktop-foundation.conf)
+sha256sums=('SKIP' '9ad9153deed7dfaa1ddecbd9a6c21629ccbf12a4c8f9b77ae1adbbd5746eac0e' '0fd5315369ed6dafa38ef0ab168c43919083333ae006da412771e4702faad6f8' '35a84428febeec7bfd8877cb309e8193324f38b7d98d144129ccf3c9ef7cb01d')
+
+prepare() {
+    cd "$srcdir/oo7"
+    test "$(git rev-parse HEAD)" = "$_revision"
+    git apply --check "$srcdir/prompt.patch"
+    git apply "$srcdir/prompt.patch"
+    cargo +1.98.1 fetch --locked
+}
+
+build() {
+    cd "$srcdir/oo7"
+    cargo +1.98.1 build --target-dir "$srcdir/target" --release --frozen -p oo7-daemon --bin oo7-daemon
+}
+
+package() {
+    install -Dm755 "$srcdir/target/release/oo7-daemon" "$pkgdir/usr/lib/desktop-foundation/oo7-daemon-0.7.3"
+    install -Dm755 "$srcdir/daemon-dispatch" "$pkgdir/usr/lib/desktop-foundation/oo7-daemon-dispatch"
+    install -Dm644 "$srcdir/40-desktop-foundation.conf" "$pkgdir/usr/lib/systemd/user/oo7-daemon.service.d/40-desktop-foundation.conf"
+    install -Dm644 "$srcdir/oo7/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
