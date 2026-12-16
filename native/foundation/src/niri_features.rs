@@ -742,17 +742,31 @@ mod tests {
     fn revised_defaults_and_native_overrides() {
         let settings = defaults();
         assert!(!settings.hdr);
-        assert_eq!(settings.tearing, "always");
+        assert_eq!(settings.renderer, "gles");
+        assert_eq!(settings.tearing, "off");
+        assert!(!settings.vrr);
         let mut inventory = Inventory::default();
         inventory.document(&parse("output \"DP-1\" { mode \"2560x1440@279.961\"; allow-tearing \"never\"; hdr mode=\"auto\"; }\nbinds { Shift+Control+F { spawn \"custom\"; }; }\n").unwrap(), Path::new("/"), &mut Vec::new()).unwrap();
         let rendered = compose(&settings, &inventory, &["DP-2".into()], true).unwrap();
-        assert!(rendered.contains("vulkan-renderer"));
+        assert!(!rendered.contains("vulkan-renderer"));
         assert!(rendered.contains("279.961"));
         assert!(rendered.contains("allow-tearing \"never\""));
-        assert!(rendered.contains("allow-tearing \"always\""));
+        assert_eq!(rendered.matches("allow-tearing \"never\"").count(), 2);
+        assert!(!rendered.contains("variable-refresh-rate"));
         assert!(!rendered.contains("minimize-window"));
         assert!(!rendered.contains("mode=\"on\""));
         assert!(rendered.contains("minimized-windows { on; }"));
+    }
+    #[test]
+    fn explicit_display_features_remain_available() {
+        let mut settings = defaults();
+        settings.renderer = "auto".into();
+        settings.tearing = "fullscreen".into();
+        settings.vrr = true;
+        let rendered = compose(&settings, &Inventory::default(), &["DP-1".into()], true).unwrap();
+        assert!(rendered.contains("vulkan-renderer"));
+        assert!(rendered.contains("allow-tearing \"fullscreen\""));
+        assert!(rendered.contains("variable-refresh-rate"));
     }
     #[test]
     fn unsupported_vulkan_uses_gles_and_hdr_is_opt_in() {

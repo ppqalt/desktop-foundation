@@ -1,9 +1,9 @@
 # Managed Niri and scheduler defaults
 
-DF prefers Vulkan on a detected physical Vulkan 1.3+ primary GPU. Unsupported or
-missing Vulkan capability uses OpenGL. The Niri package also retries OpenGL if
-initial primary Vulkan renderer creation fails, before any output renderer is
-published. Renderer changes take effect at the next login, without restarting an
+DF defaults to OpenGL with fixed refresh and synchronized presentation.
+Set `renderer = "auto"` to prefer Vulkan on a detected physical Vulkan 1.3+
+primary GPU, or `renderer = "vulkan"` to request it explicitly. The Niri
+package retries OpenGL if initial Vulkan renderer creation fails. Renderer changes take effect at the next login, without restarting an
 active session. Blur, overview edges, shadows and corner masks retain their
 existing implementation.
 
@@ -12,9 +12,9 @@ existing implementation.
 `niri.toml`. Existing native output modes, scale, HDR, tearing and VRR settings
 remain authoritative. `renderer = "gles"` provides an explicit rollback.
 
-Defaults: HDR off, tearing always permitted, VRR requested, Ctrl+Shift+F minimizes
-if unoccupied, and the minimized strip enabled. “Permitted” does not force an
-application to submit asynchronous frames. The compositor negotiates VRR and
+HDR, VRR and tearing are opt-in. Ctrl+Shift+F minimizes if unoccupied, and
+the minimized strip is enabled. Set `vrr = true` or `tearing = "fullscreen"`
+in the managed settings to enable them. The compositor negotiates VRR and
 explicit sync with the driver. NVIDIA asynchronous fence scheduling is native,
 automatic and remains enabled. Highest-refresh selection is supplied by the
 existing highest-refresh package patch; explicit output modes take precedence.
