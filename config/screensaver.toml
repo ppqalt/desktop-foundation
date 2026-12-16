@@ -1,7 +1,7 @@
 # Partial user overrides: ~/.config/desktop-foundation/screensaver.toml
 [general]
 schema_version = 2
-enabled = true
+enabled = false # Opt in to automatic activation after inactivity.
 selected = "matrix"
 idle_seconds = 120
 display_off_seconds = 0 # Additional seconds after activation; 0 disables.

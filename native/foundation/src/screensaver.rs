@@ -323,6 +323,7 @@ mod tests {
     fn oled_defaults_and_invalid_settings() {
         let value = defaults();
         validate(&value).unwrap();
+        assert_eq!(value["general"]["enabled"], false);
         assert_eq!(value["general"]["idle_seconds"], 120);
         assert_eq!(value["general"]["display_off_seconds"], 0);
         assert_eq!(value["general"]["selected"], "matrix");

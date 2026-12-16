@@ -4,10 +4,11 @@ Screensavers are configured through TOML only. There is no Control Center or
 gallery settings panel. AltGr+S (Niri's Mod5+S) starts the selected screensaver;
 `scripts/foundation screensaver start` provides the same action from a terminal.
 
-Defaults follow the owner's choices: Matrix, two idle minutes, no display-off,
-no lock on activation. Music continues. Any key press or mouse button dismisses the saver. Pointer movement and scrolling
-leave it running. Existing secure session locking remains independent and
-compositor-enforced. This screensaver is not a lock screen.
+Automatic activation is disabled by default. Enable `general.enabled` to start
+Matrix after two idle minutes. Display power-off after activation also defaults
+to off. Session locking has its own policy.
+Any key press or mouse button dismisses the saver. Pointer movement and scrolling
+leave it running.
 
 ## Configuration and lifecycle
 
@@ -21,6 +22,7 @@ reload retains the last validated settings and reports the error.
 ```
 scripts/foundation screensaver settings
 scripts/foundation screensaver set general.selected dvd
+scripts/foundation screensaver set general.enabled true
 scripts/foundation screensaver start
 scripts/foundation screensaver stop
 scripts/foundation config reload
