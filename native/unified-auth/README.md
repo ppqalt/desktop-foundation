@@ -1,0 +1,57 @@
+# Unified authentication prototype
+
+This is an isolated component of Desktop Foundation. The installer, updater,
+greeter and initramfs do not enable it. There is no enrollment command yet.
+Never give the fixture real credentials. It supplies its own disposable data.
+
+## Reproduce
+
+On Linux with Rust, libsodium, cryptsetup, Bubblewrap, a C compiler, Linux-PAM,
+Python, OpenSSL, D-Bus, libsecret and oo7 installed, run as an ordinary user
+with unprivileged user namespaces enabled.
+
+```sh
+cd native/unified-auth
+cargo test --locked
+cargo clippy --locked --all-targets -- -D warnings
+tests/isolated
+```
+
+The integration test creates an unmounted 32 MiB LUKS2 image, a separate recovery
+slot, a temporary password database, and a private Secret Service. It verifies
+that the recovery passphrase works for its own slot but fails the enrolled slot
+check. The same fixture input then passes cryptsetup's keyslot check and
+pam_unix authentication and account checks inside Bubblewrap. An independent
+oo7 password unlocks an existing fixture collection on a fresh session bus.
+The final assertion reads an item stored before the daemon restart.
+
+## Credential boundaries
+
+The account and disk share a passphrase in the fixture. The keyring must have
+a distinct password. A random salt, Argon2id (128 MiB, three passes), a random
+nonce and libsodium secretbox protect the keyring password. Only that password
+is passed to the test daemon through a child pipe. The account password never
+goes to oo7. The envelope is an offline password verifier and must remain
+private on encrypted storage. The test only holds it in memory.
+
+The Rust allocations for secret material use dedicated locked, non-dumpable,
+wipe-on-fork pages. These protections do not cover PAM, cryptsetup, oo7,
+external buffers or kernel pipes. The ticket is consumed on the first attempt.
+Its lifetime check uses boot time including suspend. Expiry is checked on use,
+not by an active erasure timer.
+
+## Production boundary
+
+The fixture supplies trusted binding values and verification callbacks. They
+are not evidence of a real encrypted boot. Do not expose them as IPC inputs.
+A production caller must establish the interactive origin of the successful
+root unlock and bind the actual boot ID, volume UUID, keyslot and enrolled
+UID before any attempt. A mounted root or the last cached kernel password
+alone cannot do that. Recovery, resume, logout, alternative unlock methods
+and failed checks must retain normal interactive login.
+
+Remaining work includes a protected cross-initramfs handoff with active expiry
+and resume invalidation, greetd's complete PAM session and account policy,
+separate keyring enrollment and rotation, an authenticated delivery path to
+the packaged user service, graphical early boot and rollback testing in a
+disposable bootable guest. Do not run a second oo7 provider in the live session.

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+bin=$(cargo test --locked --test chain --no-run --message-format=json | python3 -c 'import sys,json; print(next(m["executable"] for m in map(json.loads,sys.stdin) if m.get("executable") and m["target"]["name"]=="chain"))')
+export DF_FIXTURE=$(mktemp -d)
+trap 'rm -rf -- "$DF_FIXTURE"' EXIT
+base=$DF_FIXTURE
+cc -Wall -Werror tests/pam.c -lpam -o "$base/pam"
+mkdir -p "$base/etc/pam.d"
+printf 'df-test:x:1000:1000::/:/bin/sh\nroot:x:0:0::/:/bin/sh\n' >"$base/etc/passwd"
+printf 'df-test:%s:19000:0:99999:7:::\n' "$(printf fixture-pass | openssl passwd -6 -stdin)" >"$base/etc/shadow"
+printf 'auth required pam_unix.so nodelay\naccount required pam_unix.so\n' >"$base/etc/pam.d/df-fixture"
+truncate -s 32M "$base/disk"
+printf fixture-pass | cryptsetup luksFormat --type luks2 --batch-mode --key-file - "$base/disk"
+cryptsetup luksAddKey --batch-mode --key-slot 1 --key-file <(printf fixture-pass) "$base/disk" <(printf recovery-fixture)
+export HOME=$base XDG_RUNTIME_DIR=$base XDG_DATA_HOME=$base/data XDG_CONFIG_HOME=$base/config
+unset WAYLAND_DISPLAY DISPLAY OO7_PAM_SOCKET CREDENTIALS_DIRECTORY
+dbus-run-session -- bash -eu -c '
+printf fixture-keyring | /usr/lib/oo7-daemon --login &
+pid=$!
+trap "kill $pid || :" EXIT
+for i in {1..80}; do
+    if busctl --user status org.freedesktop.secrets >/dev/null 2>&1; then break; fi
+    sleep 0.1
+done
+printf fixture-item | timeout 6 secret-tool store --label=fixture df unified
+'
+timeout 40 dbus-run-session -- "$bin" --ignored --exact isolated_chain

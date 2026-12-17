@@ -1,0 +1,27 @@
+// Test driver only. Invoked inside a disposable namespace with fixture PAM files.
+#include <security/pam_appl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+static int respond(int n,const struct pam_message **m,struct pam_response **r,void *unused) {
+    (void)unused;
+    if(n!=1 || m[0]->msg_style!=PAM_PROMPT_ECHO_OFF) return PAM_CONV_ERR;
+    char *s=NULL;
+    size_t size=0;
+    if(getline(&s,&size,stdin)<=0) {free(s);return PAM_CONV_ERR;}
+    *r=calloc(1,sizeof(**r));
+    if(!*r){free(s);return PAM_BUF_ERR;}
+    (*r)->resp=s;
+    return PAM_SUCCESS;
+}
+int main(void) {
+    struct pam_conv conv={respond,NULL};
+    pam_handle_t *p=NULL;
+    int rc=pam_start("df-fixture","df-test",&conv,&p);
+    if(rc!=PAM_SUCCESS)return 1;
+    rc=pam_authenticate(p,PAM_DISALLOW_NULL_AUTHTOK);
+    if(rc==PAM_SUCCESS)rc=pam_acct_mgmt(p,0);
+    if(rc!=PAM_SUCCESS)fprintf(stderr,"Fixture PAM: %s\n",pam_strerror(p,rc));
+    pam_end(p,rc);
+    return rc!=PAM_SUCCESS;
+}
