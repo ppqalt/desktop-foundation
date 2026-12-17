@@ -42,7 +42,7 @@ ColumnLayout {
         color: Material.colors.on_surface
         font.family: Theme.typography.family
         font.pixelSize: Material.type.titleMedium
-        font.weight: Font.Medium
+        font.weight: Font.DemiBold
     }
     Item {
         Layout.fillWidth: true
@@ -58,6 +58,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 elide: Text.ElideRight
                 text: "Instant Replay"
+                font.weight: Font.DemiBold
                 color: Material.colors.on_surface
                 font.family: Theme.typography.family
                 font.pixelSize: Material.type.bodyLarge

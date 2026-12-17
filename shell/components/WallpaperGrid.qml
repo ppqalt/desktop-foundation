@@ -139,6 +139,7 @@ ColumnLayout {
     }
     Text {
         text: "Wallpapers"
+        font.weight: Font.DemiBold
         color: Material.colors.on_surface
         font.family: Theme.typography.family
         font.pixelSize: Material.type.titleMedium

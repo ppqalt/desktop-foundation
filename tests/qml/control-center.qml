@@ -151,7 +151,7 @@ ShellRoot {
                     const saveRight = save.mapToItem(panel.contentItem, 0, 0).x + save.width;
                     fixture.check(toggleX > panel.width - 120, "replay toggle is not right-aligned");
                     fixture.check(toggleX >= saveRight && toggleX - saveRight <= 8, "save is not immediately left of the toggle");
-                    const historyRight = updateAction.mapToItem(panel.contentItem, updateAction.width, 0).x;
+                    const historyRight = updateAction.parent.mapToItem(panel.contentItem, updateAction.parent.width, 0).x;
                     fixture.check(Math.abs(historyRight - (panel.width - panel.sidebarStyle.padding - 16)) <= 1, "maintenance history is not aligned with the section inset");
                 } else {
                     fixture.check(false, "sidebar actions missing");
@@ -160,7 +160,7 @@ ShellRoot {
                 if (!updateStatus)
                     return;
                 if (!fixture.updateCacheChecked) {
-                    if (updateStatus.text !== "Updated at 16:42 · 2 packages")
+                    if (!updateStatus.text.startsWith("Optimized "))
                         return;
                     const updateDetails = find(panel.contentItem, "maintenanceHistory");
                     updateDetails.clicked();

@@ -112,8 +112,8 @@ ShellRoot {
                 expectArrow(Qt.Key_Right, "maintenanceHistory", "Right clamps at maintenance row edge");
                 expectArrow(Qt.Key_Left, "maintenanceHistory", "Left clamps at maintenance row edge");
                 keys.tryVerify(() => !!find(panel.contentItem, "wallpaper-0"), 1000);
-                expectArrow(Qt.Key_Down, "wallpaper-3", "Down reaches the wallpaper grid");
-                expectArrow(Qt.Key_Left, "wallpaper-2", "Left stays in wallpaper row");
+                expectArrow(Qt.Key_Down, "wallpaper-1", "Down reaches the nearest wallpaper from the full-width history row");
+                expectArrow(Qt.Key_Left, "wallpaper-0", "Left stays in wallpaper row");
                 expectArrow(Qt.Key_Up, "maintenanceHistory", "Up leaves wallpaper grid for nearest update control");
                 expectArrow(Qt.Key_Up, "saveReplay", "Up reaches adjacent replay row instead of skipping it");
                 expectArrow(Qt.Key_Left, "saveReplay", "Left clamps at replay row edge");

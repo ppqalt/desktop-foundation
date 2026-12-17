@@ -16,6 +16,37 @@ ColumnLayout {
             history.unshift(report.current);
         return history.sort((a, b) => b.started_at - a.started_at).slice(0, 1);
     }
+    signal restartRequested()
+    readonly property var report: maintenanceState?.report
+    readonly property string phase: report?.phase ?? ""
+    readonly property bool working: ["downloading", "upgrading", "cleanup"].includes(phase)
+    readonly property bool failed: ["failed", "interrupted"].includes(phase)
+    readonly property bool recovery: ["manual-intervention", "recovery"].includes(phase)
+    readonly property bool restart: !working && !failed && !recovery && report?.reboot_recommended === true
+    readonly property bool healthy: phase === "success" && !restart
+    readonly property string heading: recovery ? "Recovery required" : failed ? "Maintenance failed"
+        : working ? "Optimizing system" : restart ? "Restart recommended"
+        : healthy ? "System optimized" : phase === "deferred" ? "Maintenance deferred" : "System Maintenance"
+    readonly property string action: recovery ? "Inspect" : failed ? "Resolve" : restart ? "Restart"
+        : phase === "deferred" || maintenanceState?.error ? "Review" : ""
+    readonly property real completed: (report?.history ?? []).reduce((last, item) =>
+        item.source === "df" && ["success", "completed"].includes(item.outcome)
+        ? Math.max(last, item.finished_at ?? 0) : last, 0)
+    property real now: Date.now() / 1000
+    onVisibleChanged: if (visible) now = Date.now() / 1000
+    Timer {
+        interval: 30000
+        running: root.visible && root.healthy && root.completed > 0
+        repeat: true
+        onTriggered: root.now = Date.now() / 1000
+    }
+    function relativeTime(seconds): string {
+        if (seconds < 60) return "Optimized just now";
+        const unit = seconds < 3600 ? "minute" : seconds < 86400 ? "hour" : "day";
+        const count = Math.floor(seconds / (unit === "minute" ? 60 : unit === "hour" ? 3600 : 86400));
+        return "Optimized " + count + " " + unit + (count === 1 ? "" : "s") + " ago";
+    }
+    readonly property string subtitle: healthy && completed > 0 ? relativeTime(now - completed) : status
     readonly property alias historyButton: historyAction
     spacing: 0
     Layout.maximumWidth: Infinity
@@ -66,38 +97,51 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth: true
         spacing: 12
-        ColumnLayout {
+        ControlButton {
+            id: historyAction
+            objectName: "maintenanceHistory"
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            spacing: 0
-            Text {
-                Layout.fillWidth: true
-                text: "System Maintenance"
-                textFormat: Text.PlainText
-                elide: Text.ElideRight
-                color: Material.colors.on_surface
-                font.family: Theme.typography.family
-                font.pixelSize: Material.type.bodyLarge
+            implicitHeight: Math.max(Material.control.target, implicitContentHeight)
+            Accessible.name: root.heading + ", " + root.subtitle + (root.expanded ? ", Hide history" : ", Show history")
+            onClicked: root.expanded = !root.expanded
+            background: FocusIndicator {
+                visible: historyAction.visualFocus
+                cornerRadius: 10
             }
-            Text {
-                objectName: "maintenanceStatus"
-                Layout.fillWidth: true
-                text: root.status
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                color: Material.colors.on_surface_variant
-                font.family: Theme.typography.family
-                font.pixelSize: Material.type.bodyMedium
+            contentItem: ColumnLayout {
+                spacing: 0
+                Text {
+                    Layout.fillWidth: true
+                    text: root.heading
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    color: Material.colors.on_surface
+                    font.family: Theme.typography.family
+                    font.pixelSize: Material.type.bodyLarge
+                    font.weight: Font.DemiBold
+                }
+                Text {
+                    objectName: "maintenanceStatus"
+                    Layout.fillWidth: true
+                    text: root.subtitle
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    color: Material.colors.on_surface_variant
+                    font.family: Theme.typography.family
+                    font.pixelSize: Material.type.bodyMedium
+                }
             }
         }
         ControlAction {
-            id: historyAction
-            objectName: "maintenanceHistory"
+            objectName: "maintenanceAction"
+            visible: root.action !== ""
             compact: true
-            text: "History"
-            Accessible.name: root.expanded ? "Hide maintenance history" : "Show maintenance history"
-            Layout.preferredWidth: implicitWidth
-            onClicked: root.expanded = !root.expanded
+            text: root.action
+            onClicked: {
+                if (root.restart) root.restartRequested();
+                else root.expanded = !root.expanded;
+            }
         }
     }
     ContentReveal {

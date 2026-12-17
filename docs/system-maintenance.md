@@ -156,7 +156,11 @@ sizes, not a promise of physical free-space gain on compressed/snapshotted stora
 
 ## Control Center
 
-System Maintenance replaces Cachy Update. Its single History action shows only
+System Maintenance replaces Cachy Update. A successful run shows “System optimized”
+and the time since the last successful DF run. Later Pacman transactions do
+not reset that timestamp. Select the status row to toggle history. Review,
+Resolve and Inspect open the details. Restart opens the power menu for confirmation.
+The history view shows only
 the latest transaction, replacing the previous update. It expands timestamps,
 duration, package versions, orphan removals, cache archive sizes, recovery evidence,
 failures and reboot recommendations inline. The protected backend retains its

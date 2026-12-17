@@ -3,6 +3,7 @@ import "../theme"
 
 ControlButton {
     id: root
+    property bool heading: false
     property string detail: ""
     property string badge: ""
     property string symbol: ""
@@ -93,7 +94,7 @@ ControlButton {
                 elide: Text.ElideRight
                 font.family: Theme.typography.family
                 font.pixelSize: root.compact ? Material.type.labelLarge : Material.type.bodyLarge
-                font.weight: root.compact ? Font.Medium : Font.Normal
+                font.weight: root.heading ? Font.DemiBold : root.compact ? Font.Medium : Font.Normal
                 font.letterSpacing: root.compact ? 0.1 : 0.5
                 lineHeightMode: Text.FixedHeight
                 lineHeight: root.compact ? Material.type.labelLine : Material.type.bodyLargeLine

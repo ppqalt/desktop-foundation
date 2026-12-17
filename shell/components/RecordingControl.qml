@@ -28,7 +28,7 @@ ColumnLayout {
         color: Material.colors.on_surface
         font.family: Theme.typography.family
         font.pixelSize: Material.type.titleMedium
-        font.weight: Font.Medium
+        font.weight: Font.DemiBold
     }
     GridLayout {
         Layout.fillWidth: true

@@ -238,8 +238,8 @@ ShellRoot {
             targetScreen: root.launcherScreen
             onDismissed: nextSurface => {
                 root.controlCenterEnabled = false;
-                if (nextSurface === "bluetooth")
-                    surfaceRouter.request("bluetooth", true);
+                if (nextSurface === "bluetooth" || nextSurface === "power")
+                    surfaceRouter.request(nextSurface, true);
             }
         }
     }

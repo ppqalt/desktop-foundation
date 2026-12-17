@@ -75,6 +75,13 @@ ShellRoot {
             verify(!first.contentReady);
             verify(!findChild(first.contentItem, "cachyUpdateShortcut"));
             verify(!findChild(first.contentItem, "cachyUpdateLaunch"));
+            compare(row.heading, "System optimized");
+            row.now = row.completed + 360;
+            compare(row.subtitle, "Optimized 6 minutes ago");
+            compare(row.relativeTime(60), "Optimized 1 minute ago");
+            compare(row.relativeTime(3600), "Optimized 1 hour ago");
+            compare(row.relativeTime(12), "Optimized just now");
+            verify(!findChild(first.contentItem, "maintenanceAction").visible);
             const history = findChild(first.contentItem, "maintenanceHistory");
             verify(!findChild(first.contentItem, "maintenanceTransaction-df-1"), "collapsed history creates no transaction delegates");
             history.forceActiveFocus(Qt.TabFocusReason);
@@ -107,6 +114,12 @@ ShellRoot {
             verify(serviceDetails.includes("Services restarted · example.service"));
             verify(serviceDetails.includes("Restart failed · failed.service · Restart rejected"));
             const liveReport = Object.assign({}, maintenance.report, { reboot_recommended: false });
+            maintenance.accept(JSON.stringify(Object.assign({}, liveReport, { reboot_recommended: true })));
+            compare(row.action, "Restart");
+            maintenance.accept(JSON.stringify(Object.assign({}, liveReport, { phase: "failed" })));
+            compare(row.action, "Resolve");
+            maintenance.accept(JSON.stringify(Object.assign({}, liveReport, { phase: "deferred" })));
+            compare(row.action, "Review");
             maintenance.accept(JSON.stringify(liveReport));
             compare(maintenance.report.reboot_recommended, false);
             verify(maintenance.report.history[0].reboot_recommended, "historical recommendation stays recorded after reboot");
@@ -167,6 +180,7 @@ ShellRoot {
             const failed = createTemporaryObject(panelComponent, null);
             const failedRow = findChild(failed.contentItem, "systemMaintenanceRow");
             compare(failedRow.status, report.message);
+            compare(failedRow.action, "Inspect");
             verify(failedRow.details(failedRow.transactions[0]).includes("Recovery snapshot unavailable"));
             closePanel(failed, 3);
             maintenance.reportFile.loadFailed(FileViewError.PermissionDenied);

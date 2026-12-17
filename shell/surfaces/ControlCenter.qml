@@ -655,6 +655,7 @@ PanelWindow {
                                         objectName: "networkToggle"
                                         Layout.preferredWidth: 208
                                         text: "Networking"
+                                        heading: true
                                         symbol: root.wifiAvailable ? "wifi" : "lan"
                                         compact: true
                                         toggle: true
@@ -687,6 +688,7 @@ PanelWindow {
                                         color: Material.colors.on_surface
                                         font.family: Theme.typography.family
                                         font.pixelSize: Material.type.titleMedium
+                                        font.weight: Font.DemiBold
                                     }
                                     ControlAction {
                                         id: audioDetails
@@ -694,6 +696,7 @@ PanelWindow {
                                         visible: root.page === "overview"
                                         objectName: "audioDetails"
                                         text: "Output"
+                                        heading: true
                                         detail: root.rememberedState?.live && !root.audioFresh ? "" : root.output.label || root.output.description || "No output available"
                                         symbol: "headphones"
                                         badge: "›"
@@ -741,12 +744,14 @@ PanelWindow {
                                         color: Material.colors.on_surface
                                         font.family: Theme.typography.family
                                         font.pixelSize: Material.type.titleMedium
+                                        font.weight: Font.DemiBold
                                     }
                                     ControlAction {
                                         Layout.fillWidth: true
                                         visible: root.page === "overview"
                                         objectName: "inputDetails"
                                         text: "Microphone"
+                                        heading: true
                                         detail: root.rememberedState?.live && !root.audioFresh ? "" : root.input.label || root.input.description || "No microphone available"
                                         symbol: "mic"
                                         badge: "›"
@@ -793,6 +798,7 @@ PanelWindow {
                                     objectName: "applicationsToggle"
                                     Layout.fillWidth: true
                                     text: "Application volumes"
+                                    heading: true
                                     badge: "›"
                                     onClicked: {
                                         root.navigate("audio", this);
@@ -809,6 +815,7 @@ PanelWindow {
                                     color: Material.colors.on_surface
                                     font.family: Theme.typography.family
                                     font.pixelSize: Material.type.titleMedium
+                                    font.weight: Font.DemiBold
                                 }
                                 Repeater {
                                     model: root.page === "audio" ? applicationModel : null
@@ -868,6 +875,7 @@ PanelWindow {
                                 visible: !root.wallpaperOnly && (root.page === "overview")
                                 SystemMaintenanceRow {
                                     maintenanceState: root.maintenanceState
+                                    onRestartRequested: root.dismiss("power")
                                     Layout.fillWidth: true
                                 }
                             }
@@ -896,6 +904,7 @@ PanelWindow {
                                     Layout.fillWidth: true
                                     objectName: "networkPageToggle"
                                     text: "Networking"
+                                    heading: true
                                     symbol: "lan"
                                     compact: true
                                     toggle: true
