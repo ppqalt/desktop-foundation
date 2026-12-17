@@ -87,10 +87,10 @@ color = "#000000"
 # The greeter finishes this fade before starting the native compositor.
 exit_ms = 220
 [login.behaviour]
-show_authentication = true
+show_authentication = false
 [lock.animation]
 exit_ms = 220
 [lock.behaviour]
-# Set false for outline-only feedback.
-show_authentication = true
+# Set true to show the masked field instead of outline feedback.
+show_authentication = false
 [monitors]

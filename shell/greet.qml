@@ -141,6 +141,7 @@ ShellRoot {
                 userIndex: root.accountIndex
                 userSelection: root.accountList.length > 1
                 authenticationVisible: true
+                perimeterFeedback: !root.responseRequired && !(output.effectiveView.settings?.behaviour?.show_authentication ?? false)
                 errorText: !Greetd.available ? "Login service unavailable" : root.failure
                 busy: root.phase !== "idle" && !root.responseRequired
                 clearEpoch: root.clearEpoch

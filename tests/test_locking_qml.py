@@ -47,9 +47,11 @@ import QtQuick.Window
 import QtTest
 import Quickshell
 import "components"
+import "auth"
 ShellRoot {
  Window { id: window; visible:true; width:640; height:480
   property int step:0
+  AuthScene { id: login; anchors.fill:parent; authenticationVisible:true; perimeterFeedback:true; userSelection:true; accountName:"Test account" }
   LockContent { id: content; anchors.fill:parent; accountName:"Test account"
    onSubmitted: { takeResponse(); errorText="Incorrect password"; }
   }
@@ -59,12 +61,19 @@ ShellRoot {
     const field=keyboard.findChild(content,"lockPassword");
     if (!field) throw new Error("Missing password field");
     function check(value, message) { if (!value) throw new Error(message); }
-    if (window.step===0) { content.authenticationVisible=false; content.focusPassword(); keyboard.keyClick(Qt.Key_A); }
+    if (window.step===0) {
+     login.focusPassword(); keyboard.keyClick(Qt.Key_A);
+     const loginField=keyboard.findChild(login,"lockPassword");
+     check(loginField.parent.opacity===0 && loginField.parent.parent.parent.opacity===1 && keyboard.findChild(login,"lockPerimeter").visible,"Login outline or account visibility failed");
+     login.perimeterFeedback=false;
+     check(loginField.parent.opacity===1,"Additional prompt hidden");
+     login.active=false;
+     content.authenticationVisible=false; content.focusPassword(); keyboard.keyClick(Qt.Key_A); }
     if (window.step===1) {
      check(field.text.length===1,"Keyboard input was not delivered");
      check(field.echoMode===TextInput.Password && field.passwordMaskDelay===0,"Unmasked password");
      const pulse=keyboard.findChild(content,"lockPerimeter");
-     check(field.parent.parent.parent.opacity===0 && pulse.visible && pulse.role==="on_surface","Expected outline only");
+     check(field.parent.opacity===0 && pulse.visible && pulse.role==="on_surface","Expected outline only");
      keyboard.keyClick(Qt.Key_Backspace);
      check(!content.hasResponse && pulse.role==="primary","Delete feedback failed");
      keyboard.keyClick(Qt.Key_A);
@@ -79,7 +88,7 @@ ShellRoot {
     if (window.step===4) { check(!content.hasResponse,"Global clear failed");
      content.errorText=""; content.authenticationVisible=true; content.focusPassword();
      keyboard.keyClick(Qt.Key_A);
-     check(!content.perimeterFeedback && field.parent.parent.parent.opacity===1,"Login field missing");
+     check(!content.perimeterFeedback && field.parent.opacity===1,"Login field missing");
      content.busy=true;
      check(!keyboard.findChild(content,"authenticationError").visible,"Unexpected busy label");
      content.finishingDuration=220; content.finishing=true;

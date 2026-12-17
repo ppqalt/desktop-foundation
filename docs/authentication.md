@@ -27,11 +27,12 @@ PAM uses `/etc/pam.d/desktop-foundation-lock` and the distribution's `system-aut
 policy. Passwords stay masked, are cleared after submission/cancellation/result,
 and are never sent through command lines, IPC, environment variables or logs.
 
-Login and lock show the same masked field by default. Set `show_authentication = false`
-in `[lock.behaviour]` for outline-only feedback. In that mode, typing lights a short random stretch of the clock
+Login and lock default to outline feedback. Set `show_authentication = true` in
+`[login.behaviour]` or `[lock.behaviour]` to restore the masked field.
+Typing lights a short random stretch of the clock
 outline. Deletion uses the accent color and failure flashes the entire outline.
 The masked input stays focused without showing a box or character count.
-Visible responses and the login greeter retain their fields.
+Account selection and additional login prompts remain visible.
 
 The shared `LockContent.qml` is also used in the gallery; its sample action cannot
 unlock a real session. Semantic colors, Google Sans Flex, shared input/button
