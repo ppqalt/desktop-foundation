@@ -78,3 +78,9 @@ verify that the ordinary boot path and a recovery login work without the trial
 files. Neither the text greeter nor swaylock can repair an initramfs failure.
 Keep recovery media available and verify a recovery credential locally. Do not
 send a password, recovery key, or full boot configuration in chat.
+
+For each installed kernel with a pkgbase file, the inspector looks for exactly
+one verified Linux entry titled with that package name and compares its kernel
+digest to the installed vmlinuz. Custom titles or duplicate verified titles can
+leave a match unresolved. This check does not validate the root command line,
+initramfs contents, or recovery login.

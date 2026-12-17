@@ -64,6 +64,7 @@ fn valid_asset(base: &Path, reference: &str) -> bool {
 
 #[derive(Default)]
 struct Report {
+    named: std::collections::BTreeMap<String, Vec<String>>,
     linux: usize,
     verified: usize,
     skipped: std::collections::BTreeMap<&'static str, usize>,
@@ -102,7 +103,19 @@ fn inspect(base: &Path, config: &str, part: &str) -> Report {
     let mut sets = std::collections::BTreeSet::new();
     // Limine permits whitespace before nested menu headers.
     let lines: Vec<_> = config.lines().map(str::trim).collect();
-    for entry in lines.split(|line| line.starts_with('/')).skip(1) {
+    let mut menu = lines.as_slice();
+    while let Some(start) = menu.iter().position(|line| line.starts_with('/')) {
+        let title = menu[start]
+            .trim_start_matches('/')
+            .trim_start_matches('+')
+            .trim();
+        menu = &menu[start + 1..];
+        let end = menu
+            .iter()
+            .position(|line| line.starts_with('/'))
+            .unwrap_or(menu.len());
+        let entry = &menu[..end];
+        menu = &menu[end..];
         let mut kernel = Vec::new();
         let mut modules = Vec::new();
         let mut linux = false;
@@ -142,6 +155,12 @@ fn inspect(base: &Path, config: &str, part: &str) -> Report {
                 (*valid)?;
                 paths.push(normal.to_ascii_lowercase());
             }
+            let (_, digest) = paths[0].split_once('#').expect("validated local asset");
+            report
+                .named
+                .entry(title.to_owned())
+                .or_default()
+                .push(digest.to_owned());
             sets.insert(paths);
             Ok(())
         })();
@@ -151,6 +170,13 @@ fn inspect(base: &Path, config: &str, part: &str) -> Report {
     }
     report.verified = sets.len();
     report
+}
+
+fn installed_match(report: &Report, dir: &Path, package: &str) -> bool {
+    let Some(entries) = report.named.get(package) else {
+        return false;
+    };
+    entries.len() == 1 && valid_asset(dir, &format!("boot():/vmlinuz#{}", entries[0]))
 }
 
 fn run() -> io::Result<()> {
@@ -171,6 +197,30 @@ fn run() -> io::Result<()> {
         },
     );
     println!("Linux entries parsed: {}", report.linux);
+    for item in fs::read_dir("/usr/lib/modules")? {
+        let item = item?;
+        if !item.file_type()?.is_dir() {
+            continue;
+        }
+        let dir = item.path();
+        let Ok(name) = fs::read_to_string(dir.join("pkgbase")) else {
+            continue;
+        };
+        let package = name.trim();
+        if package.is_empty()
+            || !package
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-._+".contains(&b))
+        {
+            continue;
+        }
+        let status = if installed_match(&report, &dir, package) {
+            "verified entry matches installed kernel"
+        } else {
+            "no unique verified match"
+        };
+        println!("{package}: {status}");
+    }
     for (reason, n) in report.skipped {
         println!("Skipped {n} entries: {reason}");
     }
@@ -230,6 +280,25 @@ mod tests {
         let report = inspect(&dir, &menu, "abcd");
         assert_eq!((report.linux, report.verified), (4, 4));
         assert_eq!(inspect(&dir, &menu, "").verified, 0);
+        assert!(installed_match(
+            &inspect(&dir, &nested, "abcd"),
+            &dir,
+            "Linux"
+        ));
+        assert!(!installed_match(
+            &inspect(&dir, &config, "abcd"),
+            &dir,
+            "Linux"
+        ));
+        assert!(!installed_match(&report, &dir, "Other"));
+        let installed = dir.join("installed");
+        fs::create_dir(&installed).unwrap();
+        fs::write(installed.join("vmlinuz"), b"different").unwrap();
+        assert!(!installed_match(
+            &inspect(&dir, &entry, ""),
+            &installed,
+            "Linux"
+        ));
         let unhashed = entry.replace(&format!("#{hash}"), "");
         assert_eq!(inspect(&dir, &unhashed, "").skipped["missing hash"], 1);
         fs::write(dir.join("initramfs"), b"abd").unwrap();
