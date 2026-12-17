@@ -20,11 +20,19 @@ static int respond(int n,const struct pam_message **m,struct pam_response **r,vo
 int main(void) {
     struct pam_conv conv={respond,NULL};
     pam_handle_t *p=NULL;
-    int rc=pam_start("df-fixture","df-test",&conv,&p);
+    int rc=pam_start("greetd","df-test",&conv,&p);
     if(rc!=PAM_SUCCESS)return 1;
-    rc=pam_authenticate(p,PAM_DISALLOW_NULL_AUTHTOK);
+    rc=pam_set_item(p,PAM_TTY,"tty1");
+    if(rc==PAM_SUCCESS)rc=pam_authenticate(p,PAM_DISALLOW_NULL_AUTHTOK);
     if(rc==PAM_SUCCESS)rc=pam_acct_mgmt(p,0);
+    if(rc==PAM_SUCCESS)rc=pam_setcred(p,PAM_ESTABLISH_CRED);
+    if(rc==PAM_SUCCESS){
+        rc=pam_open_session(p,0);
+        if(rc==PAM_SUCCESS)rc=pam_close_session(p,0);
+        int cleanup=pam_setcred(p,PAM_DELETE_CRED);
+        if(rc==PAM_SUCCESS)rc=cleanup;
+    }
     if(rc!=PAM_SUCCESS)fprintf(stderr,"Fixture PAM: %s\n",pam_strerror(p,rc));
-    pam_end(p,rc);
+    if(pam_end(p,rc)!=PAM_SUCCESS)return 1;
     return rc!=PAM_SUCCESS;
 }

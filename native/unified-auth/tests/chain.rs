@@ -71,8 +71,9 @@ fn send(cmd: &mut Command, bytes: &[u8]) -> bool {
 #[test]
 #[ignore = "run via tests/isolated"]
 fn isolated_chain() {
+    let uid = unsafe { libc::getuid() };
     let base = std::env::var("DF_FIXTURE").unwrap();
-    let pam = || {
+    let pam = |policy: &str| {
         let mut cmd = Command::new("/usr/bin/bwrap");
         cmd.args([
             "--unshare-all",
@@ -95,7 +96,7 @@ fn isolated_chain() {
             "--proc",
             "/proc",
             "--ro-bind",
-            &format!("{base}/etc"),
+            &format!("{base}/{policy}"),
             "/etc",
             "--ro-bind",
             &format!("{base}/pam"),
@@ -126,23 +127,35 @@ fn isolated_chain() {
             .output()
             .unwrap();
         assert!(output.status.success());
-        Binding::current(1000, 0, std::str::from_utf8(&output.stdout).unwrap()).unwrap()
+        Binding::current(uid, 0, std::str::from_utf8(&output.stdout).unwrap()).unwrap()
     };
-    assert!(!send(&mut pam(), b"invalid-fixture"));
-    assert!(!send(&mut pam(), b"fixture-pass\nextra"));
+    assert!(!send(&mut pam("etc"), b"invalid-fixture"));
+    assert!(!send(&mut pam("etc"), b"fixture-pass\nextra"));
+    for policy in ["account", "session"] {
+        assert!(!send(&mut pam(policy), b"fixture-pass"));
+    }
+    assert!(send(&mut pam("etc"), b"fixture-pass"));
     assert!(!disk(b"invalid-fixture", 0));
     assert!(disk(b"recovery-fixture", 1));
     assert!(Ticket::interactive(binding(), secret(b"recovery-fixture"), disk).is_err());
     enrollment::create(
         &std::fs::File::open(&base).unwrap(),
-        B.uid,
+        uid,
         &secret(b"fixture-pass"),
         &secret(b"fixture-keyring"),
     )
     .unwrap();
     let ticket = Ticket::interactive(binding(), secret(b"fixture-pass"), disk).unwrap();
-    let login = ticket.authenticate_helper(binding(), pam()).unwrap();
+    let login = ticket.authenticate_helper(binding(), pam("etc")).unwrap();
     let key = enrollment::unlock(&std::fs::File::open(&base).unwrap(), login).unwrap();
+    if std::env::var_os("DF_TEST_SYSTEMD").is_some() {
+        let encrypted = key.systemd_credential().unwrap();
+        std::fs::File::create_new(format!("{base}/credential.enc"))
+            .unwrap()
+            .write_all(&encrypted)
+            .unwrap();
+        return;
+    }
     let mut daemon = Command::new("/usr/lib/oo7-daemon")
         .arg("--login")
         .stdin(Stdio::piped())

@@ -71,3 +71,40 @@ pub fn unlock(dir: &File, login: VerifiedLogin) -> io::Result<KeyringSecret> {
         .keyring(&blob)
         .map_err(|_| io::ErrorKind::InvalidData.into())
 }
+
+impl KeyringSecret {
+    /// Encrypt for the authenticated user's systemd manager. The caller must
+    /// already run as that user. The expiry bounds import, not service lifetime.
+    pub fn systemd_credential(self) -> io::Result<Vec<u8>> {
+        use std::process::{Command, Stdio};
+        let uid = u32::from_le_bytes(self.0.bytes()[..4].try_into().unwrap());
+        // SAFETY: the UID getters take no arguments.
+        if uid == 0 || unsafe { libc::geteuid() != uid || libc::getuid() != uid } {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let mut child = Command::new("/usr/bin/timeout")
+            .env_clear()
+            .args([
+                "--kill-after=1s",
+                "8s",
+                "/usr/bin/systemd-creds",
+                "encrypt",
+                "--user",
+                "--name=oo7.keyring-encryption-password",
+                "--not-after=+60s",
+                "-",
+                "-",
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let sent = self.deliver(child.stdin.take().unwrap());
+        let output = child.wait_with_output()?;
+        sent?;
+        if !output.status.success() || output.stdout.is_empty() {
+            return Err(io::Error::other("oo7 credential encryption failed"));
+        }
+        Ok(output.stdout)
+    }
+}

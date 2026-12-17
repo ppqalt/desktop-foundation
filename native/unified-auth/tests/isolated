@@ -8,12 +8,24 @@ trap 'rm -rf -- "$DF_FIXTURE"' EXIT
 base=$DF_FIXTURE
 cc -Wall -Werror tests/pam.c -lpam -o "$base/pam"
 mkdir -p "$base/etc/pam.d"
-printf 'df-test:x:1000:1000::/:/bin/sh\nroot:x:0:0::/:/bin/sh\n' >"$base/etc/passwd"
+printf 'df-test:x:%s:%s::/:/bin/sh\nroot:x:0:0::/:/bin/sh\n' "$(id -u)" "$(id -g)" >"$base/etc/passwd"
 printf 'df-test:%s:19000:0:99999:7:::\n' "$(printf fixture-pass | openssl passwd -6 -stdin)" >"$base/etc/shadow"
-printf 'auth required pam_unix.so nodelay\naccount required pam_unix.so\n' >"$base/etc/pam.d/df-fixture"
+cp ../../session/greetd/pam-greetd "$base/etc/pam.d/greetd"
+printf 'auth required pam_unix.so nodelay\naccount required pam_unix.so\nsession required pam_unix.so\n' >"$base/etc/pam.d/system-local-login"
+for stage in account session; do
+    cp -R "$base/etc" "$base/$stage"
+    printf '%s required pam_deny.so\n' "$stage" >>"$base/$stage/pam.d/system-local-login"
+done
 truncate -s 32M "$base/disk"
 printf fixture-pass | cryptsetup luksFormat --type luks2 --batch-mode --key-file - "$base/disk"
 cryptsetup luksAddKey --batch-mode --key-slot 1 --key-file <(printf fixture-pass) "$base/disk" <(printf recovery-fixture)
+if [[ ${1:-} == --systemd ]]; then
+    original_runtime=$XDG_RUNTIME_DIR
+    original_bus=$DBUS_SESSION_BUS_ADDRESS
+    export DF_TEST_SYSTEMD=1
+else
+    unset DF_TEST_SYSTEMD
+fi
 export HOME=$base XDG_RUNTIME_DIR=$base XDG_DATA_HOME=$base/data XDG_CONFIG_HOME=$base/config
 unset WAYLAND_DISPLAY DISPLAY OO7_PAM_SOCKET CREDENTIALS_DIRECTORY
 dbus-run-session -- bash -eu -c '
@@ -27,3 +39,17 @@ done
 printf fixture-item | timeout 6 secret-tool store --label=fixture df unified
 '
 timeout 40 dbus-run-session -- "$bin" --ignored --exact isolated_chain
+
+if [[ ${1:-} == --systemd ]]; then
+    # Return to the original user manager only to launch an isolated unit.
+    (
+        export XDG_RUNTIME_DIR=$original_runtime DBUS_SESSION_BUS_ADDRESS=$original_bus
+        systemd-run --user --wait --collect --pipe -p RuntimeMaxSec=25s \
+            -p NoNewPrivileges=yes -p PrivateNetwork=yes -p PrivateDevices=yes \
+            -p "LoadCredentialEncrypted=oo7.keyring-encryption-password:$base/credential.enc" \
+            --setenv="DF_FIXTURE=$base" --setenv="HOME=$base" \
+            --setenv="XDG_DATA_HOME=$base/data" --setenv="XDG_CONFIG_HOME=$base/config" \
+            --setenv="XDG_RUNTIME_DIR=$base" \
+            /usr/bin/dbus-run-session -- "$PWD/tests/credential-session"
+    )
+fi

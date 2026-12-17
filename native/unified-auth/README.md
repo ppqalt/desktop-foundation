@@ -101,3 +101,20 @@ The fixture uses a disposable PID namespace and Bubblewrap's die-with-parent.
 Only a trusted caller may select the command. A zero exit status is meaningful
 only for the intended helper. No IPC service accepts commands or tickets.
 This exercises a child process on the same root, not a switch-root transition.
+
+## Packaged oo7 integration test
+
+Run `tests/isolated --systemd` from a regular account with a running systemd
+user manager and systemd-creds support. Both modes copy DF's greetd PAM
+template into a private root, substitute a fixture system-local-login stack,
+and exercise authentication, account checks, credential establishment,
+session open/close and cleanup. Denial at either account or session must
+prevent success. The test driver does not run greetd or launch a real desktop.
+
+The systemd mode encrypts the independent fixture password for the current
+UID with a 60-second import deadline. A transient service loads that encrypted
+credential and runs packaged oo7 without --login on a private session bus.
+The test checks the bus owner PID, reads a pre-existing item, writes another
+and reads it back. The normal user unit is never stopped or reconfigured.
+The test does not establish restart ordering or live session integration.
+Import expiry does not revoke a credential after a service has loaded it.
