@@ -37,12 +37,19 @@ private on encrypted storage. The test only holds it in memory.
 The Rust allocations for secret material use dedicated locked, non-dumpable,
 wipe-on-fork pages. These protections do not cover PAM, cryptsetup, oo7,
 external buffers or kernel pipes. The ticket is consumed on the first attempt.
-Its lifetime check uses boot time including suspend. Expiry is checked on use,
-not by an active erasure timer.
+An expiry worker drops the pending password after 90 seconds of boot time,
+including suspend. It checks the kernel suspend-success counter at most
+250 ms apart while scheduled. Missing or unreadable counters fail closed.
+Dropping the pending ticket cancels and joins the worker. A callback already
+borrowing the password prevents erasure until it returns, so the caller must
+bound PAM execution. Results that cross the deadline or a detected suspend
+are rejected. This does not yet detect every hibernation or restore path.
 
 ## Production boundary
 
-The fixture supplies trusted binding values and verification callbacks. They
+The fixture now reads the live kernel boot ID and the temporary LUKS2 UUID
+at issuance and consumption. It supplies the fixture UID, enrolled slot and
+verification callbacks. They
 are not evidence of a real encrypted boot. Do not expose them as IPC inputs.
 A production caller must establish the interactive origin of the successful
 root unlock and bind the actual boot ID, volume UUID, keyslot and enrolled

@@ -121,13 +121,21 @@ fn isolated_chain() {
             pw,
         )
     };
+    let binding = || {
+        let output = Command::new("cryptsetup")
+            .args(["luksUUID", &format!("{base}/disk")])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        Binding::current(1000, 0, std::str::from_utf8(&output.stdout).unwrap()).unwrap()
+    };
     assert!(!pam(b"invalid-fixture"));
     assert!(!disk(b"invalid-fixture", 0));
     assert!(disk(b"recovery-fixture", 1));
-    assert!(Ticket::interactive(B, secret(b"recovery-fixture"), disk).is_err());
+    assert!(Ticket::interactive(binding(), secret(b"recovery-fixture"), disk).is_err());
     let wrapped = wrap(B.uid, &secret(b"fixture-pass"), &secret(b"fixture-keyring")).unwrap();
-    let ticket = Ticket::interactive(B, secret(b"fixture-pass"), disk).unwrap();
-    let login = ticket.authenticate(B, pam).unwrap();
+    let ticket = Ticket::interactive(binding(), secret(b"fixture-pass"), disk).unwrap();
+    let login = ticket.authenticate(binding(), pam).unwrap();
     let key = login.keyring(&wrapped).unwrap();
     let mut daemon = Command::new("/usr/lib/oo7-daemon")
         .arg("--login")

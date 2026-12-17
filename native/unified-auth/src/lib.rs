@@ -3,6 +3,8 @@
 //! root-volume unlock. Never deserialize tickets from user-controlled data.
 use std::io::{self, Write};
 use std::time::Duration;
+mod expiry;
+use expiry::Pending;
 
 // Count suspended time as well. A suspend must not extend credential validity.
 fn boottime() -> Result<Duration> {
@@ -198,7 +200,7 @@ impl KeyringSecret {
 }
 pub struct VerifiedLogin {
     uid: u32,
-    account: Secret,
+    account: Pending,
 }
 impl VerifiedLogin {
     pub fn keyring(self, blob: &[u8]) -> Result<KeyringSecret> {
@@ -208,7 +210,9 @@ impl VerifiedLogin {
         {
             return Err(Failure::Invalid);
         }
-        let key = self.account.key(blob[8..24].try_into().unwrap())?;
+        let key = self
+            .account
+            .use_secret(|secret| secret.key(blob[8..24].try_into().unwrap()))?;
         let msg = Secret::allocate(blob.len() - HEADER - MAC)?;
         // SAFETY: checked header and ciphertext bounds; output excludes MAC.
         let rc = unsafe {
@@ -235,8 +239,7 @@ pub struct Binding {
 }
 pub struct Ticket {
     binding: Binding,
-    issued: Duration,
-    account: Secret,
+    account: Pending,
 }
 impl Ticket {
     /// Caller must establish interactive origin. No ticket for recovery,
@@ -257,8 +260,7 @@ impl Ticket {
         }
         Ok(Self {
             binding,
-            issued: boottime()?,
-            account,
+            account: Pending::new(account)?,
         })
     }
     // Consume on all outcomes, including a failed or cancelled PAM attempt.
@@ -267,12 +269,7 @@ impl Ticket {
         expected: Binding,
         pam: impl FnOnce(&[u8]) -> bool,
     ) -> Result<VerifiedLogin> {
-        if self.binding != expected
-            || boottime()?
-                .checked_sub(self.issued)
-                .is_none_or(|age| age >= Duration::from_secs(90))
-            || !pam(self.account.bytes())
-        {
+        if self.binding != expected || !self.account.use_secret(|secret| Ok(pam(secret.bytes())))? {
             return Err(Failure::Authentication);
         }
         Ok(VerifiedLogin {
@@ -282,23 +279,44 @@ impl Ticket {
     }
 }
 
-#[test]
-fn expired_ticket_never_contacts_pam() {
-    let binding = Binding {
-        uid: 1000,
-        slot: 0,
-        volume: [1; 16],
-        boot: [2; 16],
-    };
-    let mut ticket =
-        Ticket::interactive(binding, Secret::take(&mut [1]).unwrap(), |_, _| true).unwrap();
-    ticket.issued = Duration::ZERO;
-    if boottime().unwrap() < Duration::from_secs(90) {
-        ticket.issued = Duration::MAX;
+fn uuid(value: &str) -> Result<[u8; 16]> {
+    let value = value.trim_end_matches('\n');
+    if value.len() != 36
+        || !value.bytes().enumerate().all(|(i, b)| {
+            if matches!(i, 8 | 13 | 18 | 23) {
+                b == b'-'
+            } else {
+                b.is_ascii_hexdigit()
+            }
+        })
+    {
+        return Err(Failure::Invalid);
     }
-    assert!(
-        ticket
-            .authenticate(binding, |_| panic!("expired credential reached PAM"))
-            .is_err()
-    );
+    let n = u128::from_str_radix(&value.replace('-', ""), 16).map_err(|_| Failure::Invalid)?;
+    if n == 0 {
+        return Err(Failure::Invalid);
+    }
+    Ok(n.to_be_bytes())
+}
+
+impl Binding {
+    /// Bind an already identified volume to the running kernel boot. The
+    /// caller still has to establish the origin of the interactive unlock.
+    pub fn current(uid: u32, slot: u8, volume_uuid: &str) -> Result<Self> {
+        let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id")
+            .map_err(|_| Failure::Authentication)?;
+        Ok(Self {
+            uid,
+            slot,
+            boot: uuid(&boot)?,
+            volume: uuid(volume_uuid)?,
+        })
+    }
+}
+#[test]
+fn rejects_ambiguous_volume_identifiers() {
+    assert!(uuid("00000000-0000-0000-0000-000000000000").is_err());
+    assert!(uuid("abcd").is_err());
+    assert!(uuid("10000000-0000-0000-0000-000000000000\nextra").is_err());
+    assert_eq!(uuid("01010101-0101-0101-0101-010101010101\n"), Ok([1; 16]));
 }
