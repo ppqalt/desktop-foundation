@@ -388,8 +388,10 @@ ShellRoot {
                 }
             })
     }
+    LockFade { id: lockFade }
     IpcHandler {
         id: foundationIpc
+        function beginLockFade(): void { lockFade.begin(); }
         target: "foundation"
         function toggleMedia(): string {
             return mediaControl.toggle();

@@ -109,7 +109,16 @@ fn fallback() -> Result<()> {
     Ok(())
 }
 fn serve(root: &Path) -> Result<()> {
-    if crate::authentication_ui::runtime_check(root, false).is_err() {
+    // The full offscreen wallpaper probe runs at install/update. Avoid loading
+    // a second QML engine before every lock. Real scene failures still fall back.
+    if process::checked(
+        &["quickshell".into(), "--private-check-compat".into()],
+        None,
+        Duration::from_secs(1),
+        true,
+    )
+    .is_err()
+    {
         return fallback();
     }
     // This is its own Quickshell configuration: ordinary shell reloads/crashes
@@ -220,6 +229,12 @@ fn ensure(root: &Path) -> Result<()> {
             "Session lock requires swaylock for secure recovery",
         ));
     }
+    // Best-effort decoration only. Never wait for the desktop shell before
+    // asking the independent lock service to secure the compositor.
+    let shell = root.to_path_buf();
+    let _ = std::thread::Builder::new().spawn(move || {
+        let _ = crate::shell::call_now(&shell, &["beginLockFade".into()]);
+    });
     systemctl(&["start", "desktop-foundation-lock.service"])?;
     // Coverage is already compositor-enforced. This advisory stop only avoids
     // rendering an ordinary screensaver underneath the secure locker.

@@ -34,6 +34,37 @@ def imports(base):
 
 
 class LockPresentation(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("quickshell"), "Quickshell required")
+    def test_desktop_fade_expires_without_locker(self):
+        with tempfile.TemporaryDirectory(prefix="df-fade-") as tmp:
+            base = Path(tmp)
+            (base/"theme").symlink_to(ROOT/"shell/theme")
+            (base/"components").mkdir()
+            # Offscreen Qt has no layer shell. Substitute only window plumbing.
+            source = (ROOT/"shell/components/LockFade.qml").read_text()
+            source = source.replace("PanelWindow {", "Window { visible: true; width: 320; height: 240")
+            source = "\n".join(line for line in source.splitlines() if not line.strip().startswith(
+                ("anchors {", "screen:", "exclusionMode:", "WlrLayershell.", "mask:")))
+            (base/"components/LockFade.qml").write_text(source)
+            (base/"shell.qml").write_text('''import QtQuick
+import Quickshell
+import "components"
+ShellRoot {
+    LockFade { id: fade }
+    Timer { interval: 20; running: true; onTriggered: fade.begin() }
+    Timer { interval: 250; running: true; onTriggered: {
+        if (!fade.running) Qt.exit(3);
+        fade.begin();
+    } }
+    Timer { interval: 740; running: true; onTriggered: Qt.exit(fade.running ? 4 : 0) }
+}''')
+            env = environment(base)
+            env.update(QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software", DF_REDUCED_MOTION="0")
+            result = subprocess.run(["quickshell", "--no-color", "--path", tmp],
+                                    env=env, text=True, capture_output=True, timeout=5)
+            self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+            self.assertNotIn("Error:", result.stdout)
+
     def test_masking_keyboard_clear_and_shared_gallery_component(self):
         if not shutil.which('quickshell'):
             if os.environ.get('DF_REQUIRE_QML_TESTS'):
@@ -75,7 +106,7 @@ ShellRoot {
      const pulse=keyboard.findChild(content,"lockPerimeter");
      check(field.parent.opacity===0 && pulse.visible && pulse.role==="on_surface","Expected outline only");
      keyboard.keyClick(Qt.Key_Backspace);
-     check(!content.hasResponse && pulse.role==="primary","Delete feedback failed");
+     check(!content.hasResponse && pulse.role==="delete" && pulse.ink.r>0.95 && pulse.ink.g<0.4 && pulse.fraction===0.125,"Delete feedback failed");
      keyboard.keyClick(Qt.Key_A);
      keyboard.keyClick(Qt.Key_Return);
     }

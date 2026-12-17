@@ -89,6 +89,7 @@ exit_ms = 220
 [login.behaviour]
 show_authentication = false
 [lock.animation]
+enter_ms = 220
 exit_ms = 220
 [lock.behaviour]
 # Set true to show the masked field instead of outline feedback.

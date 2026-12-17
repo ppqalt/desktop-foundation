@@ -13,7 +13,7 @@ Item {
     property bool perimeterFeedback: false
     property int pulseDuration: 160
     function inputPulse(deleting: bool): void {
-        pulse.flash(deleting ? "primary" : "on_surface");
+        pulse.flash(deleting ? "delete" : "on_surface");
     }
     property string prompt: "Password"
     property string hostname: ""
@@ -50,7 +50,8 @@ Item {
     readonly property var wallpaperSettings: Object.assign({}, defaults.wallpaper, settings.wallpaper ?? {})
     readonly property bool hasResponse: password.text.length > 0
     readonly property real fitScale: Math.max(0.01, Math.min(1, (width - 2 * movement.safe_margin - 16) / composition.width, (height - 2 * movement.safe_margin - 16) / Math.max(1, composition.height)))
-    readonly property real presence: active && entered && !finishing ? 1 : 0
+    property bool presentationReady: true
+    readonly property real presence: active && presentationReady && entered && !finishing ? 1 : 0
     readonly property real fieldProgress: revealed ? 1 : 0
     property real renderedPresence: 0
     property real renderedField: fieldProgress
@@ -351,6 +352,7 @@ Item {
                             Accessible.name: root.prompt
                             Keys.onPressed: event => {
                                 deleting = event.key === Qt.Key_Backspace || event.key === Qt.Key_Delete;
+                                if (deleting && root.perimeterFeedback && !text.length) root.inputPulse(true);
                                 root.interacted(false);
                             }
                             Keys.onReturnPressed: if (!root.busy && text.length > 0) root.submitted()
@@ -386,7 +388,9 @@ Item {
         anchors.margins: -4
         z: 2
         property real position: 0
-        property string role: ""
+        property string role: "on_surface"
+        readonly property color ink: role === "delete" ? "#ff424d" : root.color(role)
+        readonly property real fraction: role === "error" ? 1 : role === "delete" ? 1/8 : 1/16
         visible: root.perimeterFeedback && opacity > 0
         opacity: 0
         function flash(nextRole: string): void {
@@ -399,7 +403,7 @@ Item {
         }
         Timer {
             id: hold
-            interval: pulse.role === "error" ? 600 : 250
+            interval: pulse.role === "error" ? 600 : pulse.role === "delete" ? 380 : 250
             onTriggered: fade.restart()
         }
         NumberAnimation {
@@ -436,10 +440,10 @@ Item {
                 return [4+(flip ? w-a : a), 4+(flip ? h-b : b)];
             }
             ctx.beginPath();
-            ctx.strokeStyle = root.color(role);
-            ctx.lineWidth = 5;
+            ctx.strokeStyle = ink;
+            ctx.lineWidth = role === "delete" ? 7 : 5;
             ctx.lineCap = "round";
-            const span = role === "error" ? length : length/16;
+            const span = length * fraction;
             for (let i = 0; i <= Math.ceil(span); ++i) {
                 const p = point(position*length + Math.min(i, span));
                 if (i === 0) ctx.moveTo(p[0],p[1]);

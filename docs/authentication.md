@@ -18,6 +18,12 @@ any crypttab changes made by earlier versions. Existing display managers and
 ## Desktop lock
 
 Super+L calls `scripts/lock-screen lock`; Super+Right still focuses right.
+A 120 ms desktop fade runs concurrently with the independent lock request
+when the desktop shell is available. It cannot accept input or confirm a lock
+and expires after 600 ms even if the locker fails. The secure surface starts
+black, then fades in over 220 ms after compositor confirmation and settings
+load (bounded to 350 ms). The locker checks Quickshell compatibility directly
+instead of starting another QML scene first.
 The user service runs only while locked. `shell/lock.qml` runs independently of
 the ordinary shell, disables file reloads, and uses `WlSessionLock` rather than
 an overlay. Niri's `secure` acknowledgement is required before service readiness.
@@ -30,7 +36,7 @@ and are never sent through command lines, IPC, environment variables or logs.
 Login and lock default to outline feedback. Set `show_authentication = true` in
 `[login.behaviour]` or `[lock.behaviour]` to restore the masked field.
 Typing lights a short random stretch of the clock
-outline. Deletion uses the accent color and failure flashes the entire outline.
+outline. Deletion flashes a wider, brighter red segment and failure flashes the entire outline.
 The masked input stays focused without showing a box or character count.
 Account selection and additional login prompts remain visible.
 

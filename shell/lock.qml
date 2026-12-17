@@ -11,6 +11,7 @@ ShellRoot {
     property string failure: ""
     property var responseSource: null
     property int clearEpoch: 0
+    property bool confirmed: false
     property bool authenticated: false
     property bool finishing: false
     property bool sleeping: false
@@ -60,6 +61,12 @@ ShellRoot {
         function ensureLocked(): string {
             // Lock-only IPC: a repeated shortcut can cancel dismissal but can
             // never authenticate or release the compositor lock.
+            // The first acknowledgement follows systemd readiness. Keep any
+            // input already received while the initial fade was running.
+            if (sessionLock.secure && !root.confirmed && !auth.active && !root.finishing) {
+                root.confirmed = true;
+                return "secure";
+            }
             finish.stop(); quitLater.stop();
             auth.abort();
             root.clearEpoch++;
@@ -109,7 +116,10 @@ ShellRoot {
         }
         WlSessionLockSurface {
             id: surface
-            color: Qt.rgba(Material.colors.surface.r, Material.colors.surface.g, Material.colors.surface.b, 1)
+            color: "black"
+            // Bound the wait for configuration. A failed reader must never
+            // leave an otherwise functioning locker permanently black.
+            Timer { id: settingsDeadline; interval: 350; running: true }
             property var snapshot: ({})
             property var sourcePaths: []
             Process {
@@ -156,6 +166,7 @@ ShellRoot {
                 finishingDuration: root.exitDuration
                 sleeping: root.sleeping
                 active: surface.visible
+                presentationReady: sessionLock.secure && (surface.snapshot.schema === 1 || !settingsDeadline.running)
                 accountName: Quickshell.env("USER")
                 errorText: root.failure
                 busy: root.finishing || (auth.active && !auth.responseRequired)
