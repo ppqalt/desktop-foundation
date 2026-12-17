@@ -108,7 +108,7 @@ ShellRoot {
     }
     Timer {
         id: launchDelay
-        interval: root.launchFadeDuration
+        interval: root.launchFadeDuration > 0 ? root.launchFadeDuration + 90 : 0
         onTriggered: {
             if (Greetd.state === GreetdState.ReadyToLaunch)
                 {

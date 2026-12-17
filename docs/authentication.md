@@ -45,7 +45,7 @@ unlock a real session. Semantic colors, Google Sans Flex, shared input/button
 components and reduced-motion timing are reused. The entire scene fades to black after success.
 The covering lock surface remains opaque until the protocol unlock.
 
-The experimental `desktop_reveal = true` in `[lock.animation]` stages a black
+The default `desktop_reveal = true` in `[lock.animation]` stages a black
 layer behind the lock after PAM succeeds. On unlock it holds black for 90 ms
 and fades out over 560 ms. The desktop receives input during this visual
 transition. Reduced motion skips the reveal. Set the option to false to
@@ -81,10 +81,13 @@ user-session guarantee.
 
 ## Native login transition
 
-The greeter fades its authentication scene before handing off to greetd. The
-login fade takes 950 ms on entry and 420 ms on exit and can be overridden in `[login.animation]` or
-for an output. Unlock fades out over 420 ms. On startup, patched Niri
-fades the existing static or video wallpaper layer in over 220 ms. To disable
+Login and lock inherit the same 520 ms entrance and 420 ms exit from
+`[shared.animation]`. Stage and monitor overrides remain available.
+After fading to black, the greeter holds for 90 ms before launching the
+session. Compositor startup adds time to this pause. A zero exit duration
+also skips the pause. Where Niri supports it, DF sets a 560 ms startup fade
+for static and video wallpaper layers to match the desktop reveal on unlock.
+Login starts a new session, so applications can appear independently. To disable
 that fade for a particular layer, set `map-fade-ms 0` in a matching layer rule.
 Niri's global animation disable also skips it. The optional login clock uses
 its normal shell animation after the wallpaper layer appears, with a fallback

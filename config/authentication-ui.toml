@@ -50,8 +50,9 @@ maintenance = false
 reboot = false
 session = false
 [shared.animation]
-enter_ms = 800
-exit_ms = 650
+# Shared by login and lock unless overridden per stage.
+enter_ms = 520
+exit_ms = 420
 reveal_ms = 400
 wallpaper_ms = 500
 easing = "expressive"
@@ -83,17 +84,11 @@ hardware_decode = true
 muted = true
 color = "#000000"
 [boot]
-[login.animation]
-enter_ms = 950
-# The greeter finishes this fade before starting the native compositor.
-exit_ms = 420
 [login.behaviour]
 show_authentication = false
 [lock.animation]
-# Experimental fade through black on successful unlock.
+# Fade through black into the desktop after authentication.
 desktop_reveal = true
-enter_ms = 520
-exit_ms = 420
 [lock.behaviour]
 # Set true to show the masked field instead of outline feedback.
 show_authentication = false

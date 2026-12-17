@@ -394,6 +394,7 @@ pub fn niri(root: &Path, profile: &str, semantic: Option<&Value>) -> Result<Stri
         text.push_str(&format!("include {}\n", quoted(&host.to_string_lossy())));
     }
     text = crate::niri_features::with_live_overview(&text, oled)?;
+    text = crate::niri_features::with_desktop_reveal(text);
     crate::niri_features::combine(
         &crate::niri_features::render(root, profile)?,
         &text.replace("} ", "}; "),

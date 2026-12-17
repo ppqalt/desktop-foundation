@@ -96,8 +96,8 @@ settings!(Information {
 });
 settings!(Animation {
     desktop_reveal: bool = false,
-    enter_ms: u32 = 800,
-    exit_ms: u32 = 650,
+    enter_ms: u32 = 520,
+    exit_ms: u32 = 420,
     reveal_ms: u32 = 400,
     wallpaper_ms: u32 = 500,
     easing: String = "expressive".into(),
@@ -645,6 +645,16 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn shipped_login_and_lock_use_matching_fades() {
+        let config = include_str!("../../../config/authentication-ui.toml");
+        for stage in [Stage::Login, Stage::Lock] {
+            let settings = resolve(toml::from_str(config).unwrap(), stage, "").unwrap();
+            let animation = settings.animation;
+            assert_eq!((animation.enter_ms, animation.exit_ms), (520, 420));
+            assert_eq!(animation.desktop_reveal, stage == Stage::Lock);
+        }
+    }
     #[test]
     fn desktop_reveal_is_scoped_to_the_lock() {
         let document = || {

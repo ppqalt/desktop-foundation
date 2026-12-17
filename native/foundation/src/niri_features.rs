@@ -573,6 +573,17 @@ const LIVE_OVERVIEW_OLED_MARKER: &str = "// DF live overview backdrop disabled f
 const LIVE_OVERVIEW_RULE: &str =
     "layer-rule { match namespace=\"^mpvpaper$\"; overview-backdrop true; }\n";
 
+// Keep the stock compositor recovery path free of DF-only layer properties.
+// User layer rules follow this default and can override it.
+pub fn with_desktop_reveal(source: String) -> String {
+    const RULE: &str = "layer-rule { match namespace=\"^(wallpaper|mpvpaper)$\" layer=\"background\" at-startup=true; map-fade-ms 560; }\n";
+    if supports_layer_rule(RULE) {
+        format!("{RULE}{source}")
+    } else {
+        source
+    }
+}
+
 fn live_overview_supported() -> bool {
     if std::env::var_os("NIRI_SOCKET").is_none()
         || !layer_slide_request(&serde_json::json!("OverviewBackdrop"))
@@ -580,6 +591,10 @@ fn live_overview_supported() -> bool {
     {
         return false;
     }
+    supports_layer_rule(LIVE_OVERVIEW_RULE)
+}
+
+fn supports_layer_rule(rule: &str) -> bool {
     process::checked(
         &[
             "niri".into(),
@@ -587,7 +602,7 @@ fn live_overview_supported() -> bool {
             "-c".into(),
             "/dev/stdin".into(),
         ],
-        Some(LIVE_OVERVIEW_RULE.as_bytes().to_vec()),
+        Some(rule.as_bytes().to_vec()),
         Duration::from_secs(2),
         true,
     )
