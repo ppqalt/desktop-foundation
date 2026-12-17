@@ -49,7 +49,7 @@ Item {
     readonly property real fitScale: Math.max(0.01, Math.min(1, (width - 2 * movement.safe_margin - 16) / composition.width, (height - 2 * movement.safe_margin - 16) / Math.max(1, composition.height)))
     readonly property real presence: active && entered && !finishing ? 1 : 0
     readonly property real fieldProgress: revealed ? 1 : 0
-    property real renderedPresence: presence
+    property real renderedPresence: 0
     property real renderedField: fieldProgress
     readonly property alias motion: wander
     readonly property alias glassFrame: composition
@@ -115,13 +115,18 @@ Item {
         if (revealed) password.forceActiveFocus(Qt.OtherFocusReason);
         restartSleep();
     }
-    Behavior on renderedPresence {
-        NumberAnimation {
-            duration: root.finishing ? root.finishingDuration : root.animation.enter_ms
-            easing.type: root.finishing ? Easing.InOutQuart : Easing.OutQuint
-        }
+    NumberAnimation {
+        id: sceneFade
+        target: root
+        property: "renderedPresence"
     }
-    onPresenceChanged: renderedPresence = presence
+    onPresenceChanged: {
+        sceneFade.stop();
+        sceneFade.duration = finishing ? finishingDuration : animation.enter_ms;
+        sceneFade.easing.type = finishing ? Easing.InOutQuart : Easing.OutQuint;
+        sceneFade.to = presence;
+        sceneFade.start();
+    }
     Behavior on renderedField {
         NumberAnimation {
             duration: root.animation.reveal_ms
@@ -187,8 +192,7 @@ Item {
         color: Qt.rgba(1, 1, 1, root.appearance.frame_opacity)
         border.width: root.appearance.frame_outline_width
         border.color: Qt.rgba(1, 1, 1, root.appearance.frame_outline_opacity)
-        opacity: root.renderedPresence
-        scale: root.fitScale * (root.animation.scale + (1 - root.animation.scale) * root.renderedPresence)
+        scale: root.fitScale
         transformOrigin: Item.Center
         visible: root.active && !root.sleeping
         Item {
@@ -275,7 +279,7 @@ Item {
                 id: authentication
                 width: parent.width
                 height: authenticationBody.height
-                opacity: root.perimeterFeedback ? 0 : root.renderedField
+                opacity: root.perimeterFeedback ? 0 : (root.authenticationVisible ? 1 : root.renderedField)
                 enabled: root.revealed && !root.busy
                 clip: true
                 Column {
@@ -354,8 +358,9 @@ Item {
             }
             Text {
                 width: parent.width
-                visible: root.errorText.length > 0 || root.busy
-                text: root.busy ? "…" : root.errorText
+                objectName: "authenticationError"
+                visible: root.errorText.length > 0 && !root.busy
+                text: root.errorText
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
                 horizontalAlignment: Text.AlignHCenter
@@ -365,6 +370,15 @@ Item {
                 Accessible.role: root.errorText.length ? Accessible.AlertMessage : Accessible.StaticText
             }
         }
+    }
+    // Fade the complete scene without ever making the secure window transparent.
+    Rectangle {
+        objectName: "authenticationFade"
+        anchors.fill: parent
+        z: 10
+        color: "black"
+        opacity: 1 - root.renderedPresence
+        visible: opacity > 0
     }
     Timer {
         interval: 1000

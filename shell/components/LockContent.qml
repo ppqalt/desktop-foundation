@@ -5,7 +5,7 @@ import "../theme"
 AuthScene {
     id: root
     palette: ({ primary: Material.colors.primary, on_primary: Material.colors.on_primary, surface: Material.colors.surface, on_surface: Material.colors.on_surface, on_surface_variant: Material.colors.on_surface_variant, outline: Material.colors.outline, error: Material.colors.error })
-    perimeterFeedback: prompt === "Password"
+    perimeterFeedback: !authenticationVisible && prompt === "Password"
     onInputPulse: deleting => pulse.flash(deleting ? "primary" : "on_surface")
     onErrorTextChanged: if (errorText.length && perimeterFeedback) pulse.flash("error")
 

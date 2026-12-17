@@ -88,5 +88,9 @@ color = "#000000"
 exit_ms = 220
 [login.behaviour]
 show_authentication = true
-[lock]
+[lock.animation]
+exit_ms = 220
+[lock.behaviour]
+# Set false for outline-only feedback.
+show_authentication = true
 [monitors]

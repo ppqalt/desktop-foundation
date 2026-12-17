@@ -59,7 +59,7 @@ ShellRoot {
     const field=keyboard.findChild(content,"lockPassword");
     if (!field) throw new Error("Missing password field");
     function check(value, message) { if (!value) throw new Error(message); }
-    if (window.step===0) { content.focusPassword(); keyboard.keyClick(Qt.Key_A); }
+    if (window.step===0) { content.authenticationVisible=false; content.focusPassword(); keyboard.keyClick(Qt.Key_A); }
     if (window.step===1) {
      check(field.text.length===1,"Keyboard input was not delivered");
      check(field.echoMode===TextInput.Password && field.passwordMaskDelay===0,"Unmasked password");
@@ -76,7 +76,22 @@ ShellRoot {
      keyboard.keyClick(Qt.Key_B); keyboard.keyClick(Qt.Key_Escape);
     }
     if (window.step===3) { check(!content.hasResponse,"Escape retained input"); keyboard.keyClick(Qt.Key_C); content.clearEpoch++; }
-    if (window.step===4) { check(!content.hasResponse,"Global clear failed"); console.log("DF_LOCK_UI_PASS"); Qt.quit(); }
+    if (window.step===4) { check(!content.hasResponse,"Global clear failed");
+     content.errorText=""; content.authenticationVisible=true; content.focusPassword();
+     keyboard.keyClick(Qt.Key_A);
+     check(!content.perimeterFeedback && field.parent.parent.parent.opacity===1,"Login field missing");
+     content.busy=true;
+     check(!keyboard.findChild(content,"authenticationError").visible,"Unexpected busy label");
+     content.finishingDuration=220; content.finishing=true;
+    }
+    if (window.step===5) {
+     const fade=keyboard.findChild(content,"authenticationFade");
+     check(fade.width===content.width && fade.height===content.height && fade.opacity>0 && fade.opacity<1,"Missing full screen fade");
+     check(content.glassFrame.opacity===1 && content.glassFrame.scale===content.fitScale,"Independent capsule animation");
+    }
+    if (window.step===6) {
+     check(keyboard.findChild(content,"authenticationFade").opacity===1,"Fade did not finish");
+     console.log("DF_LOCK_UI_PASS"); Qt.quit(); }
     window.step++;
    }
   }

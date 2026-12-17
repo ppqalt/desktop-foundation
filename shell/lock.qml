@@ -16,7 +16,7 @@ ShellRoot {
     property bool sleeping: false
     property bool desiredSleep: false
     property int displaySleepSeconds: 300
-    property int exitDuration: 650
+    property int exitDuration: 220
     function activity(): void {
         if (root.sleeping || root.desiredSleep) requestPower(false);
         if (root.displaySleepSeconds > 0) displaySleep.restart();
@@ -124,7 +124,7 @@ ShellRoot {
                             surface.snapshot = value;
                             surface.sourcePaths = value.sources ?? [];
                             root.displaySleepSeconds = value.settings.oled?.display_sleep_seconds ?? 300;
-                            root.exitDuration = value.settings.animation?.exit_ms ?? 650;
+                            root.exitDuration = value.settings.animation?.exit_ms ?? 220;
                         } catch (_) { }
                     }
                 }
@@ -151,8 +151,9 @@ ShellRoot {
                 settings: surface.snapshot.settings ?? ({})
                 wallpaper: surface.snapshot.wallpaper ?? ({ kind: "solid", color: "#000000" })
                 palette: surface.snapshot.palette ?? ({ primary: Material.colors.primary, on_primary: Material.colors.on_primary, surface: Material.colors.surface, on_surface: Material.colors.on_surface, on_surface_variant: Material.colors.on_surface_variant, outline: Material.colors.outline, error: Material.colors.error })
-                authenticationVisible: surface.snapshot.settings?.behaviour?.show_authentication ?? false
+                authenticationVisible: surface.snapshot.settings?.behaviour?.show_authentication ?? true
                 finishing: root.finishing
+                finishingDuration: root.exitDuration
                 sleeping: root.sleeping
                 active: surface.visible
                 accountName: Quickshell.env("USER")
