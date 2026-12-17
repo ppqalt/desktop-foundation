@@ -90,6 +90,8 @@ exit_ms = 420
 [login.behaviour]
 show_authentication = false
 [lock.animation]
+# Experimental fade through black on successful unlock.
+desktop_reveal = true
 enter_ms = 520
 exit_ms = 420
 [lock.behaviour]

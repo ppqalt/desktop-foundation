@@ -56,7 +56,20 @@ ShellRoot {
         if (!fade.running) Qt.exit(3);
         fade.begin();
     } }
-    Timer { interval: 740; running: true; onTriggered: Qt.exit(fade.running ? 4 : 0) }
+    Timer { interval: 740; running: true; onTriggered: {
+        if (fade.running) Qt.exit(4);
+        fade.prepareReveal();
+        if (!fade.running || fade.cover !== 1) Qt.exit(5);
+        fade.revealDesktop();
+    } }
+    Timer { interval: 1100; running: true; onTriggered: {
+        if (!(fade.cover > 0 && fade.cover < 1)) Qt.exit(6);
+    } }
+    Timer { interval: 1550; running: true; onTriggered: {
+        if (fade.running || fade.cover !== 0) Qt.exit(7);
+        fade.prepareReveal(); fade.revealDesktop(); fade.cancelReveal();
+        Qt.exit(fade.running ? 8 : 0);
+    } }
 }''')
             env = environment(base)
             env.update(QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software", DF_REDUCED_MOTION="0")

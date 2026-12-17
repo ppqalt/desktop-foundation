@@ -18,6 +18,10 @@ ShellRoot {
     property bool desiredSleep: false
     property int displaySleepSeconds: 300
     property int exitDuration: 420
+    property bool desktopReveal: false
+    // Stage an ordinary black layer behind the secure surface. Never use
+    // its readiness or animation state to decide whether to unlock.
+    LockFade { id: desktopFade }
     function activity(): void {
         if (root.sleeping || root.desiredSleep) requestPower(false);
         if (root.displaySleepSeconds > 0) displaySleep.restart();
@@ -67,7 +71,7 @@ ShellRoot {
                 root.confirmed = true;
                 return "secure";
             }
-            finish.stop(); quitLater.stop();
+            finish.stop(); quitLater.stop(); desktopFade.cancelReveal();
             auth.abort();
             root.clearEpoch++;
             root.responseSource = null;
@@ -99,6 +103,7 @@ ShellRoot {
             root.responseSource = null;
             if (result === PamResult.Success && sessionLock.secure) {
                 root.authenticated = true;
+                if (root.desktopReveal) desktopFade.prepareReveal();
                 root.finishing = true;
                 finish.start();
             } else {
@@ -134,6 +139,7 @@ ShellRoot {
                             surface.snapshot = value;
                             surface.sourcePaths = value.sources ?? [];
                             root.displaySleepSeconds = value.settings.oled?.display_sleep_seconds ?? 300;
+                            root.desktopReveal = value.settings.animation?.desktop_reveal ?? false;
                             root.exitDuration = value.settings.animation?.exit_ms ?? 420;
                         } catch (_) { }
                     }
@@ -194,6 +200,8 @@ ShellRoot {
             if (!root.authenticated || !sessionLock.secure) return;
             console.log("DF_LOCK_AUTHENTICATED");
             sessionLock.locked = false;
+            quitLater.interval = desktopFade.prepared ? 750 : 100;
+            desktopFade.revealDesktop();
             quitLater.start();
         }
     }

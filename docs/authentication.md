@@ -45,6 +45,12 @@ unlock a real session. Semantic colors, Google Sans Flex, shared input/button
 components and reduced-motion timing are reused. The entire scene fades to black after success.
 The covering lock surface remains opaque until the protocol unlock.
 
+The experimental `desktop_reveal = true` in `[lock.animation]` stages a black
+layer behind the lock after PAM succeeds. On unlock it holds black for 90 ms
+and fades out over 560 ms. The desktop receives input during this visual
+transition. Reduced motion skips the reveal. Set the option to false to
+return directly to the desktop. This setting does not affect greetd.
+
 Crashes or failed startup switch to stock swaylock using a real ready-fd, not a
 process-start assumption. Niri keeps an abandoned lock covered while replacement
 starts. If recovery itself fails, the compositor remains locked; switching VT and

@@ -95,6 +95,7 @@ settings!(Information {
     session: bool = false
 });
 settings!(Animation {
+    desktop_reveal: bool = false,
     enter_ms: u32 = 800,
     exit_ms: u32 = 650,
     reveal_ms: u32 = 400,
@@ -644,6 +645,27 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn desktop_reveal_is_scoped_to_the_lock() {
+        let document = || {
+            let mut d = Document::default();
+            d.lock
+                .insert("animation".into(), json!({"desktop_reveal":true}));
+            d
+        };
+        assert!(
+            !resolve(document(), Stage::Login, "")
+                .unwrap()
+                .animation
+                .desktop_reveal
+        );
+        assert!(
+            resolve(document(), Stage::Lock, "")
+                .unwrap()
+                .animation
+                .desktop_reveal
+        );
+    }
     #[test]
     fn stage_and_monitor_override_shared_values() {
         let mut d = Document::default();
