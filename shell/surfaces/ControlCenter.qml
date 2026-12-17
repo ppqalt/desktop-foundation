@@ -185,6 +185,10 @@ PanelWindow {
     WlrLayershell.keyboardFocus: closing || superseded ? WlrKeyboardFocus.None : WlrKeyboardFocus.OnDemand
     color: "transparent"
     Component.onCompleted: {
+        // A first install can create the report directory after the shell
+        // tried to watch it. Retry missing reports once per panel opening.
+        if (!root.wallpaperOnly && !root.maintenanceState?.report)
+            root.maintenanceState?.reportFile?.reload();
         // Project the shell's current values before the window's first frame.
         root.applyRemembered();
         Qt.callLater(() => {

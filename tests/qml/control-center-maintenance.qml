@@ -185,7 +185,11 @@ ShellRoot {
             report.message = "Waiting for network…";
             publish(report);
             tryCompare(maintenance, "status", report.message, 1500);
+            // Simulate a missed watch event when setup creates the parent.
+            maintenance.reportFile.loadFailed(FileViewError.FileNotFound);
+            compare(maintenance.status, "Not configured");
             const empty = createTemporaryObject(panelComponent, null);
+            tryCompare(maintenance, "status", report.message, 1500);
             const emptyRow = findChild(empty.contentItem, "systemMaintenanceRow");
             emptyRow.historyButton.clicked();
             verify(findChild(empty.contentItem, "maintenanceEmptyHistory").visible);
