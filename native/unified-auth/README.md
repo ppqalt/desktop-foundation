@@ -62,3 +62,19 @@ and resume invalidation, greetd's complete PAM session and account policy,
 separate keyring enrollment and rotation, an authenticated delivery path to
 the packaged user service, graphical early boot and rollback testing in a
 disposable bootable guest. Do not run a second oo7 provider in the live session.
+
+## Before a bare-metal trial
+
+Build the read-only inspector with `cargo build --locked --bin boot-check`.
+Run `target/debug/boot-check` from this directory with read access to /boot.
+It checks Linux entries in /boot/limine.conf with local boot():/ paths and
+hashes, using BLAKE2b or BLAKE3. Unhashed and unsupported entries are skipped.
+It reports distinct path sets, not independent recovery systems. Different
+entries may share the same initramfs or the same broken PAM files.
+
+Keep the known working entry and default boot selection unchanged. An isolated
+trial requires a separate initramfs and separate login configuration. First
+verify that the ordinary boot path and a recovery login work without the trial
+files. Neither the text greeter nor swaylock can repair an initramfs failure.
+Keep recovery media available and verify a recovery credential locally. Do not
+send a password, recovery key, or full boot configuration in chat.

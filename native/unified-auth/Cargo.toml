@@ -5,4 +5,5 @@ edition = "2024"
 publish = false
 
 [dependencies]
+blake3 = "1.8.9"
 libc = "0.2"
