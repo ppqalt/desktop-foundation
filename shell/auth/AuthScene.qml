@@ -10,6 +10,8 @@ Item {
     property var wallpaper: ({ kind: "solid", color: "#000000" })
     property string accountName: ""
     property string errorText: ""
+    property bool perimeterFeedback: false
+    signal inputPulse(bool deleting)
     property string prompt: "Password"
     property string hostname: ""
     property string batteryText: ""
@@ -94,7 +96,10 @@ Item {
     function reveal(initial: string): void {
         revealed = true;
         password.forceActiveFocus(Qt.OtherFocusReason);
-        if (initial.length && !busy) password.insert(password.cursorPosition, initial);
+        if (initial.length && !busy) {
+            password.insert(password.cursorPosition, initial);
+            if (perimeterFeedback) inputPulse(false);
+        }
     }
     onAutoSleepChanged: restartSleep()
     onAuthenticationVisibleChanged: revealed = authenticationVisible
@@ -270,7 +275,7 @@ Item {
                 id: authentication
                 width: parent.width
                 height: authenticationBody.height
-                opacity: root.renderedField
+                opacity: root.perimeterFeedback ? 0 : root.renderedField
                 enabled: root.revealed && !root.busy
                 clip: true
                 Column {
@@ -309,7 +314,11 @@ Item {
                                 NumberAnimation { target: jiggleOffset; property: "x"; to: root.appearance.typing_jiggle / 5; duration: 40; easing.type: Easing.InOutSine }
                                 NumberAnimation { target: jiggleOffset; property: "x"; to: 0; duration: 50; easing.type: Easing.OutCubic }
                             }
-                            onTextEdited: typingJiggle.restart()
+                            property bool deleting: false
+                            onTextEdited: {
+                                if (root.perimeterFeedback) root.inputPulse(deleting);
+                                else typingJiggle.restart();
+                            }
                             anchors.fill: parent
                             anchors.leftMargin: 16
                             anchors.rightMargin: 16
@@ -327,9 +336,12 @@ Item {
                             inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhHiddenText
                             maximumLength: 1024
                             HoverHandler { cursorShape: root.pointerVisible ? Qt.IBeamCursor : Qt.BlankCursor; onPointChanged: root.interacted(true) }
-                            selectByMouse: true
+                            selectByMouse: !root.perimeterFeedback
                             Accessible.name: root.prompt
-                            Keys.onPressed: root.interacted(false)
+                            Keys.onPressed: event => {
+                                deleting = event.key === Qt.Key_Backspace || event.key === Qt.Key_Delete;
+                                root.interacted(false);
+                            }
                             Keys.onReturnPressed: if (!root.busy && text.length > 0) root.submitted()
                             Keys.onEnterPressed: if (!root.busy && text.length > 0) root.submitted()
                             Keys.onEscapePressed: {

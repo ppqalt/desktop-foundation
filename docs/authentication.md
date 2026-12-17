@@ -27,6 +27,11 @@ PAM uses `/etc/pam.d/desktop-foundation-lock` and the distribution's `system-aut
 policy. Passwords stay masked, are cleared after submission/cancellation/result,
 and are never sent through command lines, IPC, environment variables or logs.
 
+For ordinary session unlock, typing lights a short random stretch of the clock
+outline. Deletion uses the accent color and failure flashes the entire outline.
+The masked input stays focused without showing a box or character count.
+Visible responses and the login greeter retain their fields.
+
 The shared `LockContent.qml` is also used in the gallery; its sample action cannot
 unlock a real session. Semantic colors, Google Sans Flex, shared input/button
 components and reduced-motion timing are reused. Only content fades after success;

@@ -63,9 +63,15 @@ ShellRoot {
     if (window.step===1) {
      check(field.text.length===1,"Keyboard input was not delivered");
      check(field.echoMode===TextInput.Password && field.passwordMaskDelay===0,"Unmasked password");
+     const pulse=keyboard.findChild(content,"lockPerimeter");
+     check(field.parent.parent.parent.opacity===0 && pulse.visible && pulse.role==="on_surface","Expected outline only");
+     keyboard.keyClick(Qt.Key_Backspace);
+     check(!content.hasResponse && pulse.role==="primary","Delete feedback failed");
+     keyboard.keyClick(Qt.Key_A);
      keyboard.keyClick(Qt.Key_Return);
     }
     if (window.step===2) {
+     check(keyboard.findChild(content,"lockPerimeter").role==="error","Missing failure feedback");
      check(content.errorText==="Incorrect password" && !content.hasResponse,"Submit/clear failed");
      keyboard.keyClick(Qt.Key_B); keyboard.keyClick(Qt.Key_Escape);
     }
