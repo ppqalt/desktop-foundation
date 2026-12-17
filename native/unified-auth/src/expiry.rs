@@ -74,6 +74,9 @@ impl Pending {
             worker: Some(worker),
         })
     }
+    pub(super) fn remaining(&self) -> Result<Duration> {
+        self.deadline.remaining()
+    }
     pub(super) fn use_secret<T>(&self, f: impl FnOnce(&Secret) -> Result<T>) -> Result<T> {
         let guard = self.value.lock().map_err(|_| Failure::Authentication)?;
         self.deadline.remaining()?;

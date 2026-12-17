@@ -6,11 +6,14 @@
 static int respond(int n,const struct pam_message **m,struct pam_response **r,void *unused) {
     (void)unused;
     if(n!=1 || m[0]->msg_style!=PAM_PROMPT_ECHO_OFF) return PAM_CONV_ERR;
-    char *s=NULL;
-    size_t size=0;
-    if(getline(&s,&size,stdin)<=0) {free(s);return PAM_CONV_ERR;}
+    char *s=calloc(4097,1);
+    if(!s)return PAM_BUF_ERR;
+    size_t len=fread(s,1,4097,stdin);
+    if(!len || len>4096 || ferror(stdin) || memchr(s,0,len)) {
+        explicit_bzero(s,4097);free(s);return PAM_CONV_ERR;
+    }
     *r=calloc(1,sizeof(**r));
-    if(!*r){free(s);return PAM_BUF_ERR;}
+    if(!*r){explicit_bzero(s,4097);free(s);return PAM_BUF_ERR;}
     (*r)->resp=s;
     return PAM_SUCCESS;
 }

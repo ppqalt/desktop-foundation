@@ -4,6 +4,7 @@
 use std::io::{self, Write};
 use std::time::Duration;
 mod expiry;
+mod helper;
 use expiry::Pending;
 
 // Count suspended time as well. A suspend must not extend credential validity.

@@ -88,3 +88,16 @@ digest to the installed vmlinuz. Custom titles or duplicate verified titles can
 leave a match unresolved. This check does not validate the root command line,
 initramfs contents, or recovery login.
 Image match counts also compare verified kernel digests independently of titles. Only menus named Snapshots are classified as snapshot trees. Other naming conventions may mix historical and ordinary entries.
+
+## Isolated PAM process
+
+The fixture uses authenticate_helper with a trusted absolute command and an
+empty environment. The helper receives one password over stdin through EOF.
+The parent releases the credential lock before waiting and checks the ticket
+deadline and suspend counter while polling. A ten-second deadline limits
+the wait for the direct child. Spawn, kernel stalls, termination and reaping
+are not hard real-time bounded. The helper must control its descendants.
+The fixture uses a disposable PID namespace and Bubblewrap's die-with-parent.
+Only a trusted caller may select the command. A zero exit status is meaningful
+only for the intended helper. No IPC service accepts commands or tickets.
+This exercises a child process on the same root, not a switch-root transition.

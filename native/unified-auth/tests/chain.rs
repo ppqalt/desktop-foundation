@@ -72,38 +72,37 @@ fn send(cmd: &mut Command, bytes: &[u8]) -> bool {
 #[ignore = "run via tests/isolated"]
 fn isolated_chain() {
     let base = std::env::var("DF_FIXTURE").unwrap();
-    let pam = |pw: &[u8]| {
-        send(
-            Command::new("bwrap").args([
-                "--unshare-all",
-                "--die-with-parent",
-                "--uid",
-                "0",
-                "--gid",
-                "0",
-                "--ro-bind",
-                "/usr",
-                "/usr",
-                "--symlink",
-                "usr/lib",
-                "/lib",
-                "--symlink",
-                "usr/lib",
-                "/lib64",
-                "--dev",
-                "/dev",
-                "--proc",
-                "/proc",
-                "--ro-bind",
-                &format!("{base}/etc"),
-                "/etc",
-                "--ro-bind",
-                &format!("{base}/pam"),
-                "/pam",
-                "/pam",
-            ]),
-            pw,
-        )
+    let pam = || {
+        let mut cmd = Command::new("/usr/bin/bwrap");
+        cmd.args([
+            "--unshare-all",
+            "--die-with-parent",
+            "--uid",
+            "0",
+            "--gid",
+            "0",
+            "--ro-bind",
+            "/usr",
+            "/usr",
+            "--symlink",
+            "usr/lib",
+            "/lib",
+            "--symlink",
+            "usr/lib",
+            "/lib64",
+            "--dev",
+            "/dev",
+            "--proc",
+            "/proc",
+            "--ro-bind",
+            &format!("{base}/etc"),
+            "/etc",
+            "--ro-bind",
+            &format!("{base}/pam"),
+            "/pam",
+            "/pam",
+        ]);
+        cmd
     };
     let disk = |pw: &[u8], slot: u8| {
         send(
@@ -129,7 +128,8 @@ fn isolated_chain() {
         assert!(output.status.success());
         Binding::current(1000, 0, std::str::from_utf8(&output.stdout).unwrap()).unwrap()
     };
-    assert!(!pam(b"invalid-fixture"));
+    assert!(!send(&mut pam(), b"invalid-fixture"));
+    assert!(!send(&mut pam(), b"fixture-pass\nextra"));
     assert!(!disk(b"invalid-fixture", 0));
     assert!(disk(b"recovery-fixture", 1));
     assert!(Ticket::interactive(binding(), secret(b"recovery-fixture"), disk).is_err());
@@ -141,7 +141,7 @@ fn isolated_chain() {
     )
     .unwrap();
     let ticket = Ticket::interactive(binding(), secret(b"fixture-pass"), disk).unwrap();
-    let login = ticket.authenticate(binding(), pam).unwrap();
+    let login = ticket.authenticate_helper(binding(), pam()).unwrap();
     let key = enrollment::unlock(&std::fs::File::open(&base).unwrap(), login).unwrap();
     let mut daemon = Command::new("/usr/lib/oo7-daemon")
         .arg("--login")
