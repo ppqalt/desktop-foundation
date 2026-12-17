@@ -4,7 +4,8 @@ use std::{collections::BTreeMap, fs, os::unix::fs::PermissionsExt, path::Path};
 pub(super) const JOURNAL: &str = "/var/lib/desktop-foundation/maintenance/installation.json";
 const UNIT: &str = "/etc/systemd/system/desktop-foundation-maintenance.service";
 pub(super) const TIMER_FILE: &str = "/etc/systemd/system/desktop-foundation-maintenance.timer";
-pub(super) const OPT_OUT: &str = "/var/lib/desktop-foundation/maintenance/automatic-setup-disabled";
+pub(super) const OPT_OUT: &str = "/var/lib/desktop-foundation-maintenance/automatic-setup-disabled";
+const LEGACY_OPT_OUT: &str = "/var/lib/desktop-foundation/maintenance/automatic-setup-disabled";
 const GUARD: &str = "/etc/pacman.d/hooks/00-desktop-foundation-maintenance.hook";
 const HOOK: &str = "/etc/pacman.d/hooks/zzzz-desktop-foundation-maintenance.hook";
 #[derive(Clone, Deserialize, Serialize)]
@@ -119,7 +120,9 @@ pub(super) fn install(root: &Path, automatic: bool) -> Result<()> {
     )?;
     let mut journal = load()?;
     if automatic
-        && (Path::new(OPT_OUT).exists() || Path::new(JOURNAL).exists() && journal.is_empty())
+        && (Path::new(OPT_OUT).exists()
+            || Path::new(LEGACY_OPT_OUT).exists()
+            || Path::new(JOURNAL).exists() && journal.is_empty())
     {
         return Ok(());
     }
@@ -196,14 +199,15 @@ pub(super) fn install(root: &Path, automatic: bool) -> Result<()> {
         )?;
     }
     if !Path::new(REPORT).exists() {
-        atomic(
-            Path::new(REPORT),
-            &serde_json::to_vec(&Report {
+        let report = if Path::new(LEGACY_REPORT).try_exists()? {
+            read_report()?
+        } else {
+            Report {
                 message: "Scheduled for next boot".into(),
                 ..Report::default()
-            })?,
-            0o644,
-        )?;
+            }
+        };
+        atomic(Path::new(REPORT), &serde_json::to_vec(&report)?, 0o644)?;
     }
     super::system::checked("/usr/bin/systemctl", &["daemon-reload"])?;
     if p.enabled && p.run_on_boot {
@@ -212,9 +216,13 @@ pub(super) fn install(root: &Path, automatic: bool) -> Result<()> {
         super::system::checked("/usr/bin/systemctl", &["disable", TIMER])?;
     }
     super::system::observe()?;
-    if !automatic && Path::new(OPT_OUT).exists() {
-        protected(Path::new(OPT_OUT))?;
-        fs::remove_file(OPT_OUT)?;
+    if !automatic {
+        for marker in [OPT_OUT, LEGACY_OPT_OUT] {
+            if Path::new(marker).exists() {
+                protected(Path::new(marker))?;
+                fs::remove_file(marker)?;
+            }
+        }
     }
     println!(
         "System maintenance installed. Policy and history preserved; automatic work begins at the next boot."

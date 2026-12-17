@@ -111,10 +111,20 @@ fn lock() -> Result<Option<File>> {
     Ok(Some(f))
 }
 pub(super) fn read_report() -> Result<Report> {
-    let p = Path::new(REPORT);
-    if !p.exists() {
-        return Ok(Report::default());
-    }
+    let current = Path::new(REPORT);
+    let legacy = Path::new(LEGACY_REPORT);
+    let p = if current.try_exists()? {
+        current
+    } else {
+        match legacy.try_exists() {
+            Ok(true) => legacy,
+            Ok(false) => return Ok(Report::default()),
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                return Ok(Report::default());
+            }
+            Err(error) => return Err(error.into()),
+        }
+    };
     let report: Report = serde_json::from_slice(&read(p, LIMIT)?)?;
     if report.schema != 1 {
         return Err(invalid("Unsupported maintenance report schema"));

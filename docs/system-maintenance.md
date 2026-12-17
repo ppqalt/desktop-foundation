@@ -33,9 +33,10 @@ restore prevents future automatic setup until an administrator installs it again
 
 `/etc/desktop-foundation/maintenance.toml` is the authoritative policy. It survives
 reinstallation, source updates and uninstall. User-facing QML cannot authorize
-package operations. `/var/lib/desktop-foundation/maintenance/report.json` is the
-single public, read-only status/history projection. Private installation records,
-guards and recovery files remain inaccessible to ordinary users.
+package operations. `/var/lib/desktop-foundation-maintenance/report.json` is the
+public, read-only status and history report. The updater carries existing report
+history forward from the private directory. Private installation records, guards
+and recovery files remain inaccessible to ordinary users.
 
 DF retires its recorded Arch Update timer after system maintenance is configured.
 It preserves the original user timer state for uninstall and keeps the original

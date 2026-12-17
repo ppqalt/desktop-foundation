@@ -24,7 +24,7 @@ QtObject {
         lastNotification = key;
         Quickshell.execDetached(["notify-send", "--app-name=System Maintenance", "--urgency=" + (failed ? "critical" : "normal"), failed ? "System maintenance needs attention" : "Reboot recommended", value.message]);
     }
-    readonly property string reportPath: Quickshell.env("DF_MAINTENANCE_REPORT") || "/var/lib/desktop-foundation/maintenance/report.json"
+    readonly property string reportPath: Quickshell.env("DF_MAINTENANCE_REPORT") || "/var/lib/desktop-foundation-maintenance/report.json"
     readonly property string status: error || report?.message || "Not yet checked"
     readonly property var history: report?.history ?? []
     function transactionValid(value): bool {

@@ -9,7 +9,8 @@ mod system;
 pub const DIRECTORY: &str = "/var/lib/desktop-foundation/maintenance";
 pub const HELPER: &str = "/usr/local/libexec/desktop-foundation-maintenance";
 pub const POLICY: &str = "/etc/desktop-foundation/maintenance.toml";
-pub const REPORT: &str = "/var/lib/desktop-foundation/maintenance/report.json";
+pub const REPORT: &str = "/var/lib/desktop-foundation-maintenance/report.json";
+const LEGACY_REPORT: &str = "/var/lib/desktop-foundation/maintenance/report.json";
 pub const SERVICE: &str = "desktop-foundation-maintenance.service";
 pub const TIMER: &str = "desktop-foundation-maintenance.timer";
 
@@ -291,7 +292,7 @@ enum Reconciliation {
 
 fn reconciliation(system: &Path, state_dir: &Path) -> Option<Reconciliation> {
     let path = |absolute: &str| system.join(absolute.trim_start_matches('/'));
-    let owned = path(setup::JOURNAL).is_file();
+    let owned = path(setup::JOURNAL).is_file() || path(HELPER).is_file();
     if path(setup::OPT_OUT).exists() {
         return None;
     }
@@ -301,7 +302,7 @@ fn reconciliation(system: &Path, state_dir: &Path) -> Option<Reconciliation> {
         && !path(HELPER).exists()
         && !path(setup::TIMER_FILE).exists()
         && path(POLICY).exists()
-        && path(REPORT).exists()
+        && (path(REPORT).exists() || path(LEGACY_REPORT).exists())
     {
         return None;
     }
@@ -500,9 +501,9 @@ mod reconciliation_tests {
         );
         assert_eq!(detected(), None);
 
-        write(&local(setup::JOURNAL), b"{}");
         write(&local(HELPER), b"binary");
         assert_eq!(detected(), Some(Reconciliation::Refresh));
+        write(&local(setup::JOURNAL), b"{}");
         write(&local(setup::OPT_OUT), b"disabled\n");
         assert_eq!(detected(), None);
 
