@@ -1,0 +1,73 @@
+//! Caller supplies a trusted private directory on encrypted storage.
+use super::{HEADER, KeyringSecret, MAC, Secret, VerifiedLogin, wrap};
+use std::{
+    ffi::CString,
+    fs::{File, OpenOptions},
+    io::{self, Read, Write},
+    os::{
+        fd::AsRawFd,
+        unix::fs::{MetadataExt, OpenOptionsExt},
+    },
+};
+
+fn check(file: &File, directory: bool) -> io::Result<()> {
+    let m = file.metadata()?;
+    // SAFETY: geteuid has no preconditions.
+    if m.uid() != unsafe { libc::geteuid() }
+        || m.mode() & 0o077 != 0
+        || !(if directory {
+            m.is_dir()
+        } else {
+            m.is_file() && m.nlink() == 1
+        })
+    {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    Ok(())
+}
+fn path(dir: &File) -> String {
+    format!("/proc/self/fd/{}", dir.as_raw_fd())
+}
+
+/// Caller must verify credentials before enrollment. Never overwrite an existing record.
+pub fn create(dir: &File, uid: u32, account: &Secret, login: &Secret) -> io::Result<()> {
+    check(dir, true)?;
+    let blob = wrap(uid, account, login).map_err(|_| io::ErrorKind::InvalidInput)?;
+    let mut tmp = OpenOptions::new()
+        .write(true)
+        .mode(0o600)
+        .custom_flags(libc::O_TMPFILE)
+        .open(path(dir))?;
+    tmp.write_all(&blob)?;
+    tmp.sync_all()?;
+    let source = CString::new(path(&tmp)).unwrap();
+    // SAFETY: descriptors remain open and strings live throughout linkat.
+    if unsafe {
+        libc::linkat(
+            libc::AT_FDCWD,
+            source.as_ptr(),
+            dir.as_raw_fd(),
+            c"keyring.df".as_ptr(),
+            libc::AT_SYMLINK_FOLLOW,
+        )
+    } != 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    dir.sync_all()
+}
+
+pub fn unlock(dir: &File, login: VerifiedLogin) -> io::Result<KeyringSecret> {
+    check(dir, true)?;
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(format!("{}/keyring.df", path(dir)))?;
+    check(&file, false)?;
+    let mut blob = Vec::new();
+    file.take((HEADER + MAC + 4097) as u64)
+        .read_to_end(&mut blob)?;
+    login
+        .keyring(&blob)
+        .map_err(|_| io::ErrorKind::InvalidData.into())
+}

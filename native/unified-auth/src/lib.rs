@@ -320,3 +320,4 @@ fn rejects_ambiguous_volume_identifiers() {
     assert!(uuid("10000000-0000-0000-0000-000000000000\nextra").is_err());
     assert_eq!(uuid("01010101-0101-0101-0101-010101010101\n"), Ok([1; 16]));
 }
+pub mod enrollment;

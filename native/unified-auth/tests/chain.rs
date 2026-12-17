@@ -1,4 +1,4 @@
-use df_unified_auth::{Binding, Secret, Ticket, wrap};
+use df_unified_auth::{Binding, Secret, Ticket, enrollment, wrap};
 use std::{
     io::Write,
     process::{Command, Stdio},
@@ -133,10 +133,16 @@ fn isolated_chain() {
     assert!(!disk(b"invalid-fixture", 0));
     assert!(disk(b"recovery-fixture", 1));
     assert!(Ticket::interactive(binding(), secret(b"recovery-fixture"), disk).is_err());
-    let wrapped = wrap(B.uid, &secret(b"fixture-pass"), &secret(b"fixture-keyring")).unwrap();
+    enrollment::create(
+        &std::fs::File::open(&base).unwrap(),
+        B.uid,
+        &secret(b"fixture-pass"),
+        &secret(b"fixture-keyring"),
+    )
+    .unwrap();
     let ticket = Ticket::interactive(binding(), secret(b"fixture-pass"), disk).unwrap();
     let login = ticket.authenticate(binding(), pam).unwrap();
-    let key = login.keyring(&wrapped).unwrap();
+    let key = enrollment::unlock(&std::fs::File::open(&base).unwrap(), login).unwrap();
     let mut daemon = Command::new("/usr/lib/oo7-daemon")
         .arg("--login")
         .stdin(Stdio::piped())
@@ -164,4 +170,43 @@ fn isolated_chain() {
     let _ = daemon.wait();
     assert!(output.status.success());
     assert_eq!(output.stdout, b"fixture-item");
+}
+
+#[test]
+fn private_enrollment_survives_reopen_and_rejects_replacement() {
+    use std::{
+        fs::{self, DirBuilder, File, Permissions},
+        os::unix::fs::{DirBuilderExt, PermissionsExt, symlink},
+    };
+    let base = std::env::temp_dir().join(format!("df-enroll-{}", std::process::id()));
+    DirBuilder::new().mode(0o700).create(&base).unwrap();
+    let dir = File::open(&base).unwrap();
+    let create = || enrollment::create(&dir, B.uid, &secret(b"fixture"), &secret(b"independent"));
+    let unlock = || {
+        enrollment::unlock(
+            &File::open(&base).unwrap(),
+            Ticket::interactive(B, secret(b"fixture"), |_, _| true)
+                .unwrap()
+                .authenticate(B, |_| true)
+                .unwrap(),
+        )
+    };
+    create().unwrap();
+    let record = base.join("keyring.df");
+    let original = fs::read(&record).unwrap();
+    assert_eq!(
+        create().unwrap_err().kind(),
+        std::io::ErrorKind::AlreadyExists
+    );
+    assert_eq!(original, fs::read(&record).unwrap());
+    assert!(unlock().is_ok());
+    fs::set_permissions(&record, Permissions::from_mode(0o644)).unwrap();
+    assert!(unlock().is_err());
+    fs::set_permissions(&record, Permissions::from_mode(0o600)).unwrap();
+    fs::rename(&record, base.join("other")).unwrap();
+    symlink("other", &record).unwrap();
+    assert!(unlock().is_err());
+    fs::set_permissions(&base, Permissions::from_mode(0o755)).unwrap();
+    assert!(create().is_err());
+    fs::remove_dir_all(base).unwrap();
 }

@@ -32,7 +32,10 @@ a distinct password. A random salt, Argon2id (128 MiB, three passes), a random
 nonce and libsodium secretbox protect the keyring password. Only that password
 is passed to the test daemon through a child pipe. The account password never
 goes to oo7. The envelope is an offline password verifier and must remain
-private on encrypted storage. The test only holds it in memory.
+private on encrypted storage. The isolated test persists and reopens the encrypted record in a disposable directory.
+The enrollment library requires a trusted private directory per account, procfs
+and O_TMPFILE support. It refuses to overwrite a record. The caller must verify
+credentials and the storage location before enrollment. Rotation is pending.
 
 The Rust allocations for secret material use dedicated locked, non-dumpable,
 wipe-on-fork pages. These protections do not cover PAM, cryptsetup, oo7,
