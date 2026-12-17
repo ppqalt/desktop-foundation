@@ -708,7 +708,6 @@ pub(crate) fn reconcile_quic(setup: dns_proxy::Setup) -> Result<()> {
         }
         ensure_backend()?;
         apply(&backend, &dir, &uuid, &device, target)?;
-        println!("Quad9 over QUIC verified for {device}.");
     }
     Ok(())
 }

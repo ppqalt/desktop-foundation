@@ -599,6 +599,15 @@ pub fn install(
     provided: Option<&Path>,
     e: &mut impl Effects,
 ) -> Result<()> {
+    install_inner(root, paths, provided, e, true)
+}
+fn install_inner(
+    root: &Path,
+    paths: &Paths,
+    provided: Option<&Path>,
+    e: &mut impl Effects,
+    announce_current: bool,
+) -> Result<()> {
     state::private_directory(&paths.directory)?;
     let _lock = state::lock(
         &paths.directory.join("operation.lock"),
@@ -627,7 +636,9 @@ pub fn install(
                 ));
             }
             if j.recipe == wanted && provided.is_none() {
-                println!("Patched Niri is current; the active session was not restarted.");
+                if announce_current {
+                    println!("Patched Niri is current; the active session was not restarted.");
+                }
                 return Ok(());
             }
         } else {
@@ -915,7 +926,7 @@ pub fn ensure_managed(root: &Path) -> Result<bool> {
         && j.phase == Phase::Installed
     {
         let changed = j.recipe != recipe(root)?;
-        install(root, &paths, None, &mut Native { gui_auth: false })?;
+        install_inner(root, &paths, None, &mut Native { gui_auth: false }, false)?;
         return Ok(changed);
     }
     Ok(false)

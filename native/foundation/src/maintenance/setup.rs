@@ -224,9 +224,11 @@ pub(super) fn install(root: &Path, automatic: bool) -> Result<()> {
             }
         }
     }
-    println!(
-        "System maintenance installed. Policy and history preserved; automatic work begins at the next boot."
-    );
+    if !automatic {
+        println!(
+            "System maintenance installed. Policy and history preserved; automatic work begins at the next boot."
+        );
+    }
     Ok(())
 }
 pub(super) fn restore() -> Result<()> {

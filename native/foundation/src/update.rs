@@ -801,7 +801,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
             Some(reference)
         };
         phase = "build/validation";
-        println!("Building and checking…");
+        writeln!(&log, "Building and checking…")?;
         let cache = state::xdg("XDG_CACHE_HOME", ".cache")?.join("desktop-foundation/update");
         state::private_directory(&cache)?;
         let nonce = SystemTime::now()
@@ -955,7 +955,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         crate::keyring::ensure_prompt_fix(&staging.path)?;
         crate::scheduler::update(&staging.path, &home)?;
         phase = "publication";
-        println!("Applying update…");
+        writeln!(&log, "Applying update…")?;
         let previous = if home.join("update.json").exists() {
             let saved = read(&home.join("update.json"))?;
             if saved["revision"].as_str() == Some(&candidate) {

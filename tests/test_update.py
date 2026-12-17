@@ -172,6 +172,10 @@ with open(os.environ['DF_UPDATE_TEST_LOG'], 'a') as f:
         before_index = self.git('diff', '--cached')
         result = self.invoke('--local')
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), [
+            "Rebuilding local Desktop Foundation…",
+            f"Updated main to {self.before[:12]}; local work preserved.",
+        ])
         self.assertEqual(self.git('rev-parse', 'HEAD').strip(), self.before)
         self.assertEqual(self.git('status', '--porcelain'), before_status)
         self.assertEqual(self.git('diff', '--cached'), before_index)
@@ -218,7 +222,7 @@ with open(os.environ['DF_UPDATE_TEST_LOG'], 'a') as f:
         self.assertEqual(untracked.read_text(), 'private')
         self.assertIn('new backend', (self.root / 'native/foundation/target/release/desktop-foundationctl').read_text())
         self.assertFalse((self.state / 'update.json').exists())
-        self.assertEqual(len(result.stdout.splitlines()),4)
+        self.assertEqual(len(result.stdout.splitlines()), 2)
         self.assertNotIn('fixture build/deploy output',result.stdout+result.stderr)
         self.assertIn('fixture build/deploy output: build-backend',(self.state/'update.log').read_text())
         self.assertEqual((self.state/'update.log').stat().st_mode & 0o777,0o600)
