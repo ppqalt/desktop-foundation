@@ -118,3 +118,25 @@ The test checks the bus owner PID, reads a pre-existing item, writes another
 and reads it back. The normal user unit is never stopped or reconfigured.
 The test does not establish restart ordering or live session integration.
 Import expiry does not revoke a credential after a service has loaded it.
+
+## Disposable encrypted-root boots
+
+Run `tests/boot` as an ordinary user on CachyOS with QEMU system x86,
+the running kernel and its modules, Arch mkinitcpio busybox, gcc, PAM,
+cryptsetup, e2fsprogs, kmod, cpio, gzip and zstd. Set QEMU to a local
+qemu-system-x86_64 executable or wrapper if needed. This uses software
+emulation, serial output and no attached disks or network. Never install
+the generated initramfs or the guest example on a host.
+
+Each boot creates a fresh ext4 filesystem in the guest on an in-memory
+LUKS2 loop device. The guest uses public test passwords and inexpensive
+fixture key derivation. It moves the root mount, changes root, rechecks
+boot and volume identity, then invokes a separate PAM process. The second
+boot rejects the recovery passphrase for slot zero, opens slot one and
+runs PAM with a separately supplied fixture password. The ordinary boot
+keeps the ticket inside the same test PID 1 across the transition.
+
+This tests kernel mount transitions, not systemd reexecution, Limine, an
+existing installation, graphical password input or a real recovery login.
+The guest cannot establish the safety of a production boot change. The
+oo7 service test runs separately.

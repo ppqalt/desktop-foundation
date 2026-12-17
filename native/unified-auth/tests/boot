@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# No host disks, shared directories, network or host credentials.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+(( EUID != 0 ))
+cargo build --offline --locked --example guest
+base=$(mktemp -d)
+trap 'rm -rf -- "$base"' EXIT
+root=$base/root
+mkdir -p "$root"/{bin,dev,etc/pam.d,proc,sys,new,lib,usr/lib/security,run}
+ln -s usr/lib "$root/lib64"
+cc -Wall -Werror tests/pam.c -lpam -o "$base/pam"
+for file in /usr/lib/initcpio/busybox /usr/bin/{unix_chkpwd,mount,insmod,cryptsetup,mkfs.ext4} target/debug/examples/guest "$base/pam" /usr/lib/security/pam_{unix,securetty,nologin}.so; do
+    dest=bin
+    [[ $file != *.so ]] || dest=usr/lib/security
+    cp -L "$file" "$root/$dest/"
+    while read -r lib; do cp -L "$lib" "$root/usr/lib/"; done < <(ldd "$file" | awk '/=> \//{print $3} $1 ~ /^\//{print $1}')
+done
+ln -s busybox "$root/bin/sh"
+ln -s ../bin "$root/usr/bin"
+ln -s ../bin "$root/usr/sbin"
+ln -s bin "$root/sbin"
+printf "passwd: files\nshadow: files\ngroup: files\n" >"$root/etc/nsswitch.conf"
+printf "root:x:0:\ndf-test:x:1000:\n" >"$root/etc/group"
+cp ../../session/greetd/pam-greetd "$root/etc/pam.d/greetd"
+printf 'df-test:x:1000:1000::/:/bin/sh\nroot:x:0:0::/:/bin/sh\n' >"$root/etc/passwd"
+printf 'df-test:%s:19000:0:99999:7:::\n' "$(printf fixture-pass | openssl passwd -6 -stdin)" >"$root/etc/shadow"
+printf 'auth required pam_unix.so nodelay\naccount required pam_unix.so\nsession required pam_unix.so\n' >"$root/etc/pam.d/system-local-login"
+cat >"$root/init" <<'INIT'
+#!/bin/sh
+set -e
+export PATH=/bin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+mount -t tmpfs tmpfs /run
+INIT
+for m in dm_crypt loop ext4 xts; do
+    modprobe --show-depends "$m" >>"$base/modules"
+done
+awk '$1=="insmod"&&!seen[$2]++ {print $2}' "$base/modules" | while read -r module; do
+    name=$(basename "$module" .zst)
+    zstd -dcf "$module" >"$root/$name"
+    echo "insmod /$name" >>"$root/init"
+done
+cat >>"$root/init" <<'INIT'
+[ -b /dev/loop0 ] || busybox mknod /dev/loop0 b 7 0
+busybox losetup /dev/loop0 /disk
+exec /bin/guest
+INIT
+chmod +x "$root/init"
+truncate -s 160M "$root/disk"
+printf fixture-pass | cryptsetup luksFormat --type luks2 --pbkdf pbkdf2 --pbkdf-force-iterations 10000 --batch-mode --key-file - "$root/disk"
+cryptsetup luksAddKey --batch-mode --key-slot 1 --pbkdf pbkdf2 --pbkdf-force-iterations 10000 --key-file <(printf fixture-pass) "$root/disk" <(printf fixture-recovery)
+(cd "$root"; find . -print0 | cpio --null -o -H newc --owner=0:0 --quiet | gzip -1 >"$base/initrd")
+for recovery in 0 1; do
+timeout 120 "${QEMU:-qemu-system-x86_64}" -machine q35,accel=tcg -cpu max -m 1024 -nodefaults -display none -serial stdio -nic none -no-reboot -kernel "/usr/lib/modules/$(uname -r)/vmlinuz" -initrd "$base/initrd" -append "console=ttyS0 panic=1 quiet df_fixture=1 df_recovery=$recovery" | tee "$base/log"
+if (( recovery )); then
+    grep -q '^DF guest: recovery required independent PAM login' "$base/log"
+else
+    grep -q '^DF guest: encrypted root transition and PAM passed' "$base/log"
+fi
+done
