@@ -352,7 +352,6 @@ Item {
                             Accessible.name: root.prompt
                             Keys.onPressed: event => {
                                 deleting = event.key === Qt.Key_Backspace || event.key === Qt.Key_Delete;
-                                if (deleting && root.perimeterFeedback && !text.length) root.inputPulse(true);
                                 root.interacted(false);
                             }
                             Keys.onReturnPressed: if (!root.busy && text.length > 0) root.submitted()

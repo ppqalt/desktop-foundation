@@ -112,7 +112,10 @@ ShellRoot {
      login.perimeterFeedback=false;
      check(loginField.parent.opacity===1,"Additional prompt hidden");
      login.active=false;
-     content.authenticationVisible=false; content.focusPassword(); keyboard.keyClick(Qt.Key_A); }
+     content.authenticationVisible=false; content.focusPassword();
+     keyboard.keyClick(Qt.Key_Backspace); keyboard.keyClick(Qt.Key_Backspace);
+     check(!keyboard.findChild(content,"lockPerimeter").visible,"Empty Backspace triggered feedback");
+     keyboard.keyClick(Qt.Key_A); }
     if (window.step===1) {
      check(field.text.length===1,"Keyboard input was not delivered");
      check(field.echoMode===TextInput.Password && field.passwordMaskDelay===0,"Unmasked password");
