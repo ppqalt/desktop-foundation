@@ -64,6 +64,7 @@ fn valid_asset(base: &Path, reference: &str) -> bool {
 
 #[derive(Default)]
 struct Report {
+    images: std::collections::BTreeMap<String, [usize; 2]>,
     named: std::collections::BTreeMap<String, Vec<String>>,
     linux: usize,
     verified: usize,
@@ -104,11 +105,19 @@ fn inspect(base: &Path, config: &str, part: &str) -> Report {
     // Limine permits whitespace before nested menu headers.
     let lines: Vec<_> = config.lines().map(str::trim).collect();
     let mut menu = lines.as_slice();
+    let mut snapshot_depth = None;
     while let Some(start) = menu.iter().position(|line| line.starts_with('/')) {
         let title = menu[start]
             .trim_start_matches('/')
             .trim_start_matches('+')
             .trim();
+        let depth = menu[start].bytes().take_while(|b| *b == b'/').count();
+        if snapshot_depth.is_some_and(|parent| depth <= parent) {
+            snapshot_depth = None;
+        }
+        if title.eq_ignore_ascii_case("snapshots") {
+            snapshot_depth.get_or_insert(depth);
+        }
         menu = &menu[start + 1..];
         let end = menu
             .iter()
@@ -156,11 +165,15 @@ fn inspect(base: &Path, config: &str, part: &str) -> Report {
                 paths.push(normal.to_ascii_lowercase());
             }
             let (_, digest) = paths[0].split_once('#').expect("validated local asset");
-            report
-                .named
-                .entry(title.to_owned())
-                .or_default()
-                .push(digest.to_owned());
+            let snapshot = snapshot_depth.is_some();
+            report.images.entry(digest.to_owned()).or_default()[usize::from(snapshot)] += 1;
+            if !snapshot {
+                report
+                    .named
+                    .entry(title.to_owned())
+                    .or_default()
+                    .push(digest.to_owned());
+            }
             sets.insert(paths);
             Ok(())
         })();
@@ -172,11 +185,29 @@ fn inspect(base: &Path, config: &str, part: &str) -> Report {
     report
 }
 
-fn installed_match(report: &Report, dir: &Path, package: &str) -> bool {
+fn image_matches(report: &Report, dir: &Path) -> [usize; 2] {
+    let mut counts = [0, 0];
+    for (digest, entries) in &report.images {
+        if valid_asset(dir, &format!("boot():/vmlinuz#{digest}")) {
+            counts[0] += entries[0];
+            counts[1] += entries[1];
+        }
+    }
+    counts
+}
+
+fn status(report: &Report, dir: &Path, package: &str) -> &'static str {
     let Some(entries) = report.named.get(package) else {
-        return false;
+        return "no verified package title outside Snapshots";
     };
-    entries.len() == 1 && valid_asset(dir, &format!("boot():/vmlinuz#{}", entries[0]))
+    if entries.len() != 1 {
+        return "duplicate verified package titles outside Snapshots";
+    }
+    if valid_asset(dir, &format!("boot():/vmlinuz#{}", entries[0])) {
+        "verified entry matches installed kernel"
+    } else {
+        "installed image differs or could not be verified"
+    }
 }
 
 fn run() -> io::Result<()> {
@@ -214,12 +245,11 @@ fn run() -> io::Result<()> {
         {
             continue;
         }
-        let status = if installed_match(&report, &dir, package) {
-            "verified entry matches installed kernel"
-        } else {
-            "no unique verified match"
-        };
-        println!("{package}: {status}");
+        let [regular, snapshots] = image_matches(&report, &dir);
+        println!(
+            "{package}: {}. Image matches outside Snapshots: {regular}, inside: {snapshots}",
+            status(&report, &dir, package)
+        );
     }
     for (reason, n) in report.skipped {
         println!("Skipped {n} entries: {reason}");
@@ -280,25 +310,35 @@ mod tests {
         let report = inspect(&dir, &menu, "abcd");
         assert_eq!((report.linux, report.verified), (4, 4));
         assert_eq!(inspect(&dir, &menu, "").verified, 0);
-        assert!(installed_match(
-            &inspect(&dir, &nested, "abcd"),
-            &dir,
-            "Linux"
-        ));
-        assert!(!installed_match(
-            &inspect(&dir, &config, "abcd"),
-            &dir,
-            "Linux"
-        ));
-        assert!(!installed_match(&report, &dir, "Other"));
+        let tree = format!(
+            "/CachyOS\n{nested}  //+Snapshots\n///77\n{}//Other\n",
+            nested.replace("//Linux", "////Linux")
+        );
+        let tree_report = inspect(&dir, &tree, "abcd");
+        assert_eq!(image_matches(&tree_report, &dir), [1, 1]);
+        assert_eq!(
+            status(&tree_report, &dir, "Linux"),
+            "verified entry matches installed kernel"
+        );
+        assert_eq!(
+            status(&report, &dir, "Linux"),
+            "duplicate verified package titles outside Snapshots"
+        );
+        assert_eq!(
+            status(&tree_report, &dir, "Other"),
+            "no verified package title outside Snapshots"
+        );
+        let only = inspect(&dir, &format!("/Snapshots\n{nested}"), "abcd");
+        assert_eq!(image_matches(&only, &dir), [0, 1]);
+        assert!(only.named.is_empty());
         let installed = dir.join("installed");
         fs::create_dir(&installed).unwrap();
         fs::write(installed.join("vmlinuz"), b"different").unwrap();
-        assert!(!installed_match(
-            &inspect(&dir, &entry, ""),
-            &installed,
-            "Linux"
-        ));
+        assert_eq!(
+            status(&tree_report, &installed, "Linux"),
+            "installed image differs or could not be verified"
+        );
+        assert_eq!(image_matches(&tree_report, &installed), [0, 0]);
         let unhashed = entry.replace(&format!("#{hash}"), "");
         assert_eq!(inspect(&dir, &unhashed, "").skipped["missing hash"], 1);
         fs::write(dir.join("initramfs"), b"abd").unwrap();

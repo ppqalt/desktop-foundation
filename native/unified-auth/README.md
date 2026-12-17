@@ -80,7 +80,8 @@ Keep recovery media available and verify a recovery credential locally. Do not
 send a password, recovery key, or full boot configuration in chat.
 
 For each installed kernel with a pkgbase file, the inspector looks for exactly
-one verified Linux entry titled with that package name and compares its kernel
+one verified Linux entry outside menus named Snapshots titled with that package name and compares its kernel
 digest to the installed vmlinuz. Custom titles or duplicate verified titles can
 leave a match unresolved. This check does not validate the root command line,
 initramfs contents, or recovery login.
+Image match counts also compare verified kernel digests independently of titles. Only menus named Snapshots are classified as snapshot trees. Other naming conventions may mix historical and ordinary entries.
