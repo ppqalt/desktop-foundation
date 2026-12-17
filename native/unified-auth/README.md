@@ -67,8 +67,8 @@ disposable bootable guest. Do not run a second oo7 provider in the live session.
 
 Build the read-only inspector with `cargo build --locked --bin boot-check`.
 Run `target/debug/boot-check` from this directory with read access to /boot.
-It checks Linux entries in /boot/limine.conf with local boot():/ paths and
-hashes, using BLAKE2b or BLAKE3. Unhashed and unsupported entries are skipped.
+It checks Linux entries in /boot/limine.conf including indented submenus. It accepts boot():/ paths and guid()/uuid() references matching the /boot PARTUUID. It checks
+hashes, using BLAKE2b or BLAKE3. It reports skipped entries by reason without printing boot arguments.
 It reports distinct path sets, not independent recovery systems. Different
 entries may share the same initramfs or the same broken PAM files.
 

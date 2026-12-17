@@ -62,43 +62,119 @@ fn valid_asset(base: &Path, reference: &str) -> bool {
         })
 }
 
-fn candidates(base: &Path, config: &str) -> usize {
+#[derive(Default)]
+struct Report {
+    linux: usize,
+    verified: usize,
+    skipped: std::collections::BTreeMap<&'static str, usize>,
+}
+
+fn local(reference: &str, part: &str) -> Result<String, &'static str> {
+    if reference.contains("${") {
+        return Err("unresolved path macro");
+    }
+    let (scheme, rest) = reference
+        .split_once(":/")
+        .ok_or("unsupported path syntax")?;
+    if scheme != "boot()" {
+        let id = scheme
+            .strip_prefix("uuid(")
+            .or_else(|| scheme.strip_prefix("guid("))
+            .and_then(|v| v.strip_suffix(')'))
+            .ok_or("unsupported drive")?;
+        if part.is_empty() || !part.eq_ignore_ascii_case(id) {
+            return Err("partition differs or is unknown");
+        }
+    }
+    let (path, hash) = rest.split_once('#').ok_or("missing hash")?;
+    if !matches!(hash.len(), 64 | 128 | 256) || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("unsupported hash format");
+    }
+    if path.is_empty() || path.split('/').any(|p| matches!(p, "" | "." | "..")) {
+        return Err("invalid relative path");
+    }
+    Ok(format!("boot():/{path}#{}", hash.to_ascii_lowercase()))
+}
+
+fn inspect(base: &Path, config: &str, part: &str) -> Report {
+    let mut report = Report::default();
     let mut files = std::collections::BTreeMap::new();
     let mut sets = std::collections::BTreeSet::new();
-    for entry in config.split("\n/") {
+    // Limine permits whitespace before nested menu headers.
+    let lines: Vec<_> = config.lines().map(str::trim).collect();
+    for entry in lines.split(|line| line.starts_with('/')).skip(1) {
         let mut kernel = Vec::new();
         let mut modules = Vec::new();
         let mut linux = false;
-        for line in entry.lines() {
-            let Some((name, value)) = line.trim().split_once(':') else {
+        for line in entry {
+            let Some((name, value)) = line.split_once(':') else {
                 continue;
             };
             let value = value.trim();
-            match name.to_ascii_lowercase().as_str() {
+            match name.trim().to_ascii_lowercase().as_str() {
                 "protocol" => linux = value.eq_ignore_ascii_case("linux"),
                 "kernel_path" | "path" => kernel.push(value),
                 "module_path" => modules.push(value),
                 _ => (),
             }
         }
-        if linux
-            && kernel.len() == 1
-            && !modules.is_empty()
-            && kernel
-                .iter()
-                .chain(&modules)
-                .all(|s| *files.entry(*s).or_insert_with(|| valid_asset(base, s)))
-        {
-            sets.insert((kernel[0], modules));
+        if !linux {
+            continue;
+        }
+        report.linux += 1;
+        let result = (|| {
+            if kernel.len() != 1 {
+                return Err("missing or ambiguous kernel");
+            }
+            if modules.is_empty() {
+                return Err("no modules");
+            }
+            let mut paths = Vec::new();
+            for reference in kernel.into_iter().chain(modules) {
+                let normal = local(reference, part)?;
+                let valid = files.entry(normal.clone()).or_insert_with(|| {
+                    if !valid_asset(base, &normal) {
+                        Err("missing or unsafe file, hash mismatch or read failure")
+                    } else {
+                        Ok(())
+                    }
+                });
+                (*valid)?;
+                paths.push(normal.to_ascii_lowercase());
+            }
+            sets.insert(paths);
+            Ok(())
+        })();
+        if let Err(reason) = result {
+            *report.skipped.entry(reason).or_default() += 1;
         }
     }
-    sets.len()
+    report.verified = sets.len();
+    report
 }
 
 fn run() -> io::Result<()> {
     let base = Path::new("/boot");
     let config = fs::read_to_string(base.join("limine.conf"))?;
-    let count = candidates(base, &config);
+    let mount = Command::new("/usr/bin/findmnt")
+        .env_clear()
+        .args(["-nro", "PARTUUID", "--mountpoint", "/boot"])
+        .output()?;
+    let id = String::from_utf8_lossy(&mount.stdout);
+    let report = inspect(
+        base,
+        &config,
+        if mount.status.success() {
+            id.trim()
+        } else {
+            ""
+        },
+    );
+    println!("Linux entries parsed: {}", report.linux);
+    for (reason, n) in report.skipped {
+        println!("Skipped {n} entries: {reason}");
+    }
+    let count = report.verified;
     println!("Distinct Linux kernel/module sets matching Limine hashes: {count}");
     println!("File integrity alone cannot establish bootability or a working recovery password.");
     if count < 2 {
@@ -128,14 +204,36 @@ mod tests {
         let entry = format!(
             "/Linux\n protocol: linux\n path: boot():/vmlinuz#{hash}\n module_path: boot():/initramfs#{hash}\n"
         );
-        assert_eq!(candidates(&dir, &entry.repeat(2)), 1);
+        assert_eq!(inspect(&dir, &entry.repeat(2), "").verified, 1);
         assert!(valid_asset(
             &dir,
             &format!("boot():/vmlinuz#{}", blake3::hash(b"abc").to_hex())
         ));
         assert!(!valid_asset(&dir, &format!("boot():/../vmlinuz#{hash}")));
+        let nested = entry
+            .replace("/Linux", "    //Linux")
+            .replace("boot():", "uuid(ABCD):");
+        let config = format!("/CachyOS\n{entry}{nested}");
+        let report = inspect(&dir, &config, "abcd");
+        assert_eq!((report.linux, report.verified), (2, 1));
+        assert_eq!(inspect(&dir, &nested, "different").verified, 0);
+        let mut menu = String::from("/CachyOS\n");
+        for n in 0..4 {
+            let name = format!("vmlinuz-{n}");
+            let bytes = name.as_bytes();
+            fs::write(dir.join(&name), bytes).unwrap();
+            menu.push_str(&nested.replace("uuid(", "guid(").replace(
+                &format!("vmlinuz#{hash}"),
+                &format!("{name}#{}", blake3::hash(bytes).to_hex()),
+            ));
+        }
+        let report = inspect(&dir, &menu, "abcd");
+        assert_eq!((report.linux, report.verified), (4, 4));
+        assert_eq!(inspect(&dir, &menu, "").verified, 0);
+        let unhashed = entry.replace(&format!("#{hash}"), "");
+        assert_eq!(inspect(&dir, &unhashed, "").skipped["missing hash"], 1);
         fs::write(dir.join("initramfs"), b"abd").unwrap();
-        assert_eq!(candidates(&dir, &entry), 0);
+        assert_eq!(inspect(&dir, &entry, "").verified, 0);
         fs::remove_dir_all(dir).unwrap();
     }
 }
