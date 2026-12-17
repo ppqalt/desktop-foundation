@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+base=$(mktemp -d)
+trap 'rm -rf -- "$base"' EXIT
+./build "$base/root"
+mkdir "$base/output"
+timeout 10 bwrap --unshare-all --ro-bind "$base/root" / --dev /dev --proc /proc \
+    --bind "$base/output" /tmp --clearenv --setenv QT_QPA_PLATFORM offscreen \
+    --setenv QT_QUICK_BACKEND software --setenv QSG_RENDER_LOOP basic --setenv QML_DISABLE_DISK_CACHE 1 --setenv QV4_FORCE_INTERPRETER 1 --setenv LANG C.UTF-8 --setenv HOME /tmp /scene/probe
+python3 - "$base/output" <<'PY'
+import sys
+from pathlib import Path
+from PIL import Image
+for state in ("idle", "delete"):
+    frame = Image.open(Path(sys.argv[1]) / (state + ".png")).convert("RGB")
+    pixels = list(frame.get_flattened_data() if hasattr(frame, "get_flattened_data") else frame.getdata())
+    if frame.size != (1280,720) or sum(g > 150 for r,g,b in pixels) < 1000:
+        raise SystemExit("Missing bright text or invalid scene dimensions")
+    red = sum(r > g + 25 for r,g,b in pixels)
+    if (state == "idle" and red) or (state == "delete" and red < 100):
+        raise SystemExit("Unexpected perimeter feedback: " + state)
+    print(state, "passed")
+PY

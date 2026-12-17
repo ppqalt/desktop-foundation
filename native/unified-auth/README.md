@@ -140,3 +140,18 @@ This tests kernel mount transitions, not systemd reexecution, Limine, an
 existing installation, graphical password input or a real recovery login.
 The guest cannot establish the safety of a production boot change. The
 oo7 service test runs separately.
+
+## Shared scene boot experiment
+
+Run `tests/scene/check` with Qt 6 Quick, a C++20 compiler, pkg-config, Bubblewrap and Python Pillow.
+It packages the existing login/lock AuthScene and Google Sans Flex from the
+checkout, renders two offscreen frames in a private filesystem, and checks
+for bright content and red feedback after a simulated deletion.
+
+Use `tests/boot --scene` for the two disposable boots with the same QML.
+The guest checks capture before opening the volume. A failed renderer must
+not decide whether decryption proceeds. The harness still requires successful
+capture to pass. No keyboard input, live greeter, real password, display
+takeover or video wallpaper is involved. Offscreen software rendering does
+not establish full visual parity. This bundle is only for the test guest.
+Guest rendering has intermittently crashed under TCG. Keep this probe experimental even after a successful pair of boots.
