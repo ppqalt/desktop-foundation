@@ -225,8 +225,13 @@ fn preserve_login(directory: &Path) -> Result<PathBuf> {
     Ok(archived)
 }
 
+#[path = "keyring_enrollment.rs"]
+mod enrollment;
+
 pub fn run(args: &[String]) -> Result<()> {
     match args {
+        [action] if action == "enroll" => enrollment::enroll(),
+        [action] if action == "verify-enrollment" => enrollment::verify(),
         [action] if action == "status" => {
             println!(
                 "{}",
@@ -331,7 +336,7 @@ pub fn run(args: &[String]) -> Result<()> {
             Ok(())
         }
         _ => Err(invalid(
-            "Usage: foundation keyring status|unlock|preserve-locked-login",
+            "Usage: foundation keyring status|unlock|enroll|preserve-locked-login",
         )),
     }
 }

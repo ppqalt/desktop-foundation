@@ -123,7 +123,35 @@ profile used a key from the archived collection. The procedure leaves
 application profiles in place. If preserving the Login file fails, unmask and
 start oo7 before trying to unlock the original collection.
 
+## Optional encrypted startup unlock
+
+For an existing oo7 v1 Login collection with a **separate keyring password**,
+run `./scripts/foundation keyring enroll` once from the checkout as the desktop
+user. This is optional on new installations and after updates. Never enroll
+a disk or account password. Programs running under your account can recover
+the user credential. Anyone able to start your user manager may get an
+unlocked keyring without entering the keyring password again.
+
+The command sends terminal input directly to systemd-creds through a pipe.
+It verifies the encrypted credential on a private copy of Login with a
+separate D-Bus session, then installs it without overwriting existing files.
+The packaged oo7 service imports it on the next start. This does not change
+PAM, the login policy, disk encryption or the password of the collection.
+
+To revoke enrollment before changing the keyring password, remove only the
+credential you enrolled at
+`${XDG_CONFIG_HOME:-$HOME/.config}/credstore.encrypted/oo7.keyring-encryption-password`.
+The change applies on the next daemon start. A stale credential can prevent
+oo7 from starting. Keep the original keyring and its password.
+
 ## Regression check
+
+After building the debug backend, run
+`tests/test-keyring-enrollment /usr/bin/electron43` with the installed Electron
+path. This uses disposable data and a transient systemd user service to check
+wrong passwords, overwrite protection, Secret Service and Electron decryption
+after restarting oo7 with an encrypted credential.
+
 
 On a test system with oo7, gcr, libsecret, Xvfb, xdotool and Electron, build the
 backend and run `tests/test-keyring-runtime --electron /usr/bin/electron`. The

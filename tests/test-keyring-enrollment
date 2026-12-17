@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Requires the packaged oo7 daemon and a running systemd user manager.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+backend=$PWD/native/foundation/target/debug/desktop-foundationctl
+base=$(mktemp -d)
+trap 'rm -rf "$base"' EXIT
+export HOME=$base XDG_DATA_HOME=$base/data XDG_CONFIG_HOME=$base/config
+export backend
+export electron=${1:-} DF_FIXTURE_CIPHERTEXT=$base/ciphertext
+export fixture=$PWD/tests/electron-keyring.cjs
+unset WAYLAND_DISPLAY DISPLAY OO7_PAM_SOCKET CREDENTIALS_DIRECTORY
+
+XDG_RUNTIME_DIR=$base dbus-run-session -- bash -eu -c '
+    printf fixture-pass | /usr/lib/oo7-daemon --login &
+    pid=$!
+    trap "kill $pid || : " EXIT
+    for i in {1..60}; do
+        if busctl --user status org.freedesktop.secrets >/dev/null 2>&1; then break; fi
+        sleep 0.1
+    done
+    printf fixture-value | timeout 6 secret-tool store --label=fixture df enrollment
+    test "$(timeout 6 secret-tool lookup df enrollment)" = fixture-value
+    if [[ -n $electron ]]; then
+        DF_FIXTURE_PHASE=write timeout 10 "$electron" --ozone-platform=headless --disable-gpu --password-store=gnome-libsecret --user-data-dir="$HOME/electron" "$fixture"
+    fi
+'
+file=$base/data/keyrings/v1/login.keyring
+before=$(sha256sum "$file")
+cred=$base/config/credstore.encrypted/oo7.keyring-encryption-password
+enroll() {
+    (sleep 0.5; printf '%s\n' "$1") | timeout 30 script -qec '"$backend" keyring enroll' /dev/null
+}
+if enroll wrong; then exit 1; fi
+test ! -e "$cred"
+enroll fixture-pass
+test "$(stat -c %a "$cred")" = 600
+! grep -aq fixture-pass "$cred"
+test "$before" = "$(sha256sum "$file")"
+if "$backend" keyring enroll; then exit 1; fi
+systemd-run --user --wait --collect --pipe --quiet --property=RuntimeMaxSec=25s \
+    --property="LoadCredentialEncrypted=oo7.keyring-encryption-password:$cred" \
+    --setenv=HOME="$base" --setenv=XDG_DATA_HOME="$base/data" --setenv=XDG_RUNTIME_DIR="$base" \
+    --setenv=XDG_CONFIG_HOME="$base/config" --setenv=electron="$electron" --setenv=fixture="$fixture" \
+    --setenv=DF_FIXTURE_CIPHERTEXT="$base/ciphertext" dbus-run-session -- bash -eu -c '
+    unset WAYLAND_DISPLAY DISPLAY OO7_PAM_SOCKET
+    /usr/lib/oo7-daemon &
+    pid=$!
+    trap "kill $pid || :" EXIT
+    for i in {1..60}; do
+        if busctl --user status org.freedesktop.secrets >/dev/null 2>&1; then break; fi
+        sleep 0.1
+    done
+    test "$(timeout 6 secret-tool lookup df enrollment)" = fixture-value
+    if [[ -n $electron ]]; then
+        DF_FIXTURE_PHASE=read timeout 10 "$electron" --ozone-platform=headless --disable-gpu --password-store=gnome-libsecret --user-data-dir="$HOME/electron" "$fixture"
+    fi
+'
+echo 'PASS isolated Secret Service storage, wrong password, encrypted enrollment and no overwrite'
