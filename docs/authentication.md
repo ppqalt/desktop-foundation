@@ -104,6 +104,17 @@ If the saved installation selected greetd and it still owns login, `df-update`
 installs missing native greeter assets and refreshes previously installed
 assets. It authenticates in the update terminal and leaves the active login
 session running. Older updaters may need a second run to pick up this setup.
+Package-enabled installs and updates check Quickshell against the installed Qt.
+On a confirmed mismatch with packaged Quickshell 0.3.2, DF builds the pinned
+source as the desktop user. Accept the makepkg dependency and installation
+prompts in the terminal. The package keeps the installed distribution release
+so the next routine upgrade does not immediately replace the local rebuild.
+Newer packages can still supersede it. Other incompatible versions require
+a matching distribution build or an updated recipe.
+
+The build checks compatibility before installation. DF then runs the offscreen
+wallpaper module probe. Run `df-update --local` after an incompatible system
+upgrade. No package build runs from the login screen.
 A Quickshell and Qt build mismatch still selects the console greeter until the
 graphical runtime passes validation. A saved choice to use another display
 manager, or an explicit presentation restore, stays in effect.

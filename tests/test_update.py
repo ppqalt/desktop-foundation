@@ -64,7 +64,16 @@ class Update(unittest.TestCase):
             p = self.root / relative; p.parent.mkdir(parents=True, exist_ok=True); p.write_text('old backend'); p.chmod(0o755)
         for name in ['sudo', 'pacman', 'paru', 'yay']:
             p = self.bin / name
-            p.write_text('#!/bin/sh\nprintf "PACKAGE COMMAND\\n" >> "$DF_UPDATE_TEST_LOG"\nexit 99\n'); p.chmod(0o755)
+            # Installed DF hosts may reconcile existing services even with
+            # isolated HOME. Accept only the two inert fixture setup calls.
+            setup = """if [ "$#" = 3 ] && [ "$1" = "$DF_FIXTURE_ROOT/scripts/foundation" ]; then
+    case "$2 $3" in
+        "maintenance reconcile"|"authentication-ui install") exit 0 ;;
+    esac
+fi
+""" if name == 'sudo' else ''
+            self.env['DF_FIXTURE_ROOT'] = str(self.root)
+            p.write_text('#!/bin/sh\n' + setup + 'printf "PACKAGE COMMAND\\n" >> "$DF_UPDATE_TEST_LOG"\nexit 99\n'); p.chmod(0o755)
         niri = self.bin / 'niri'
         niri.write_text('#!/usr/bin/env python3\nimport json,os,sys\nwith open(os.environ["DF_UPDATE_TEST_LOG"], "a") as f: f.write(json.dumps({"name":"niri","args":sys.argv[1:]}) + "\\n")\n')
         niri.chmod(0o755)

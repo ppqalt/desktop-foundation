@@ -976,6 +976,12 @@ pub fn execute(
     call(r, root, "build-nothing", &[])?;
     call(r, root, "build-backend", &[])?;
     if o.packages {
+        call(
+            r,
+            root,
+            "foundation",
+            &["authentication-ui", "ensure-runtime"],
+        )?;
         call(r, root, "foundation", &["keyring", "install-prompt-fix"])?;
     }
     if o.packages {

@@ -9,6 +9,7 @@ use std::{
 };
 mod assets;
 mod greeter;
+pub mod quickshell;
 mod timing;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -546,7 +547,7 @@ pub fn runtime_check(root: &Path, installed: bool) -> Result<()> {
     );
     if !logs.contains("DF_AUTH_RUNTIME_READY") || logs.contains("Quickshell was built against Qt") {
         return Err(invalid(
-            "Authentication Qt runtime mismatch; rebuild Quickshell and the authentication wallpaper module",
+            "Authentication runtime check failed. Run df-update --local to repair Quickshell and validate the wallpaper module",
         ));
     }
     Ok(())
@@ -571,6 +572,10 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         ["restore"] => assets::restore()?,
         ["publish"] => assets::publish()?,
         ["activate"] => assets::activate()?,
+        ["ensure-runtime"] => {
+            quickshell::ensure(root)?;
+            runtime_check(root, false)?;
+        }
         ["check-runtime"] => runtime_check(root, false)?,
         ["timeline"] => println!("{}", serde_json::to_string_pretty(&timing::collect()?)?),
         ["greeter"] => greeter::compositor()?,

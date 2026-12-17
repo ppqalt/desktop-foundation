@@ -948,6 +948,10 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
                 "Checkout changed during compositor preparation; nothing deployed; package recovery journal retained",
             ));
         }
+        crate::authentication_ui::quickshell::ensure(&staging.path)?;
+        if staging.path.join("patches/quickshell/PKGBUILD").is_file() {
+            crate::authentication_ui::runtime_check(&staging.path, false)?;
+        }
         crate::keyring::ensure_prompt_fix(&staging.path)?;
         crate::scheduler::update(&staging.path, &home)?;
         phase = "publication";
