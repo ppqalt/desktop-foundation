@@ -51,6 +51,7 @@ exec /bin/guest
 INIT
 if [[ ${1:-} == --scene ]]; then
     tests/scene/build "$root/probe"
+    tests/scene/tcg-runtime "$root/probe"
     cp -L /usr/bin/chroot "$root/bin/"
     ldd /usr/bin/chroot | awk '/=> \//{print $3}' | xargs cp -L -t "$root/usr/lib"
     sed -i '/^exec \/bin\/guest/d' "$root/init"
@@ -60,12 +61,15 @@ mount -t devtmpfs dev /probe/dev
 busybox mkdir -p /probe/dev/shm /probe/sys
 mount -t tmpfs tmpfs /probe/dev/shm
 mount -t sysfs sys /probe/sys
-if HOME=/tmp QSG_RENDER_LOOP=basic QML_DISABLE_DISK_CACHE=1 LANG=C.UTF-8 TZ=UTC QV4_FORCE_INTERPRETER=1 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software chroot /probe /scene/probe &&
+for attempt in 1 2 3; do
+if QT_NO_CPU_FEATURE=avx2 HOME=/tmp QSG_RENDER_LOOP=basic QML_DISABLE_DISK_CACHE=1 LANG=C.UTF-8 TZ=UTC QV4_FORCE_INTERPRETER=1 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software chroot /probe /scene/probe &&
 [ -s /probe/tmp/idle.png ] && [ -s /probe/tmp/delete.png ]; then
 echo "DF guest: shared authentication frames captured before unlock"
 else
     echo "DF guest: scene unavailable, proceeding with fixture"
+    break
 fi
+done
 exec /bin/guest
 PROBE
 fi
@@ -77,7 +81,7 @@ cryptsetup luksAddKey --batch-mode --key-slot 1 --pbkdf pbkdf2 --pbkdf-force-ite
 for recovery in 0 1; do
 timeout 120 "${QEMU:-qemu-system-x86_64}" -machine q35,accel=tcg -cpu max -m 1024 -nodefaults -display none -serial stdio -nic none -no-reboot -kernel "/usr/lib/modules/$(uname -r)/vmlinuz" -initrd "$base/initrd" -append "console=ttyS0 panic=1 loglevel=5 df_fixture=1 df_recovery=$recovery" | tee "$base/log"
 if [[ ${1:-} == --scene ]]; then
-    grep -q '^DF guest: shared authentication frames captured before unlock' "$base/log"
+    [[ $(grep -c "^DF guest: shared authentication frames captured before unlock" "$base/log") == 3 ]]
 fi
 if (( recovery )); then
     grep -q '^DF guest: recovery required independent PAM login' "$base/log"

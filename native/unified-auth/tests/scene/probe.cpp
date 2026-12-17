@@ -1,13 +1,9 @@
-#include <execinfo.h>
-#include <csignal>
-#include <unistd.h>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
 #include <QTimer>
 
 int main(int argc, char **argv) {
-    signal(SIGSEGV, [](int) { void *frames[24]; int n = backtrace(frames,24); backtrace_symbols_fd(frames,n,2); _exit(139); });
     QGuiApplication app(argc, argv);
     QQmlApplicationEngine engine;
     engine.load(QUrl("file:///scene/Probe.qml"));

@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# QEMU TCG can fault on masked AVX2 loads across a page boundary.
+# Use the matching generic Qt packages exclusively inside this guest.
+set -euo pipefail
+root=$1
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+version=$(pkg-config --modversion Qt6Quick)
+for package in qt6-base qt6-declarative qt6-svg; do
+    meta=$(pacman -Spdd --print-format '%f %h %v' "extra/$package")
+    read -r name digest release <<<"$meta"
+    if [[ ${release%-*} != "$version" || ! $digest =~ ^[0-9a-f]{64}$ ]]; then
+        echo "Need matching baseline $package $version in the Arch extra database" >&2
+        exit 1
+    fi
+    archive="${DF_QT_PACKAGE_DIR:-/var/cache/pacman/pkg}/$name"
+    if [[ ! -f $archive ]]; then
+        archive="$work/$name"
+        curl --fail --silent --show-error --location --proto '=https' --max-time 120 \
+            "https://geo.mirror.pkgbuild.com/extra/os/x86_64/$name" -o "$archive"
+    fi
+    echo "$digest  $archive" | sha256sum --check
+    bsdtar -xf "$archive" -C "$work" usr/lib
+done
+for lib in "$root"/usr/lib/libQt6*.so.6; do
+    cp -L "$work/usr/lib/${lib##*/}" "$lib"
+done
+qt="$work/usr/lib/qt6"
+cp "$qt/plugins/platforms/libqoffscreen.so" "$root/usr/lib/qt6/plugins/platforms/"
+cp -r "$qt"/qml/{QtQuick,QtQml} "$root/usr/lib/qt6/qml/"

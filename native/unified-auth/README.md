@@ -154,4 +154,16 @@ not decide whether decryption proceeds. The harness still requires successful
 capture to pass. No keyboard input, live greeter, real password, display
 takeover or video wallpaper is involved. Offscreen software rendering does
 not establish full visual parity. This bundle is only for the test guest.
-Guest rendering has intermittently crashed under TCG. Keep this probe experimental even after a successful pair of boots.
+
+QEMU TCG on the test host faulted on a masked AVX2 read at a page boundary
+in Qt's software painter. The same masked read failed in a standalone guest
+without Qt. The --scene fixture uses generic x86-64 Qt from Arch extra and
+disables Qt's AVX2 dispatch in the guest only. A v3 Qt build requires AVX2
+and cannot simply disable it. The native pixel check retains the host Qt.
+
+The guest build checks Qt versions and package SHA-256 digests against the
+local pacman database. It reads qt6-base, qt6-declarative and qt6-svg from
+DF_QT_PACKAGE_DIR (default /var/cache/pacman/pkg) or downloads missing archives
+from the Arch mirror over HTTPS. No packages are installed. Each boot must
+complete three consecutive scene processes. Any failure ends the render loop
+and fails the test after the guest continues to its independent login path.
