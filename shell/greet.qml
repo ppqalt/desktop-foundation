@@ -18,7 +18,7 @@ ShellRoot {
     property bool finishing: false
     function finishingDuration(outputName) {
         const view = presentation.outputs?.[outputName] ?? presentation;
-        return view.settings?.animation?.exit_ms ?? 220;
+        return view.settings?.animation?.exit_ms ?? 420;
     }
     readonly property int launchFadeDuration: Quickshell.screens.reduce(
         (longest, screen) => Math.max(longest, finishingDuration(screen.name)), 0

@@ -130,7 +130,7 @@ Item {
     onPresenceChanged: {
         sceneFade.stop();
         sceneFade.duration = finishing ? finishingDuration : animation.enter_ms;
-        sceneFade.easing.type = finishing ? Easing.InOutQuart : Easing.OutQuint;
+        sceneFade.easing.type = Easing.InOutSine;
         sceneFade.to = presence;
         sceneFade.start();
     }

@@ -17,7 +17,7 @@ ShellRoot {
     property bool sleeping: false
     property bool desiredSleep: false
     property int displaySleepSeconds: 300
-    property int exitDuration: 220
+    property int exitDuration: 420
     function activity(): void {
         if (root.sleeping || root.desiredSleep) requestPower(false);
         if (root.displaySleepSeconds > 0) displaySleep.restart();
@@ -134,7 +134,7 @@ ShellRoot {
                             surface.snapshot = value;
                             surface.sourcePaths = value.sources ?? [];
                             root.displaySleepSeconds = value.settings.oled?.display_sleep_seconds ?? 300;
-                            root.exitDuration = value.settings.animation?.exit_ms ?? 220;
+                            root.exitDuration = value.settings.animation?.exit_ms ?? 420;
                         } catch (_) { }
                     }
                 }

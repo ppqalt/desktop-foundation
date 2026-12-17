@@ -31,8 +31,8 @@ Scope {
                 NumberAnimation on opacity {
                     from: 0
                     to: 1
-                    duration: 120
-                    easing.type: Easing.InOutQuad
+                    duration: 260
+                    easing.type: Easing.InOutSine
                 }
             }
         }

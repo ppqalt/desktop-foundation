@@ -18,10 +18,10 @@ any crypttab changes made by earlier versions. Existing display managers and
 ## Desktop lock
 
 Super+L calls `scripts/lock-screen lock`; Super+Right still focuses right.
-A 120 ms desktop fade runs concurrently with the independent lock request
+A 260 ms desktop fade runs concurrently with the independent lock request
 when the desktop shell is available. It cannot accept input or confirm a lock
 and expires after 600 ms even if the locker fails. The secure surface starts
-black, then fades in over 220 ms after compositor confirmation and settings
+black, then fades in over 520 ms after compositor confirmation and settings
 load (bounded to 350 ms). The locker checks Quickshell compatibility directly
 instead of starting another QML scene first.
 The user service runs only while locked. `shell/lock.qml` runs independently of
@@ -76,8 +76,8 @@ user-session guarantee.
 ## Native login transition
 
 The greeter fades its authentication scene before handing off to greetd. The
-login fade defaults to 220 ms and can be overridden in `[login.animation]` or
-for an output. The lock retains its separate timing. On startup, patched Niri
+login fade takes 950 ms on entry and 420 ms on exit and can be overridden in `[login.animation]` or
+for an output. Unlock fades out over 420 ms. On startup, patched Niri
 fades the existing static or video wallpaper layer in over 220 ms. To disable
 that fade for a particular layer, set `map-fade-ms 0` in a matching layer rule.
 Niri's global animation disable also skips it. The optional login clock uses

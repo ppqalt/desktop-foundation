@@ -122,14 +122,15 @@ ShellRoot {
      check(!content.perimeterFeedback && field.parent.opacity===1,"Login field missing");
      content.busy=true;
      check(!keyboard.findChild(content,"authenticationError").visible,"Unexpected busy label");
-     content.finishingDuration=220; content.finishing=true;
+     content.finishingDuration=420; content.finishing=true;
     }
     if (window.step===5) {
      const fade=keyboard.findChild(content,"authenticationFade");
      check(fade.width===content.width && fade.height===content.height && fade.opacity>0 && fade.opacity<1,"Missing full screen fade");
      check(content.glassFrame.opacity===1 && content.glassFrame.scale===content.fitScale,"Independent capsule animation");
     }
-    if (window.step===6) {
+    if (window.step===6) check(keyboard.findChild(content,"authenticationFade").opacity<1,"Fade ended too early");
+    if (window.step===8) {
      check(keyboard.findChild(content,"authenticationFade").opacity===1,"Fade did not finish");
      console.log("DF_LOCK_UI_PASS"); Qt.quit(); }
     window.step++;

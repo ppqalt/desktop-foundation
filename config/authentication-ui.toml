@@ -84,13 +84,14 @@ muted = true
 color = "#000000"
 [boot]
 [login.animation]
+enter_ms = 950
 # The greeter finishes this fade before starting the native compositor.
-exit_ms = 220
+exit_ms = 420
 [login.behaviour]
 show_authentication = false
 [lock.animation]
-enter_ms = 220
-exit_ms = 220
+enter_ms = 520
+exit_ms = 420
 [lock.behaviour]
 # Set true to show the masked field instead of outline feedback.
 show_authentication = false
