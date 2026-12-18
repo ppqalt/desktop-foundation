@@ -125,11 +125,60 @@ pub(super) fn read_report() -> Result<Report> {
             Err(error) => return Err(error.into()),
         }
     };
-    let report: Report = serde_json::from_slice(&read(p, LIMIT)?)?;
+    let mut report: Report = serde_json::from_slice(&read(p, LIMIT)?)?;
     if report.schema != 1 {
         return Err(invalid("Unsupported maintenance report schema"));
     }
+    reconcile_retention(&mut report);
     Ok(report)
+}
+
+// Older versions published success, then paused future runs if pruning hit
+// Snapper's config lock. Never clear a failed or unfinished transaction.
+fn reconcile_retention(report: &mut Report) {
+    if report.phase == Phase::ManualIntervention
+        && report.current.is_none()
+        && report
+            .message
+            .strip_prefix("Maintenance requires attention: /usr/bin/snapper failed:")
+            .is_some_and(|s| s.trim() == "Config is in use.")
+        && report
+            .history
+            .iter()
+            .find(|t| t.source == "df")
+            .is_some_and(|t| {
+                t.outcome == "success"
+                    && t.error.is_none()
+                    && t.finished_at.is_some()
+                    && t.recovery.as_ref().is_some_and(|r| r.verified)
+            })
+    {
+        report.phase = Phase::Success;
+        report.message =
+            "Maintenance completed. Old recovery snapshots retained while Snapper was busy.".into();
+    }
+}
+
+fn prune_snapshot(
+    mut delete: impl FnMut() -> Result<Output>,
+    wait: impl Fn(Duration),
+) -> Result<bool> {
+    for delay in [0, 1, 2, 4] {
+        if delay != 0 {
+            wait(Duration::from_secs(delay));
+        }
+        let output = delete()?;
+        if output.success {
+            return Ok(true);
+        }
+        if output.text.trim() != "Config is in use." {
+            return Err(invalid(format!(
+                "Snapper snapshot deletion failed: {}",
+                diagnostic(&output.text)
+            )));
+        }
+    }
+    Ok(false)
 }
 fn diagnostic(text: &str) -> String {
     const KEEP: usize = 8192;
@@ -626,13 +675,27 @@ impl Runtime for System {
                 return Err(invalid("Invalid owned recovery snapshot"));
             }
             let snapshot = Path::new("/.snapshots").join(number);
-            if snapshot.exists() {
-                let info = String::from_utf8(read(&snapshot.join("info.xml"), 65536)?)
-                    .map_err(|_| invalid("Invalid snapshot metadata"))?;
-                if !info.contains(&format!("<description>DF maintenance {id}</description>")) {
-                    return Err(invalid("Recovery snapshot is no longer DF-owned; retained"));
-                }
-                checked("/usr/bin/snapper", &["-c", config, "delete", number])?;
+            if snapshot.try_exists()?
+                && !prune_snapshot(
+                    || {
+                        let info = String::from_utf8(read(&snapshot.join("info.xml"), 65536)?)
+                            .map_err(|_| invalid("Invalid snapshot metadata"))?;
+                        if !info
+                            .contains(&format!("<description>DF maintenance {id}</description>"))
+                        {
+                            return Err(invalid(
+                                "Recovery snapshot is no longer DF-owned; retained",
+                            ));
+                        }
+                        command("/usr/bin/snapper", &["-c", config, "delete", number], &[])
+                    },
+                    std::thread::sleep,
+                )?
+            {
+                eprintln!(
+                    "Snapper busy. Retaining remaining recovery bundles until the next successful maintenance run."
+                );
+                break;
             }
             protected(Path::new(&recovery.boot_archive))?;
             fs::remove_file(&recovery.boot_archive)?;
@@ -1235,6 +1298,85 @@ fn parse_log_at(text: &[u8], offset: u64, origin: &str) -> Vec<Transaction> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn retention_retries_only_config_contention() {
+        let busy = || {
+            Ok(Output {
+                success: false,
+                code: Some(1),
+                text: "\nConfig is in use.\n".into(),
+            })
+        };
+        let mut calls = 0;
+        assert!(
+            !prune_snapshot(
+                || {
+                    calls += 1;
+                    busy()
+                },
+                |_| {}
+            )
+            .unwrap()
+        );
+        assert_eq!(calls, 4);
+        let mut first = true;
+        assert!(
+            prune_snapshot(
+                || if std::mem::take(&mut first) {
+                    busy()
+                } else {
+                    Ok(Output {
+                        success: true,
+                        code: Some(0),
+                        text: String::new(),
+                    })
+                },
+                |_| {}
+            )
+            .unwrap()
+        );
+        assert!(
+            prune_snapshot(
+                || Ok(Output {
+                    success: false,
+                    code: Some(1),
+                    text: "Permission denied".into()
+                }),
+                |_| panic!()
+            )
+            .is_err()
+        );
+    }
+    #[test]
+    fn only_reconcile_confirmed_post_success_contention() {
+        let mut t=parse_log("[2026-12-12T12:30:00+0200] [ALPM] transaction started\n[2026-12-12T12:30:01+0200] [ALPM] upgraded sample (1 -> 2)\n").remove(0);
+        t.source = "df".into();
+        t.finished_at = Some(100);
+        t.error = None;
+        t.recovery = Some(Recovery {
+            snapshot: "root:78".into(),
+            boot_archive: "test.tar".into(),
+            verified: true,
+            boot_tested: false,
+        });
+        let mut r = Report {
+            phase: Phase::ManualIntervention,
+            message:
+                "Maintenance requires attention: /usr/bin/snapper failed: \nConfig is in use.\n"
+                    .into(),
+            history: vec![t],
+            ..Report::default()
+        };
+        reconcile_retention(&mut r);
+        assert_eq!(r.phase, Phase::ManualIntervention);
+        r.history[0].outcome = "success".into();
+        r.current = Some(r.history[0].clone());
+        reconcile_retention(&mut r);
+        assert_eq!(r.phase, Phase::ManualIntervention);
+        r.current = None;
+        reconcile_retention(&mut r);
+        assert_eq!(r.phase, Phase::Success);
+    }
     #[test]
     fn service_discovery_validates_complete_output_and_rejects_silent_errors() {
         let output = ":: Services with broken maps files\nFound: 2\n-------8<-------------------------------8<---------\n'example.service'\n'other.service'\n-------8<-------------------------------8<---------\n:: Services missing on the system bus\nFound: 1\n'example.service'\n";
