@@ -167,3 +167,12 @@ DF_QT_PACKAGE_DIR (default /var/cache/pacman/pkg) or downloads missing archives
 from the Arch mirror over HTTPS. No packages are installed. Each boot must
 complete three consecutive scene processes. Any failure ends the render loop
 and fails the test after the guest continues to its independent login path.
+
+The scene probe uses BootInput to intercept synthetic key events at the
+dedicated window before QML sees them. Its test receiver compares disposable
+input only. This is not a real password prompt. The native buffer requires
+locked memory, clears after 30 seconds idle, and erases input on cancel,
+focus loss, hiding, submission or destruction. Qt event text and input
+drivers are outside this buffer's protection. Physical keyboard layout,
+composition, trusted display ownership and LUKS2 delivery still need testing.
+The probe build requires libsodium development files.
