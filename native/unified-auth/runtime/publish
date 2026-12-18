@@ -7,7 +7,7 @@ ulimit -c 0
 cd /
 die() { echo "DF trial: $*" >&2; exit 1; }
 [[ $EUID == 0 && ${SUDO_UID:-} =~ ^[1-9][0-9]*$ && $(id -u "$SUDO_USER") == "$SUDO_UID" ]] || die 'Run df-auth as the desktop user'
-[[ $1 == boot-once || $1 == cancel-boot || $1 == check || $1 == install || $1 == remove ]] || die 'Invalid operation'
+[[ $1 == boot-once || $1 == cancel-boot || $1 == show-trial || $1 == hide-trial || $1 == check || $1 == install || $1 == remove ]] || die 'Invalid operation'
 config=/boot/limine.conf
 assets=/boot/df-unified
 state=/var/lib/desktop-foundation/unified
@@ -51,8 +51,8 @@ swap_menu() {
     fi
     mv -T "$pending" "$config" && sync -f /boot && cmp -s "$replacement" "$config"
 }
-# The private loader has a dedicated Boot#### option outside BootOrder.
-# Only BootNext selects it. Never take ownership of another loader's option.
+# The private loader has a dedicated Boot#### option outside BootOrder by default.
+# show-trial explicitly appends it for firmware menu selection. Never take ownership of another loader's option.
 trial_option() {
     local action=$1 label='DF unified trial' path='\df-unified\BOOTX64.EFI'
     local listing order next entry disk part source id line kernel matched=0 created=0
@@ -60,7 +60,7 @@ trial_option() {
     listing=$(efibootmgr)
     order=$(grep '^BootOrder: ' <<<"$listing") || die 'Missing firmware boot order'
     next=$(grep '^BootNext:' <<<"$listing" || :)
-    if [[ $action == boot-once ]]; then
+    if [[ $action == boot-once || $action == show-trial ]]; then
         [[ -z $next ]] || die "Already scheduled: $next. Leaving it unchanged."
         # A conventional fallback can run a different installed kernel.
         for kernel in /usr/lib/modules/*/vmlinuz; do
@@ -71,7 +71,7 @@ trial_option() {
         cmp /etc/pam.d/greetd "$lib/original-greetd" || die 'Login configuration changed'
     fi
     if [[ ! -f $state/option ]]; then
-        [[ $action == boot-once ]] || die 'No DF boot option to cancel'
+        [[ $action == boot-once || $action == show-trial ]] || die 'No DF boot option to cancel'
         [[ $listing != *"$label"* && ${listing,,} != *"${path,,}"* ]] || die 'Unmanaged trial option exists'
         source=$(findmnt -rn -o SOURCE --mountpoint /boot)
         read -r disk part < <(lsblk -dnro PKNAME,PARTN "$source")
@@ -88,9 +88,48 @@ trial_option() {
     read -r id < "$state/option"
     [[ $id =~ ^[A-Fa-f0-9]{4}$ ]] || die 'Invalid saved option'
     line=$(grep "^Boot$id" <<<"$listing" || :)
-    if [[ -z $line && $action == remove ]]; then unlink "$state/option"; return; fi
+    if [[ -z $line && $action == remove && ! -e $state/menu-order ]]; then unlink "$state/option"; return; fi
     [[ $line == "Boot$id* $label"$'\t'*HD\(* && ${line,,} == *",gpt,${loader,,},"* && ${line,,} == *"/${path,,}" ]] || die 'Firmware option changed. Leaving it untouched.'
-    [[ $(grep '^BootOrder: ' <<<"$listing") == "$order" && ,${order#BootOrder: }, != *",$id,"* ]] || die 'Unexpected boot order. Refusing to proceed.'
+    local current=${order#BootOrder: } saved=$state/menu-order original
+    [[ $current =~ ^[[:xdigit:]]{4}(,[[:xdigit:]]{4})*$ ]] || die 'Invalid firmware boot order'
+    [[ $(grep '^BootOrder: ' <<<"$listing") == "$order" ]] || die 'Firmware boot order changed'
+    # Recover an interrupted append or restore without overwriting user edits.
+    if [[ -f $saved ]]; then
+        read -r original < "$saved"
+        if [[ $current == "$original" ]]; then
+            unlink "$saved"
+        elif [[ $current != "$original,$id" ]]; then
+            die 'Boot order changed externally. Preserving it.'
+        elif [[ $action == hide-trial || $action == remove ]]; then
+            [[ $(efibootmgr) == "$listing" ]] || die 'Firmware changed during check'
+            efibootmgr -q -o "$original"
+            listing=$(efibootmgr)
+            grep -Fxq "BootOrder: $original" <<<"$listing" || die 'Could not verify original order'
+            unlink "$saved"
+            current=$original
+        elif [[ $action == show-trial ]]; then
+            echo 'DF unified trial is already last in the firmware boot order.'
+            return
+        elif [[ $action == boot-once ]]; then
+            die 'Use the firmware menu or run df-auth hide-trial first'
+        fi
+    fi
+    if [[ $action == hide-trial ]]; then
+        echo 'DF menu override inactive.'
+        return
+    fi
+    if [[ $action == show-trial ]]; then
+        [[ ,$current, != *",$id,"* ]] || die 'Trial already in firmware order outside DF control'
+        [[ $(efibootmgr) == "$listing" ]] || die 'Firmware changed during check'
+        echo "$current" > "$saved"
+        sync -f "$saved"
+        efibootmgr -q -o "$current,$id"
+        listing=$(efibootmgr)
+        grep -Fxq "BootOrder: $current,$id" <<<"$listing" || die 'Could not verify menu order'
+        echo 'DF unified trial added last. Restart, press F8 on ASUS and select DF unified trial.'
+        return
+    fi
+    [[ $action == cancel-boot || ,$current, != *",$id,"* ]] || die 'Unexpected boot order. Refusing to proceed.'
     if [[ $action == boot-once ]]; then
         [[ $(efibootmgr) != *BootNext:* ]] || die 'Another boot is pending'
         # Upgrade only our validated, unordered, short-path entry. Some
@@ -117,7 +156,7 @@ trial_option() {
         fi
     fi
 }
-if [[ $1 == remove || $1 == boot-once || $1 == cancel-boot ]]; then
+if [[ $1 == remove || $1 == boot-once || $1 == cancel-boot || $1 == show-trial || $1 == hide-trial ]]; then
     [[ -f $state/owner && $(cat "$state/owner") == "$SUDO_UID" ]] || die 'No trial owned by this account'
     sha256sum --quiet -c "$state/manifest" || die 'Managed files changed. Preserving them'
     if [[ $1 != remove ]]; then

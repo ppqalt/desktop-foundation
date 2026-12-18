@@ -194,6 +194,13 @@ another pending boot. Use `df-auth cancel-boot` before restarting to cancel.
 The option remains available for reuse until `df-auth remove`. Neither
 command restarts the machine. Firmware support varies.
 
+If firmware hides unordered entries, run `df-auth show-trial` on a conventional
+boot. This explicitly appends the private loader to BootOrder after all current
+entries. It remains a fallback until removed. Restart and select **DF unified
+trial** in the firmware boot menu (F8 on ASUS). From a conventional boot,
+`df-auth hide-trial` restores the saved order. External edits stop automatic
+restoration. Neither command changes the Limine configuration.
+
 For an appended entry, select the trial manually for one boot. Confirm the shared scene appears,
 the account is correct, and `df-auth status` reports the handoff marker
 and an unlocked keyring. The marker alone does not establish a successful

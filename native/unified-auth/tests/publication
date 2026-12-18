@@ -76,11 +76,12 @@ cat > "$r/usr/bin/efibootmgr" <<'STUB'
 set -eu
 case ${2:-} in
     '') if [[ -f /next ]]; then echo "BootNext: $(cat /next)"; fi
-        echo 'BootOrder: 0015,0000'
+        if [[ -f /order ]]; then echo "BootOrder: $(cat /order)"; else echo 'BootOrder: 0015,0000'; fi
         if [[ -f /entry ]]; then cat /entry; fi;;
     -C) [[ $4 == /dev/nvme0n1 && $6 == 1 ]]
         [[ ${11} == --full-dev-path ]] || exit 1
         printf 'Boot000A* %s\tPciRoot(0x0)/Pci(0x1,0x0)/NVMe(0x1,00)/HD(1,GPT,fixture,0x1000,0x800000)/%s\n' "$8" "${10}" >/entry;;
+    -o) echo "$3" >/order;;
     -n) echo "$3" >/next;;
     -N) unlink /next;;
     -b) [[ $3 == 000A && $4 == -B ]]; unlink /entry;;
@@ -105,7 +106,18 @@ grep -Fq PciRoot "$r/entry"
 [[ $(cat "$r/next") == 000A ]]
 run cancel-boot
 [[ ! -e $r/next ]]
+run show-trial
+run show-trial
+[[ $(cat "$r/order") == 0015,0000,000A && ! -e $r/next ]]
+echo 0000,0015,000A > "$r/order"
+if run hide-trial; then exit 1; fi
+[[ $(cat "$r/order") == 0000,0015,000A ]]
+echo 0015,0000,000A > "$r/order"
+run hide-trial
+[[ $(cat "$r/order") == 0015,0000 ]]
 run boot-once
+run cancel-boot
+run show-trial
 echo 0015 > "$r/next"
 run cancel-boot
 [[ $(cat "$r/next") == 0015 ]]
@@ -113,5 +125,5 @@ echo /external >> "$r/boot/limine.conf"
 run remove
 [[ ! -e $r/boot/df-unified ]]
 grep -Fxq /external "$r/boot/limine.conf"
-[[ ! -e $r/entry && $(cat "$r/next") == 0015 ]]
+[[ $(cat "$r/order") == 0015,0000 && ! -e $r/entry && $(cat "$r/next") == 0015 ]]
 echo 'Publication failure, install, conflict and rollback fixtures passed'
