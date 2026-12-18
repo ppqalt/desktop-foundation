@@ -221,7 +221,7 @@ ShellRoot {
                 find(panel.contentItem, "outputChoice").forceActiveFocus();
                 fixture.check(find(panel.contentItem, "outputChoice").activeFocus, "output choice not focusable");
                 const card = panel.contentItem.children.find(c => c.topRightRadius === 14);
-                fixture.check(card && card.bottomRightRadius === 14 && card.topLeftRadius === panel.edgeRadius && card.bottomLeftRadius === panel.edgeRadius && Math.abs(card.color.a - .75) < .01, "mirrored glass/corners differ");
+                fixture.check(card && card.bottomRightRadius === 14 && card.topLeftRadius === panel.edgeRadius && card.bottomLeftRadius === panel.edgeRadius && Math.abs(card.color.a - .65) < .01, "mirrored glass/corners differ");
                 panel.key(Qt.Key_Tab);
                 fixture.check(panel.activeFocusItem.Accessible.name.indexOf("Volume") >= 0, "Tab misses output mute");
                 panel.key(Qt.Key_Tab);
@@ -281,7 +281,7 @@ ShellRoot {
                 fixture.check(pos(panel.outputVolume).y > pos(mute).y && panel.outputVolume.mapToItem(panel.contentItem, 0, 0).x < pos(mute).x && panel.outputVolume.width > 200, "slider spans the row below mute");
                 fixture.check(pos(find(panel.contentItem, "networkToggle")).x > pos(find(panel.contentItem, "networkDetails")).x, "network switch belongs at the trailing edge");
                 const glass = panel.contentItem.children.find(c => c.topRightRadius === 14);
-                fixture.check(glass.gradient.stops.length === 3 && Array.from(glass.gradient.stops).every(stop => Math.abs(stop.color.a - .75) < 0.01), "gradient must preserve configured glass opacity");
+                fixture.check(glass.gradient.stops.length === 3 && Array.from(glass.gradient.stops).every(stop => Math.abs(stop.color.a - .65) < 0.01), "gradient must preserve configured glass opacity");
                 details.forceActiveFocus();
                 panel.key(Qt.Key_D);
                 fixture.check(find(panel.contentItem, "inputMute").activeFocus, "D reaches microphone mute");
