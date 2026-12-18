@@ -5,8 +5,13 @@ base=$(mktemp -d)
 trap 'rm -rf -- "$base"' EXIT
 ./build "$base/root"
 mkdir "$base/output"
-timeout 10 bwrap --unshare-all --ro-bind "$base/root" / --dev /dev --proc /proc \
-    --bind "$base/output" /tmp --clearenv --setenv QT_QPA_PLATFORM offscreen \
+truncate -s 32M "$base/disk"
+printf "ä" | cryptsetup luksFormat --type luks2 --batch-mode --key-file - "$base/disk"
+uuid=$(cryptsetup luksUUID "$base/disk")
+touch "$base/root/disk"
+mkdir "$base/root/run"
+timeout 40 bwrap --unshare-all --ro-bind "$base/root" / --dev /dev --proc /proc \
+    --ro-bind "$base/disk" /disk --tmpfs /run --bind "$base/output" /tmp --clearenv --setenv DF_FIXTURE_UUID "$uuid" --setenv QT_QPA_PLATFORM offscreen \
     --setenv QT_QUICK_BACKEND software --setenv QSG_RENDER_LOOP basic --setenv QML_DISABLE_DISK_CACHE 1 --setenv QV4_FORCE_INTERPRETER 1 --setenv LANG C.UTF-8 --setenv HOME /tmp /scene/probe
 python3 - "$base/output" <<'PY'
 import sys

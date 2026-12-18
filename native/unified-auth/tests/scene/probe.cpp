@@ -1,4 +1,5 @@
 #include "../../src/boot_input.hpp"
+#include "../../src/boot_volume.hpp"
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
@@ -12,9 +13,17 @@ int main(int argc, char **argv) {
     if (!window) return 1;
     auto *scene = window->findChild<QObject *>("scene");
     if (!scene) return 2;
+    QFutureWatcher<int> check;
+    const auto uuid = qgetenv("DF_FIXTURE_UUID").toStdString();
+    if (!uuid.empty()) {
+        if (BootVolume{"/disk", "different", 0, {}}.unlock("ä") != -ENODEV ||
+            BootVolume{"/disk", uuid, 1, {}}.unlock("ä") >= 0 ||
+            BootVolume{"/disk", uuid, 0, {}}.unlock("wrong") >= 0) return 12;
+    }
     int submissions = 0;
     BootInput input(*window, *scene, [&](std::string_view value) {
         submissions += value == "ä" ? 1 : 100;
+        if (!uuid.empty()) check.setFuture(submitVolume({"/disk", uuid, 0, {}}, value));
     });
     if (!input.ready()) return 5;
     auto press = [window](int key, QString text = {}) {
@@ -44,10 +53,16 @@ int main(int argc, char **argv) {
             press(Qt::Key_Return);
             if (submissions != 1 || !scene->property("busy").toBool())
                 return QCoreApplication::exit(8);
-            scene->setProperty("busy", false);
-            press(Qt::Key_Return);
-            if (submissions != 1) return QCoreApplication::exit(10);
-            QCoreApplication::exit(window->grabWindow().save("/tmp/delete.png") ? 0 : 4);
+            if (!window->grabWindow().save("/tmp/delete.png")) return QCoreApplication::exit(4);
+            auto finish = [&, scene] {
+                if (!uuid.empty() && check.result() != 0) return QCoreApplication::exit(11);
+                scene->setProperty("busy", false);
+                press(Qt::Key_Return);
+                QCoreApplication::exit(submissions == 1 ? 0 : 10);
+            };
+            if (uuid.empty()) return finish();
+            if (check.isFinished()) finish();
+            else QObject::connect(&check, &QFutureWatcher<int>::finished, window, finish);
         });
     });
     return app.exec();

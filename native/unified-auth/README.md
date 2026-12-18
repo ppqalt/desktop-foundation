@@ -176,3 +176,23 @@ focus loss, hiding, submission or destruction. Qt event text and input
 drivers are outside this buffer's protection. Physical keyboard layout,
 composition, trusted display ownership and LUKS2 delivery still need testing.
 The probe build requires libsodium development files.
+
+## Boot input and display preparation
+
+The native scene test requires Qt Concurrent, libcryptsetup and cryptsetup.
+It creates a temporary LUKS2 image and checks a synthetic UTF-8 input after
+editing. The async worker checks the configured UUID and keyslot. The test
+passes an empty mapping name to libcryptsetup so it verifies the passphrase
+without activating a mapper. The private namespace has no host block devices.
+Device-mapper discovery warnings can occur there. The activation branch still
+needs validation and must only receive policy from the trusted boot path.
+The probe contains scripted input and must never be used as a login prompt.
+
+The bundle now includes Qt's linuxfb plugin. Run tests/display for synthetic
+connector checks and src/boot-display for read-only KMS configuration output.
+The selector uses connected outputs independent of vendor and refuses
+ambiguous multi-GPU setups. A future boot supervisor must supply that JSON
+via QT_QPA_KMS_CONFIG, select QT_QPA_PLATFORM=linuxfb, QT_QPA_FB_DRM=1 and
+QT_QUICK_BACKEND=software, and retain text recovery on failure. No live
+DRM takeover or keyboard grab occurs. The plugin and connector tests alone
+do not validate a physical GPU, early kernel drivers or multi-screen layout.

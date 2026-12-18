@@ -1,0 +1,19 @@
+#!/bin/sh
+# Print a Qt KMS configuration for the single connected DRM card.
+# On ambiguity the caller must retain the text prompt.
+set -eu
+root=${1:-/sys/class/drm}
+selected=
+for status in "$root"/card[0-9]*-*/status; do
+    [ -r "$status" ] || continue
+    read -r state <"$status" || continue
+    [ "$state" = connected ] || continue
+    connector=${status%/status}
+    connector=${connector##*/}
+    card=${connector%%-*}
+    case ${card#card} in ''|*[!0-9]*) continue;; esac
+    [ -z "$selected" ] || [ "$selected" = "$card" ] || exit 1
+    selected=$card
+done
+[ -n "$selected" ] || exit 1
+printf '{"device":"/dev/dri/%s","hwcursor":false}\n' "$selected"

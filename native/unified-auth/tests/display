@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -eu
+cd "$(dirname "$0")/.."
+base=$(mktemp -d)
+trap 'rm -rf -- "$base"' EXIT
+for card in card0 card1; do
+    mkdir -p "$base/$card/device" "$base/$card-DP-1"
+    echo disconnected > "$base/$card-DP-1/status"
+done
+echo 0x10de > "$base/card0/device/vendor"
+echo 0x1002 > "$base/card1/device/vendor"
+if src/boot-display "$base"; then exit 1; fi
+for card in card0 card1; do
+    echo connected > "$base/$card-DP-1/status"
+    [[ $(src/boot-display "$base") == *"/dev/dri/$card"* ]]
+    echo disconnected > "$base/$card-DP-1/status"
+done
+echo connected | tee "$base"/card*-DP-1/status >/dev/null
+if src/boot-display "$base"; then exit 1; fi
+echo 'Display selection passed'

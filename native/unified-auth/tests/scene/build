@@ -9,8 +9,9 @@ ln -s usr/lib "$r/lib"
 cp Probe.qml "$r/scene/"
 cp ../../../../shell/auth/{AuthScene,AuthWallpaper,AuthWander,AuthDefaults}.qml "$r/scene/auth/"
 cp ../../../../shell/auth/fonts/GoogleSansFlex.ttf "$r/scene/auth/fonts/"
-c++ -fPIC -std=c++20 probe.cpp -o "$r/scene/probe" $(pkg-config --cflags --libs Qt6Quick libsodium)
+c++ -fPIC -std=c++20 probe.cpp -o "$r/scene/probe" $(pkg-config --cflags --libs Qt6Quick Qt6Concurrent libsodium libcryptsetup)
 cp /usr/lib/qt6/plugins/platforms/libqoffscreen.so "$r/usr/lib/qt6/plugins/platforms/"
+cp /usr/lib/qt6/plugins/platforms/libqlinuxfb.so "$r/usr/lib/qt6/plugins/platforms/"
 cp -r /usr/lib/qt6/qml/{QtQuick,QtQml} "$r/usr/lib/qt6/qml/"
 find "$r/usr/lib/qt6" "$r/scene/probe" -type f \( -name '*.so' -o -name probe \) -print0 | xargs -0 ldd | awk '/=> \//{print $3} NF == 2 && $1 ~ /^\//{print $1}' | sort -u | xargs cp -L --update=none -t "$r/usr/lib"
 mkdir -p "$r/etc/fonts"
