@@ -49,6 +49,7 @@ if [[ ${1:-} == --systemd ]]; then
     # Return to the original user manager only to launch an isolated unit.
     (
         export XDG_RUNTIME_DIR=$original_runtime DBUS_SESSION_BUS_ADDRESS=$original_bus
+        tests/trial-enrollment
         systemd-run --user --wait --collect --pipe -p RuntimeMaxSec=25s \
             -p NoNewPrivileges=yes -p PrivateNetwork=yes -p PrivateDevices=yes \
             -p "LoadCredentialEncrypted=oo7.keyring-encryption-password:$base/credential.enc" \

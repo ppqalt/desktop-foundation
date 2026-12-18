@@ -8,3 +8,12 @@ case " $cmd " in *" df.unified=trial "*) ;; *) exit 0;; esac
 cmp -s /etc/pam.d/greetd /usr/lib/df-unified/original-greetd || exit 0
 mkdir -p "$1/greetd.service.d"
 printf '[Service]\nBindReadOnlyPaths=/usr/lib/df-unified/greetd:/etc/pam.d/greetd\n' > "$1/greetd.service.d/80-df-trial.conf"
+# Overlay only this greetd process and its descendants. Never rewrite managed assets.
+assets=/usr/share/desktop-foundation/authentication
+trial=/usr/lib/df-unified
+{
+    printf 'BindReadOnlyPaths=%s/foundation-auth-ui:/usr/local/libexec/desktop-foundation-auth-ui\n' "$trial"
+    for file in greet.qml auth/AuthScene.qml auth/AuthWander.qml auth/AuthDefaults.qml auth/AuthWallpaper.qml; do
+        printf 'BindReadOnlyPaths=%s/%s:%s/%s\n' "$trial" "$file" "$assets" "$file"
+    done
+} >> "$1/greetd.service.d/80-df-trial.conf"

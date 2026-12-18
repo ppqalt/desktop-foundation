@@ -21,6 +21,9 @@ impl Drop for Scratch {
 }
 
 pub(super) fn enroll() -> Result<()> {
+    prepare(false)
+}
+pub(crate) fn prepare(trial: bool) -> Result<()> {
     let uid = unsafe { libc::geteuid() };
     if uid == 0 {
         return Err(invalid("Enroll as the desktop user"));
@@ -56,8 +59,13 @@ pub(super) fn enroll() -> Result<()> {
         .args(["-n", "--echo=no", "Existing oo7 Login keyring password:"])
         .stdout(Stdio::piped())
         .spawn()?;
-    let result = Command::new("/usr/bin/systemd-creds")
-        .args(["encrypt", "--user", "-"])
+    let mut encrypt = Command::new("/usr/bin/systemd-creds");
+    encrypt.args(["encrypt", "--user"]);
+    if trial {
+        encrypt.arg("--not-after=+5min");
+    }
+    let result = encrypt
+        .arg("-")
         .arg(&encrypted)
         .stdin(ask.stdout.take().unwrap())
         .status();
@@ -87,6 +95,14 @@ pub(super) fn enroll() -> Result<()> {
         return Err(invalid(
             "Could not verify the Login keyring. No credential installed.",
         ));
+    }
+    if trial {
+        use std::io::{IsTerminal, Write};
+        if std::io::stdout().is_terminal() {
+            return Err(invalid("Trial credential requires a private pipe"));
+        }
+        std::io::stdout().write_all(&fs::read(encrypted)?)?;
+        return Ok(());
     }
     if !store.try_exists()? {
         state::private_directory(&store)?;

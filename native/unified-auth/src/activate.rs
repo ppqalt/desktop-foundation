@@ -27,7 +27,7 @@ impl Drop for Device {
         unsafe { crypt_free(self.0) }
     }
 }
-fn allowed(cmd: &str, volume: &str) -> bool {
+pub(crate) fn allowed(cmd: &str, volume: &str) -> bool {
     let ids: Vec<_> = cmd
         .split_ascii_whitespace()
         .filter_map(|s| s.strip_prefix("rd.luks.uuid="))

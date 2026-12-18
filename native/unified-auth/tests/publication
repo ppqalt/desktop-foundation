@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Real publication script in a private filesystem. No host ESP, disks, PAM or EFI.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+base=$(mktemp -d)
+trap 'rm -rf -- "$base"' EXIT
+r=$base/root
+mkdir -p "$r"/{boot/EFI/limine,run/lock,usr/bin,usr/lib/{limine,systemd/{system-generators,user-generators}},var/lib/desktop-foundation,etc/{desktop-foundation,pam.d,systemd/system},sys/firmware/efi/efivars,tmp,tools,lib,lib64,proc,dev}
+mkdir -p "$r/usr/lib/modules/$(uname -r)"
+ln -s usr/bin "$r/bin"
+for tool in sort bash sh cat date grep tr od tail find readlink basename mkdir install cp sha256sum stat df cmp sync mv unlink rmdir uname mktemp flock; do
+    ln -s "/tools/$tool" "$r/usr/bin/$tool"
+done
+cp runtime/publish "$r/publish"
+cp /usr/lib/limine/limine-mutex "$r/usr/lib/limine/"
+printf '++CONFIG_B2SUM_SIGNATURE++%0128d' 0 > "$r/boot/EFI/limine/fixture.efi"
+printf '\x06\0\0\0\0' > "$r/sys/firmware/efi/efivars/SecureBoot-test"
+printf 'xxxxfixture\0' > "$r/sys/firmware/efi/efivars/LoaderDevicePartUUID-test"
+printf 'quiet\n' > "$r/cmdline"
+touch "$r/etc/systemd/system/greetd.service"
+ln -s greetd.service "$r/etc/systemd/system/display-manager.service"
+echo kernel > "$r/usr/lib/modules/$(uname -r)/vmlinuz"
+printf '#!/bin/sh\necho 1000\n' > "$r/usr/bin/id"
+printf '#!/bin/sh\necho CRYPT-LUKS2-test\n' > "$r/usr/bin/dmsetup"
+cat > "$r/usr/bin/findmnt" <<'STUB'
+#!/bin/sh
+case "$*" in
+    *FSTYPE*) echo vfat;;
+    *PARTUUID*) echo fixture;;
+    *) echo /dev/mapper/luks-fake;;
+esac
+STUB
+cat > "$r/check" <<'STUB'
+#!/bin/bash
+case ${1:-} in
+    --compose) cat /boot/limine.conf; echo /trial;;
+    --enroll) [[ ! -e /fail ]] || exit 1; echo encrypted > /var/lib/desktop-foundation/unified/1000/keyring.df;;
+esac
+STUB
+chmod +x "$r"/{check,usr/bin/{findmnt,id,dmsetup}}
+echo /normal > "$r/boot/limine.conf"
+mkdir -p "$r/stage/system"/{etc/desktop-foundation,usr/lib/{df-unified/auth,systemd/{system-generators,user-generators}}}
+echo 'DF1 fixture 1000 0 fake' > "$r/stage/system/etc/desktop-foundation/unified-boot"
+touch "$r"/{stage/trial.img,etc/pam.d/greetd} "$r/stage/system/usr/lib/df-unified"/{greetd,original-greetd,pam_df_trial.so,foundation-auth-ui,greet.qml,auth/{AuthScene,AuthDefaults,AuthWander,AuthWallpaper}.qml}
+touch "$r/stage/system/usr/lib/systemd"/{system-generators/df-trial-generator,user-generators/df-oo7-import}
+run() {
+    bwrap --unshare-all --uid 0 --gid 0 --bind "$r" / --ro-bind /usr/bin /tools --ro-bind /usr/lib /lib --ro-bind /usr/lib /lib64 --dev /dev --proc /proc --ro-bind "$r/cmdline" /proc/cmdline --clearenv --setenv LD_LIBRARY_PATH /lib --setenv SUDO_UID 1000 --setenv SUDO_USER fixture /publish "$@" </dev/null
+}
+expected=$(cd "$r/stage"; sha256sum $(find system -type f) trial.img | sed -e 's@  system/@  /@' -e 's@  trial.img$@  /boot/df-unified/trial.img@' | LC_ALL=C sort | sha256sum)
+if run install /check /stage 0 corrupt; then exit 1; fi
+test ! -e "$r/boot/df-unified"
+touch "$r/fail"
+if run install /check /stage 0 "${expected%% *}"; then exit 1; fi
+[[ ! -e $r/boot/df-unified && ! -e $r/etc/desktop-foundation/unified-boot && $(cat "$r/boot/limine.conf") == /normal ]]
+unlink "$r/fail"
+run install /check /stage 0 "${expected%% *}"
+[[ $(cat "$r/boot/limine.conf") == $'/normal\n/trial' ]]
+if run install /check /stage 0 "${expected%% *}"; then exit 1; fi
+echo /external >> "$r/boot/limine.conf"
+if run remove; then exit 1; fi
+grep -qx /external "$r/boot/limine.conf"
+cp "$r/var/lib/desktop-foundation/unified/after" "$r/boot/limine.conf"
+run remove
+[[ $(cat "$r/boot/limine.conf") == /normal && ! -e $r/boot/df-unified && ! -e $r/usr/lib/df-unified ]]
+echo 'Publication failure, install, conflict and rollback fixtures passed'

@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Only run in the temporary keyring created by tests/isolated.
+set -euo pipefail
+[[ -n ${DF_FIXTURE:-} && $HOME == "$DF_FIXTURE" && $XDG_DATA_HOME == "$DF_FIXTURE/data" && $XDG_CONFIG_HOME == "$DF_FIXTURE/config" ]]
+file=$XDG_DATA_HOME/keyrings/v1/login.keyring
+before=$(sha256sum "$file")
+export backend=$PWD/../foundation/target/release/desktop-foundationctl
+test -x "$backend"
+attempt() {
+    (sleep .5; printf '%s\n' "$1") | timeout 30 script -qec '"$backend" keyring trial-credential > "$DF_FIXTURE/trial.enc"' /dev/null
+}
+if attempt wrong-fixture; then exit 1; fi
+test ! -s "$DF_FIXTURE/trial.enc"
+attempt fixture-keyring
+test -s "$DF_FIXTURE/trial.enc"
+test ! -e "$XDG_CONFIG_HOME/credstore.encrypted/oo7.keyring-encryption-password"
+test "$before" = "$(sha256sum "$file")"
+if grep -aq fixture-keyring "$DF_FIXTURE/trial.enc"; then exit 1; fi
+systemd-creds decrypt --uid="$EUID" --name=oo7.keyring-encryption-password - - < "$DF_FIXTURE/trial.enc" | cmp - <(printf fixture-keyring)
+echo 'Encrypted trial enrollment, wrong password and original preservation passed'

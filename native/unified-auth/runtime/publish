@@ -1,0 +1,128 @@
+#!/usr/bin/bash
+# Invoked explicitly by df-auth from a trusted local DF build.
+set -euo pipefail
+umask 077
+export PATH=/usr/bin LC_ALL=C
+ulimit -c 0
+cd /
+die() { echo "DF trial: $*" >&2; exit 1; }
+[[ $EUID == 0 && ${SUDO_UID:-} =~ ^[1-9][0-9]*$ && $(id -u "$SUDO_USER") == "$SUDO_UID" ]] || die 'Run df-auth as the desktop user'
+[[ $1 == check || $1 == install || $1 == remove ]] || die 'Invalid operation'
+config=/boot/limine.conf
+assets=/boot/df-unified
+state=/var/lib/desktop-foundation/unified
+policy=/etc/desktop-foundation/unified-boot
+lib=/usr/lib/df-unified
+generator=/usr/lib/systemd/system-generators/df-trial-generator
+importer=/usr/lib/systemd/user-generators/df-oo7-import
+[[ -f $config && ! -L $config && $(findmnt -rn -o FSTYPE --mountpoint /boot) == vfat ]] || die 'Expected a mounted Limine ESP at /boot'
+loader=$(tail -c+5 /sys/firmware/efi/efivars/LoaderDevicePartUUID-* | tr -d "\000")
+[[ -n $loader && ${loader,,} == "$(findmnt -rn -o PARTUUID --mountpoint /boot)" ]] || die "Running EFI volume differs from /boot"
+[[ $(od -An -tu1 -j4 -N1 /sys/firmware/efi/efivars/SecureBoot-* | tr -d ' ') == 0 ]] || die 'Cannot safely change an authenticated boot menu'
+[[ ! -e /boot/EFI/limine/limine.conf && ! -e /boot/EFI/BOOT/limine.conf && ! -e /boot/boot/limine/limine.conf && ! -e /boot/boot/limine.conf && ! -e /boot/limine/limine.conf ]] || die 'Ambiguous Limine configuration'
+# Detect embedded config enrollment without touching any EFI executable.
+found=0
+while IFS= read -r -d '' binary; do
+    if grep -aFq '++CONFIG_B2SUM_SIGNATURE++' "$binary"; then
+        found=1
+        grep -aEq '\+\+CONFIG_B2SUM_SIGNATURE\+\+0{128}' "$binary" || die 'Enrolled EFI configuration requires separate signing'
+    fi
+done < <(find /boot/EFI -type f -iname '*.efi' -print0)
+((found)) || die 'Unable to verify Limine EFI enrollment status'
+[[ " $(cat /proc/cmdline) " != *' df.unified='* ]] || die 'Use a normal boot to change trial deployment'
+source /usr/lib/limine/limine-mutex
+mutex_lock df-unified >&2
+owned=("$policy" "$generator" "$importer" "$lib" "$assets" "$state")
+cleanup() {
+    # These names are reserved only after the no-existing-files check.
+    for file in "$policy" "$generator" "$importer" "$lib"/{pam_df_trial.so,original-greetd,greetd,foundation-auth-ui,greet.qml} "$lib"/auth/{AuthScene,AuthDefaults,AuthWallpaper,AuthWander}.qml "$assets"/{trial.img,vmlinuz} "$state/$SUDO_UID/keyring.df" "$state"/{before,after,owner,manifest}; do
+        if [[ -f $file && ! -L $file ]]; then unlink "$file"; fi
+    done
+    for dir in "$lib/auth" "$lib" "$assets" "$state/$SUDO_UID" "$state"; do
+        if [[ -d $dir ]]; then rmdir "$dir"; fi
+    done
+}
+swap_menu() {
+    local expected=$1 replacement=$2 pending
+    pending=$(mktemp /boot/.df-menu.XXXXXXXX) || return 1
+    if ! cat "$replacement" > "$pending" || ! sync -f "$pending" || ! cmp -s "$replacement" "$pending" || ! cmp -s "$expected" "$config"; then
+        unlink "$pending"
+        return 1
+    fi
+    mv -T "$pending" "$config" && sync -f /boot && cmp -s "$replacement" "$config"
+}
+if [[ $1 == remove ]]; then
+    [[ -f $state/owner && $(cat "$state/owner") == "$SUDO_UID" ]] || die 'No trial owned by this account'
+    sha256sum --quiet -c "$state/manifest" || die 'Managed files changed. Preserving them'
+    if ! cmp -s "$config" "$state/before"; then
+        swap_menu "$state/after" "$state/before" || die 'Menu changed. Preserving all files'
+    fi
+    cleanup
+    echo 'Original Limine menu restored and trial files removed.'
+    exit 0
+fi
+for file in "${owned[@]}"; do
+    [[ ! -e $file && ! -L $file ]] || die "Already exists: $file"
+done
+[[ -d /etc/desktop-foundation && ! -L /etc/desktop-foundation && -d /var/lib/desktop-foundation && ! -L /var/lib/desktop-foundation ]] || die 'Managed DF installation required'
+[[ $(basename "$(readlink -e /etc/systemd/system/display-manager.service)") == greetd.service ]] || die 'Managed greetd required'
+[[ ! -e /var/lib/systemd/linger/$SUDO_USER ]] || die 'An early user manager would miss the keyring credential'
+[[ $(findmnt -rn -o SOURCE --nofsroot --target /var/lib/desktop-foundation) == "$(findmnt -rn -o SOURCE --nofsroot /)" ]] || die 'Enrollment storage is outside the encrypted root'
+[[ $(dmsetup info -c --noheadings -o uuid "$(findmnt -rn -o SOURCE --nofsroot /)") == CRYPT-LUKS2-* ]] || die 'Direct LUKS2 mapping required'
+"$2" >&2
+if [[ $1 == check ]]; then
+    volume=$(findmnt -rn -o SOURCE --nofsroot /)
+    volume=${volume#/dev/mapper/luks-}
+    [[ $volume =~ ^[0-9a-f-]{36}$ ]] || die 'Unexpected volume'
+    slot=$3
+    if [[ $slot == auto ]]; then
+        slot=$(cryptsetup luksDump --dump-json-metadata "/dev/disk/by-uuid/$volume" |
+            jq -er '.keyslots | keys | if length == 1 then .[0] else error("Multiple keyslots. Specify the account slot with df-auth deploy SLOT") end')
+    fi
+    [[ $slot =~ ^([0-9]|[12][0-9]|3[01])$ ]] || die 'Invalid slot'
+    echo 'Verify the conventional recovery passphrase on this machine. No mapping will be opened.' >&2
+    cryptsetup open --type luks2 --test-passphrase --tries 1 "/dev/disk/by-uuid/$volume" </dev/tty >&2
+    echo "$slot"
+    exit 0
+fi
+base=$3
+[[ $4 =~ ^([0-9]|[12][0-9]|3[01])$ && -f $base/trial.img ]] || die 'Invalid trial inputs'
+kernel=/usr/lib/modules/$(uname -r)/vmlinuz
+(( $(df -B1 --output=avail /boot | tail -1) > $(stat -c %s "$kernel") + $(stat -c %s "$base/trial.img") + 67108864 )) || die 'Insufficient free ESP space'
+trap 'if [[ -f $state/before ]] && ! cmp -s "$config" "$state/before"; then echo "Menu changed. Retaining trial and backup for inspection" >&2; else cleanup; fi' EXIT
+mkdir -m700 "$state" "$state/$SUDO_UID"
+cp "$config" "$state/before"
+printf '%s\n' "$SUDO_UID" > "$state/owner"
+mkdir -m755 "$lib" "$lib/auth"
+mkdir "$assets"
+files=("$policy" "$generator" "$importer" "$lib"/{pam_df_trial.so,original-greetd,greetd,foundation-auth-ui,greet.qml} "$lib"/auth/{AuthScene,AuthDefaults,AuthWallpaper,AuthWander}.qml)
+for file in "${files[@]}"; do
+    [[ -f $base/system$file && ! -L $base/system$file ]] || die "Unsafe staged file $file"
+    case $file in
+        "$policy") mode=600;;
+        "$generator"|"$importer"|*/foundation-auth-ui|*.so) mode=755;;
+        *) mode=644;;
+    esac
+    install -m "$mode" "$base/system$file" "$file"
+done
+cmp /etc/pam.d/greetd "$lib/original-greetd"
+volume=$(findmnt -rn -o SOURCE --nofsroot /)
+printf 'DF1 %s %s %s %s\n' "$SUDO_USER" "$SUDO_UID" "$4" "${volume#/dev/mapper/luks-}" | cmp - "$policy"
+install -m600 "$kernel" "$assets/vmlinuz"
+install -m600 "$base/trial.img" "$assets/trial.img"
+cmp "$kernel" "$assets/vmlinuz"
+cmp "$base/trial.img" "$assets/trial.img"
+# Compare the actual privileged copies against the digest supplied by the
+# desktop build before prompting for any account password.
+copied=$(sha256sum "${files[@]}" "$assets/trial.img" | sort | sha256sum)
+[[ ${copied%% *} == "$5" ]] || die 'Staged inputs changed during deployment'
+"$2" --compose > "$state/after"
+"$2" --enroll
+[[ -s $state/$SUDO_UID/keyring.df ]] || die 'No encrypted enrollment'
+sha256sum "$state"/{before,after,owner} "$state/$SUDO_UID/keyring.df" "$assets"/* "$policy" "$generator" "$importer" "$lib"/*.* "$lib"/{foundation-auth-ui,greetd,original-greetd} "$lib"/auth/*.qml > "$state/manifest"
+sync -f "$state"
+sync -f "$assets"
+sha256sum --quiet -c "$state/manifest"
+swap_menu "$state/before" "$state/after" || die 'Menu publication could not be verified'
+trap - EXIT
+echo 'Experimental entry installed. Default boot selection preserved. Physical testing is pending.'

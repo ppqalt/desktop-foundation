@@ -326,4 +326,5 @@ fn rejects_ambiguous_volume_identifiers() {
 }
 pub mod enrollment;
 mod pam;
+pub mod provision;
 pub mod trial;

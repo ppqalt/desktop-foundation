@@ -578,6 +578,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
             runtime_check(root, false)?;
         }
         ["check-runtime"] => runtime_check(root, false)?,
+        ["check-installed-runtime"] => runtime_check(root, true)?,
         ["timeline"] => println!("{}", serde_json::to_string_pretty(&timing::collect()?)?),
         ["greeter"] => greeter::compositor()?,
         ["greeter-shell"] => greeter::shell()?,

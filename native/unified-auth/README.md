@@ -1,7 +1,7 @@
 # Unified authentication trial
 
-This is an isolated component of Desktop Foundation. The installer, updater,
-greeter and initramfs do not enable it. There is no enrollment command yet.
+Unified boot is an explicit experiment. The installer and updater deliver
+the code without activating the trial. A normal boot retains separate prompts.
 Never give the fixture real credentials. It supplies its own disposable data.
 
 ## Reproduce
@@ -82,9 +82,10 @@ The output directory contains trial.img, an overlay archive, a system tree
 and SHA256SUMS. The image check extracts trial.img, resolves the renderer's
 libraries and runs its own cryptsetup generator with a simulated trial
 command line. The selected cryptsetup unit wants the renderer and waits for
-it. A failure leaves the ordinary systemd attach command in place. The
-staged tree is user-owned and must never be treated as trusted root input.
-Checksums generated beside it detect accidental corruption only.
+it. A failure leaves the ordinary systemd attach command in place. Staging outputs are user-owned. Deploy only from a trusted local checkout.
+Deployment rebuilds in a new directory, checks the build manifest, and
+compares the privileged copies against the digest supplied before installation.
+These checks detect changed bytes. They do not authenticate the checkout.
 
 Only a trial with `df.unified=trial` and matching private policies on both
 sides of switch-root can issue and claim a ticket. The account name is a
@@ -102,14 +103,56 @@ an existing runtime credential. A missing envelope, a running user manager
 or an unusable credential can still require manual keyring unlock. The
 existing user-managed keyring enrollment is a different mechanism.
 
-No live installer, root enrollment wizard or Limine menu writer is enabled.
-Do not boot the staging output directly. Privileged validation must verify
-the intended account, keyslot, independent recovery password, enrolled
-keyring, trusted deployment and separate nondefault entry. Keep the existing
-ordinary boot path and test recovery before any activation. A real trial
-must test a wrong password, renderer failure, normal login after logout,
-keyring read/write after login, and fallback from a separate boot entry.
-Do not run a second oo7 provider in the live session.
+## Deploy and remove a trial
+
+Use a normal, working boot with separate recovery media available. Check
+that an independent ordinary boot entry and conventional login work first.
+The commands below run in an interactive desktop terminal. An update
+refreshes the tools. It never writes a new trial or rotates credentials.
+
+```sh
+df-update --local
+df-auth verify
+df-auth deploy
+```
+
+Deployment supports a directly mapped LUKS2 root, the managed DF greetd
+stack on tty1, an independent oo7 v1 Login password, and an unsealed Limine
+menu on the active EFI partition at /boot. It refuses to modify an enrolled
+configuration, a remembered boot selection or an existing trial. A single
+keyslot is detected automatically. With multiple slots use
+`df-auth deploy SLOT` with the known account slot. Never guess a slot or
+change a recovery password to make this work.
+
+1. Authenticate sudo locally. The check inspects the active mapping, EFI
+   identity and boot hashes. Enter a working conventional LUKS passphrase
+   for the read-only recovery check. This does not open another mapping.
+2. DF builds a separate image for the running kernel. After the build,
+   enter the existing independent oo7 password when prompted. A disposable
+   daemon checks a copy of the collection. Only a short-lived encrypted
+   credential is piped to the deployment process.
+3. Enter the password already shared by the selected disk slot and the
+   desktop account. DF checks the same input against cryptsetup and greetd
+   PAM without opening a session. It creates a new encrypted envelope on
+   the encrypted root. No password, keyslot or collection is reset.
+4. Publication is last. DF keeps a private copy of the old menu, installs
+   a separate kernel and initramfs under /boot/df-unified, and appends
+   **Desktop Foundation unified authentication (trial)**. The existing
+   menu remains the exact prefix. Verify the success message before testing.
+
+Select the trial manually for one boot. Confirm the shared scene appears,
+the account is correct, and `df-auth status` reports the handoff marker
+and an unlocked keyring. The marker alone does not establish a successful
+unlock. Test actual Secret Service access, then sign out and verify that
+the ordinary login prompt returns. Check the conventional boot entry
+separately. If the screen fails, wait for the text fallback or select a
+working original entry. Do not select the trial after a kernel upgrade
+without rebuilding it.
+
+From a conventional boot, run `df-auth remove` before rebuilding the trial.
+Removal checks ownership, the backup, the current menu and installed file
+digests. External changes stop removal for review. The normal keyring and
+keyslots remain unchanged. No deployment command triggers a reboot.
 
 ## Before a bare-metal trial
 

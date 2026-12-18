@@ -1,4 +1,4 @@
-//! Read-only evidence collection. Never writes boot assets or grants authorization.
+//! Boot evidence, explicit enrollment and candidate generation. Never edits the menu.
 use std::{
     fs, io,
     path::{Component, Path},
@@ -293,8 +293,9 @@ fn run() -> io::Result<()> {
     }
     Ok(())
 }
+include!("boot_trial.inc");
 fn main() {
-    if let Err(e) = run() {
+    if let Err(e) = action() {
         eprintln!("Boot evidence incomplete: {e}");
         std::process::exit(1)
     }

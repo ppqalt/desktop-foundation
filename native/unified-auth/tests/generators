@@ -21,6 +21,7 @@ test ! -d "$base/early/greetd.service.d"
 cp "$base/original-greetd" "$base/pam"
 generator
 test -s "$base/early/greetd.service.d/80-df-trial.conf"
+grep -Fq "BindReadOnlyPaths=/usr/lib/df-unified/greet.qml:/usr/share/desktop-foundation/authentication/greet.qml" "$base/early/greetd.service.d/80-df-trial.conf"
 store=$base/run/user/$EUID/credstore.encrypted
 target=$store/oo7.keyring-encryption-password
 mkdir "$store"

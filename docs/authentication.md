@@ -1,12 +1,14 @@
 # Authentication and locking
 
-Foundation uses the existing text-based systemd/cryptsetup prompt for LUKS2 and
+By default Foundation uses the existing text-based systemd/cryptsetup prompt for LUKS2 and
 an independent, on-demand Quickshell session-lock configuration for the desktop.
-There is no graphical boot splash and no new permanent authentication daemon.
+An explicit [unified boot trial](../native/unified-auth/README.md#deploy-and-remove-a-trial)
+adds a separate graphical Limine entry. Normal installation and updates
+leave the trial inactive.
 
 ## Encrypted boot
 
-Disk unlock and the desktop login are separate. Managed greetd uses the regular
+On ordinary entries disk unlock and the desktop login are separate. Managed greetd uses the regular
 PAM greeter, including after LUKS2 unlock. A mounted encrypted root and its
 current configuration cannot prove that the running boot required a passphrase.
 

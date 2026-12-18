@@ -16,7 +16,7 @@ pub struct Trial {
     pub user: String,
 }
 impl Trial {
-    fn parse(text: &str) -> Result<Self> {
+    pub fn parse(text: &str) -> Result<Self> {
         let fields: Vec<_> = text.split_ascii_whitespace().collect();
         let ["DF1", user, uid, slot, volume] = fields.as_slice() else {
             return Err(DENY);
@@ -97,6 +97,9 @@ impl Trial {
         fs::remove_file(path).map_err(|_| DENY)?;
         Ticket::consume_boot(self.binding, &bytes)
     }
+}
+pub fn compatible(cmd: &str, volume: &str) -> bool {
+    super::activate::allowed(cmd, volume) && enabled(&format!("{cmd} df.unified=trial"))
 }
 fn enabled(cmd: &str) -> bool {
     let mut modes = cmd

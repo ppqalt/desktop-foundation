@@ -231,6 +231,7 @@ mod enrollment;
 pub fn run(args: &[String]) -> Result<()> {
     match args {
         [action] if action == "enroll" => enrollment::enroll(),
+        [action] if action == "trial-credential" => enrollment::prepare(true),
         [action] if action == "verify-enrollment" => enrollment::verify(),
         [action] if action == "status" => {
             println!(

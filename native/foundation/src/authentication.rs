@@ -521,8 +521,29 @@ pub fn unified(root: &Path, args: &[String]) -> Result<()> {
                 .any(|v| v == "df.unified=trial")
             {
                 println!("Trial boot requested. Authentication outcome is unverified.");
+                let uid = unsafe { libc::geteuid() };
+                println!(
+                    "Trial keyring handoff marker: {}",
+                    if Path::new(&format!("/run/df-oo7-{uid}.cred")).is_file() {
+                        "present"
+                    } else {
+                        "absent"
+                    }
+                );
+                println!(
+                    "Login keyring: {}",
+                    match crate::keyring::default_collection_locked() {
+                        Ok(false) => "unlocked",
+                        Ok(true) => "locked",
+                        Err(_) => "unavailable",
+                    }
+                );
             } else {
-                println!("Unified boot login is experimental and inactive.");
+                if Path::new("/etc/desktop-foundation/unified-boot").is_file() {
+                    println!("Trial policy installed. Current boot is conventional.");
+                } else {
+                    println!("Unified boot login is experimental and inactive.");
+                }
             }
             let manager = fs::canonicalize("/etc/systemd/system/display-manager.service")
                 .ok()
@@ -549,6 +570,16 @@ pub fn unified(root: &Path, args: &[String]) -> Result<()> {
             println!("Run df-auth verify for isolated checks with disposable credentials.");
             Ok(())
         }
+        Some("deploy") if args.len() == 1 => trial_operation(&dir, "auto"),
+        Some("deploy") if args.len() == 2 => {
+            let slot = args[1]
+                .parse::<u8>()
+                .ok()
+                .filter(|v| *v < 32)
+                .ok_or_else(|| invalid("Expected an enrolled LUKS2 slot from 0 to 31"))?;
+            trial_operation(&dir, &slot.to_string())
+        }
+        Some("remove") if args.len() == 1 => trial_operation(&dir, "remove"),
         Some("prepare") if args.len() == 2 => {
             let slot = args[1]
                 .parse::<u8>()
@@ -584,6 +615,18 @@ pub fn unified(root: &Path, args: &[String]) -> Result<()> {
             );
             Ok(())
         }
-        _ => Err(invalid("Usage: df-auth status|verify|prepare SLOT")),
+        _ => Err(invalid(
+            "Usage: df-auth status|verify|prepare SLOT|deploy [SLOT]|remove",
+        )),
     }
+}
+
+fn trial_operation(dir: &Path, op: &str) -> Result<()> {
+    let status = std::process::Command::new(dir.join("runtime/deploy"))
+        .arg(op)
+        .status()?;
+    if !status.success() {
+        return Err(invalid(format!("Unified boot operation failed ({status})")));
+    }
+    Ok(())
 }

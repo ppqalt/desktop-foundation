@@ -1,0 +1,129 @@
+const TITLE: &str = "Desktop Foundation unified authentication (trial)";
+fn refuse(s: &str) -> io::Error {
+    io::Error::other(s)
+}
+fn trial_menu(old: &str, cmd: &str, volume: &str, kernel: &str, image: &str) -> io::Result<String> {
+    if old.contains(TITLE)
+        || old.contains("df.unified=")
+        || old.contains("/df-unified/")
+        || old.contains('\0')
+        || old.trim_end().ends_with('\\')
+        || !old.lines().any(|l| l.trim_start().starts_with('/'))
+        || old.lines().filter_map(|l| l.split_once(':')).any(|(k, v)| {
+            k.trim().eq_ignore_ascii_case("remember_last_entry")
+                && !v.trim().eq_ignore_ascii_case("no")
+                || k.trim().eq_ignore_ascii_case("default_entry") && v.contains(TITLE)
+        })
+    {
+        return Err(refuse(
+            "Existing trial, ambiguous menu or remembered boot selection",
+        ));
+    }
+    for digest in [kernel, image] {
+        if digest.len() != 128 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(refuse("Missing BLAKE2b asset digest"));
+        }
+    }
+    if cmd.is_empty()
+        || cmd.len() > 2000
+        || cmd.contains(['\n', '\r', '\0', '$', '#', '\\'])
+        || !df_unified_auth::trial::compatible(cmd, volume)
+    {
+        return Err(refuse("Unsupported kernel options or root mapping"));
+    }
+    Ok(format!(
+        "{old}\n/{TITLE}\n    protocol: linux\n    path: boot():/df-unified/vmlinuz#{kernel}\n    module_path: boot():/df-unified/trial.img#{image}\n    cmdline: {cmd} df.unified=trial\n"
+    ))
+}
+fn digest(path: &str) -> io::Result<String> {
+    let out = Command::new("/usr/bin/b2sum")
+        .env_clear()
+        .arg(path)
+        .output()?;
+    if !out.status.success() {
+        return Err(refuse("Cannot hash trial file"));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout)
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .into())
+}
+fn policy() -> io::Result<df_unified_auth::trial::Trial> {
+    let text = fs::read_to_string("/etc/desktop-foundation/unified-boot")?;
+    let t = df_unified_auth::trial::Trial::parse(&text).map_err(|_| refuse("Invalid policy"))?;
+    if t.binding.matches_running_root() != Ok(true)
+        || std::env::var("SUDO_UID").ok() != Some(t.binding.uid.to_string())
+        || std::env::var("SUDO_USER").ok() != Some(t.user.clone())
+    {
+        return Err(refuse("Trial account or root mismatch"));
+    }
+    Ok(t)
+}
+fn action() -> io::Result<()> {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    if args.is_empty() {
+        return run();
+    }
+    if args.len() != 1 {
+        return Err(refuse("Unexpected arguments"));
+    }
+    let t = policy()?;
+    match args[0].as_str() {
+        "--enroll" => {
+            let dir = fs::File::open(format!(
+                "/var/lib/desktop-foundation/unified/{}",
+                t.binding.uid
+            ))?;
+            df_unified_auth::provision::provision(
+                &t.user,
+                t.binding.uid,
+                &t.volume,
+                t.binding.slot,
+                &dir,
+            )
+        }
+        "--compose" => {
+            let base = Path::new("/boot");
+            let old = fs::read_to_string(base.join("limine.conf"))?;
+            let cmd = fs::read_to_string("/proc/cmdline")?;
+            let new = trial_menu(
+                &old,
+                cmd.trim_end(),
+                &t.volume,
+                &digest("/boot/df-unified/vmlinuz")?,
+                &digest("/boot/df-unified/trial.img")?,
+            )?;
+            let check = inspect(base, &new[old.len()..], "");
+            if check.verified != 1 {
+                return Err(refuse("Trial asset verification failed"));
+            }
+            print!("{new}");
+            Ok(())
+        }
+        _ => Err(refuse("Unknown trial operation")),
+    }
+}
+#[test]
+fn append_only_trial() {
+    let old =
+        "timeout: 5\ndefault_entry: 1\n/CachyOS\n  //Linux\n    protocol: linux\n/EFI fallback\n";
+    let cmd = "quiet root=/dev/mapper/luks-abc rd.luks.uuid=abc";
+    let hash = "a".repeat(128);
+    let render = |s: &str, c: &str| trial_menu(s, c, "abc", &hash, &hash);
+    let new = render(old, cmd).unwrap();
+    assert!(new.starts_with(old));
+    assert_eq!(new.matches("df.unified=trial").count(), 1);
+    assert!(render(&new, cmd).is_err());
+    assert!(render(&format!("remember_last_entry: yes\n{old}"), cmd).is_err());
+    for bad in [
+        "resume=foo",
+        "single",
+        "rd.luks.uuid=other",
+        "df.unified=x",
+        "root=/dev/sda",
+        "\n/Bad",
+    ] {
+        assert!(render(old, &format!("{cmd} {bad}")).is_err());
+    }
+}

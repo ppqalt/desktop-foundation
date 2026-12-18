@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Explicit trial operation. Never called by the installer or automatic updates.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+[[ $EUID != 0 && -t 0 && -t 2 ]] || { echo 'Run from an interactive desktop terminal.' >&2; exit 1; }
+case ${1:-} in
+    remove) exec sudo -- "$PWD/runtime/publish" remove ;;
+    auto|[0-9]|[12][0-9]|3[01]) ;;
+    *) echo 'Expected a LUKS2 keyslot number' >&2; exit 1;;
+esac
+ctl=$PWD/../../scripts/foundation
+"$ctl" authentication-ui check-runtime
+"$ctl" authentication-ui check-installed-runtime
+cargo build --locked --release --bin boot-check
+slot=$(sudo -- "$PWD/runtime/publish" check "$PWD/target/release/boot-check" "$1")
+[[ $slot =~ ^([0-9]|[12][0-9]|3[01])$ ]] || exit 1
+echo "Preparing trial for LUKS2 slot $slot."
+result=$(mktemp)
+trap 'unlink "$result"' EXIT
+DF_TRIAL_RESULT=$result runtime/prepare "$slot"
+read -r base < "$result"
+(cd "$base"; sha256sum --quiet -c SHA256SUMS)
+export LC_ALL=C
+expected=$(sed -e '/  overlay.cpio$/d' -e 's@  system/@  /@' -e 's@  trial.img$@  /boot/df-unified/trial.img@' "$base/SHA256SUMS" | sort | sha256sum)
+sudo -v
+# Only a verified, user-scoped encrypted credential crosses the sudo pipe.
+"$ctl" keyring trial-credential | sudo -n -- "$PWD/runtime/publish" install "$PWD/target/release/boot-check" "$base" "$slot" "${expected%% *}"

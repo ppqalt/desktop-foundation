@@ -16,8 +16,12 @@ mkdir -p target
 base=$(mktemp -d "$PWD/target/trial.XXXXXXXX")
 trap 'rm -rf -- "$base"' EXIT
 runtime/assemble "$base" "$volume" "$(id -un)" "$EUID" "$1"
+cargo build --locked --release --manifest-path ../foundation/Cargo.toml --bin foundation-auth-ui
+install -m755 ../foundation/target/release/foundation-auth-ui "$base/system/usr/lib/df-unified/"
+(cd "$base"; sha256sum system/usr/lib/df-unified/foundation-auth-ui >> SHA256SUMS)
 runtime/image "$base"
 runtime/check-image "$base"
 (cd "$base"; sha256sum --quiet -c SHA256SUMS)
 trap - EXIT
+if [[ -n ${DF_TRIAL_RESULT:-} ]]; then printf "%s\n" "$base" > "$DF_TRIAL_RESULT"; fi
 printf 'Private staging tree %s\nSlot %s is unverified. No boot entry or enrollment was created.\n' "$base" "$1"
