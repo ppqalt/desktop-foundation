@@ -137,6 +137,63 @@ fn account(user: &str, secret: &Secret) -> io::Result<()> {
     }
     Ok(())
 }
+// Discard typeahead from the build before displaying each hidden prompt.
+// Never filter or normalize bytes entered in response to the prompt.
+fn clear_input(tty: &File) -> io::Result<()> {
+    use std::os::fd::AsRawFd;
+    // SAFETY: the borrowed descriptor stays open throughout the call.
+    if unsafe { libc::tcflush(tty.as_raw_fd(), libc::TCIFLUSH) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+fn verified_password(
+    mut ask: impl FnMut() -> io::Result<Secret>,
+    mut check: impl FnMut(&Secret) -> io::Result<bool>,
+) -> io::Result<Secret> {
+    for attempt in 1..=3 {
+        let password = ask()?;
+        if check(&password)? {
+            return Ok(password);
+        }
+        if attempt < 3 {
+            eprintln!(
+                "Disk passphrase rejected. Retrying without rebuilding ({attempt}/3 attempts used)."
+            );
+        }
+    }
+    Err(fail(
+        "Selected LUKS2 slot did not unlock after three attempts",
+    ))
+}
+
+fn test_slot(password: &Secret, slot: u8, volume: &str) -> io::Result<bool> {
+    let mut check = Command::new("/usr/bin/cryptsetup")
+        .env_clear()
+        .args([
+            "open",
+            "--type",
+            "luks2",
+            "--test-passphrase",
+            "--key-slot",
+            &slot.to_string(),
+            "--key-file",
+            "-",
+            &format!("/dev/disk/by-uuid/{volume}"),
+        ])
+        .stdin(Stdio::piped())
+        .spawn()?;
+    let sent = check.stdin.take().unwrap().write_all(password.bytes());
+    let status = check.wait()?;
+    sent?;
+    match status.code() {
+        Some(0) => Ok(true),
+        Some(2) => Ok(false),
+        _ => Err(fail("cryptsetup could not test the selected LUKS2 slot")),
+    }
+}
+
 pub fn provision(user: &str, uid: u32, volume: &str, slot: u8, dir: &File) -> io::Result<()> {
     // SAFETY: process-local UID and dump policy.
     if unsafe {
@@ -157,30 +214,18 @@ pub fn provision(user: &str, uid: u32, volume: &str, slot: u8, dir: &File) -> io
         "-",
         "-",
     ]))?;
-    let password = receive(
-        Command::new("/usr/bin/systemd-ask-password")
-            .args(["-n", "--echo=no", "Shared LUKS2 and account password:"])
-            .stdin(File::open("/dev/tty")?),
+    let password = verified_password(
+        || {
+            let tty = File::open("/dev/tty")?;
+            clear_input(&tty)?;
+            receive(
+                Command::new("/usr/bin/systemd-ask-password")
+                    .args(["-n", "--echo=no", "Shared LUKS2 and account password:"])
+                    .stdin(tty),
+            )
+        },
+        |password| test_slot(password, slot, volume),
     )?;
-    let mut check = Command::new("/usr/bin/cryptsetup")
-        .env_clear()
-        .args([
-            "open",
-            "--type",
-            "luks2",
-            "--test-passphrase",
-            "--key-slot",
-            &slot.to_string(),
-            "--key-file",
-            "-",
-            &format!("/dev/disk/by-uuid/{volume}"),
-        ])
-        .stdin(Stdio::piped())
-        .spawn()?;
-    let sent = check.stdin.take().unwrap().write_all(password.bytes());
-    if !check.wait()?.success() || sent.is_err() {
-        return Err(fail("Selected LUKS2 slot did not unlock"));
-    }
     account(user, &password)?;
     enrollment::create(dir, uid, &password, &login).map_err(|e| {
         io::Error::new(
@@ -194,6 +239,52 @@ pub fn provision(user: &str, uid: u32, volume: &str, slot: u8, dir: &File) -> io
 mod tests {
     use super::*;
     use std::{fs, os::unix::fs::DirBuilderExt};
+
+    #[test]
+    fn discards_queued_arrow_before_prompt() {
+        use std::os::fd::FromRawFd;
+        let (mut master, mut slave) = (-1, -1);
+        // SAFETY: openpty initializes both descriptors. Each is owned once.
+        let (mut writer, mut reader) = unsafe {
+            assert_eq!(
+                libc::openpty(
+                    &mut master,
+                    &mut slave,
+                    std::ptr::null_mut(),
+                    std::ptr::null(),
+                    std::ptr::null()
+                ),
+                0
+            );
+            (File::from_raw_fd(master), File::from_raw_fd(slave))
+        };
+        writer.write_all(b"\x1b[C").unwrap();
+        clear_input(&reader).unwrap();
+        writer.write_all(b"ok\n").unwrap();
+        let mut bytes = [0; 8];
+        let n = reader.read(&mut bytes).unwrap();
+        assert_eq!(&bytes[..n], b"ok\n");
+    }
+
+    #[test]
+    fn retry_only_rejected_disk_input() {
+        let mut calls = 0;
+        let mut ask = || {
+            calls += 1;
+            Ok(Secret::take(&mut b"fixture".to_vec()).unwrap())
+        };
+        let mut checks = 0;
+        assert!(
+            verified_password(&mut ask, |_| {
+                checks += 1;
+                Ok(checks == 2)
+            })
+            .is_ok()
+        );
+        assert!(verified_password(&mut ask, |_| Ok(false)).is_err());
+        assert!(verified_password(&mut ask, |_| Err(fail("device error"))).is_err());
+        assert_eq!(calls, 6);
+    }
 
     #[test]
     fn bounded_secret_input() {
