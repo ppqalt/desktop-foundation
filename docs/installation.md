@@ -52,7 +52,7 @@ Desktop-only updates do not reapply the host profile.
 Run `./scripts/install --standard` as the login user and authenticate with sudo.
 The installer keeps that interactive sudo ticket alive only while it runs.
 Standard batches core, GNOME utilities, signed stable Brave Origin, ChatGPT,
-Vesktop, paru, recording, firmware and patched-Niri build dependencies into one
+Vesktop, [Steam with Proton-CachyOS](steam.md), paru, recording, firmware and patched-Niri build dependencies into one
 `pacman -Syu --needed --noconfirm --ask=4` transaction when packages are missing.
 Exact equivalents from enabled CachyOS repositories are preferred in their
 configured order (preserving the configured ISA level); Foundation does not enable unsupported ISA repositories or change
@@ -132,7 +132,7 @@ Foundation session is inactive during installation, it loads the installed theme
 at the next graphical login. `scripts/doctor` remains available for later
 troubleshooting. See [keyring setup](keyring.md).
 
-Standard adds paru, stable Brave Origin from the CachyOS pacman repository, ChatGPT, Vesktop, Nautilus, Papers, Loupe, GNOME Text Editor, GPU Screen Recorder/FFmpeg and firmware. Browser MIME defaults migrate only from unset/Nightly entries; unrelated defaults are preserved:
+Standard adds paru, stable Brave Origin from the CachyOS pacman repository, ChatGPT, Vesktop, Steam, Nautilus, Papers, Loupe, GNOME Text Editor, GPU Screen Recorder/FFmpeg and firmware. Browser MIME defaults migrate only from unset/Nightly entries; unrelated defaults are preserved:
 
 ```sh
 scripts/install --standard --dry-run
@@ -142,7 +142,7 @@ scripts/install --standard
 Add supported extras explicitly, for example:
 
 ```sh
-scripts/install --standard --extra steam --extra spicetify
+scripts/install --minimal --extra steam --extra spicetify
 scripts/install --minimal --extra geode
 ```
 

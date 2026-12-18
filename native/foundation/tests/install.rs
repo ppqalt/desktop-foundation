@@ -101,6 +101,7 @@ impl Fixture {
             "core",
             "personal",
             "standard",
+            "steam",
             "greeter",
             "firmware",
             "recording",
@@ -812,7 +813,16 @@ fn standard_installs_only_requested_apps_and_does_not_change_defaults() {
         &mut r,
     )
     .unwrap();
-    assert_eq!(*r.validations.borrow(), ["browser", "chatgpt", "vesktop"]);
+    assert_eq!(
+        *r.validations.borrow(),
+        ["browser", "chatgpt", "vesktop", "steam"]
+    );
+    assert!(
+        r.commands
+            .iter()
+            .any(|c| c.ends_with(&["steam".into(), "enroll".into()]))
+    );
+    assert!(r.commands.iter().any(|c| c.iter().any(|a| a == "--steam")));
     assert!(r.named("paru-bootstrap"));
     assert!(r.named("plymouth-setup"));
     assert!(
@@ -1312,7 +1322,10 @@ fn standard_resumes_after_niri_acquisition_failure_without_reinstalling_adopted_
             .any(|c| c.first().is_some_and(|s| s == "pacman" || s == "paru")
                 || c.get(1).is_some_and(|s| s == "pacman"))
     );
-    assert_eq!(*r.validations.borrow(), ["browser", "chatgpt", "vesktop"]);
+    assert_eq!(
+        *r.validations.borrow(),
+        ["browser", "chatgpt", "vesktop", "steam"]
+    );
 }
 
 #[test]

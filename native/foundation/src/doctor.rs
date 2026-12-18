@@ -543,6 +543,7 @@ pub fn installation(root: &Path, paths: &deploy::Paths, o: &Options, r: &impl Ru
         (!o.no_greeter).then_some("greeter"),
         o.personal.then_some("personal"),
         bundled_apps.then_some("standard"),
+        o.standard.then_some("steam"),
         o.focused.then_some("wallpaper"),
         (o.personal || o.standard).then_some("firmware"),
         (o.personal || o.standard).then_some("recording"),

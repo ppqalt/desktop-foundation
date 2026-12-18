@@ -628,6 +628,13 @@ pub fn run_command(root: &Path, args: &[String]) -> Result<()> {
     {
         eprintln!("Desktop deployed; DNS setup needs attention: {error}");
     }
+    if update
+        && crate::install::expects_steam(&paths.state)
+        && Path::new("/usr/bin/steam").is_file()
+        && let Err(error) = crate::steam::enroll(&root)
+    {
+        eprintln!("Steam integration pending: {error}");
+    }
     // Reconcile only an explicit opt-in. Never prompt for privilege on updates.
     if paths.state.join("performance-profile").try_exists()?
         && let Err(error) = run(&[

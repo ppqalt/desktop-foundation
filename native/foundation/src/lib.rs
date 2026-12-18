@@ -48,6 +48,7 @@ pub mod session;
 pub mod shell;
 pub mod shortcut_transport;
 pub mod spotify_theme;
+pub mod steam;
 pub mod startup_report;
 pub mod state;
 pub mod system_setup;

@@ -245,6 +245,15 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         .collect::<Vec<_>>()
         .as_slice()
     {
+        ["proton"] => {
+            let completed = system::read_report()
+                .ok()
+                .filter(|r| r.phase == Phase::Success)
+                .map(|r| r.updated_at);
+            crate::steam::maintain(root, completed)
+        }
+        ["proton-history"] => crate::steam::run(root, &["history".into()]),
+        ["proton-rollback"] => crate::steam::run(root, &["rollback".into()]),
         ["install"] => setup::install(root, false),
         ["reconcile"] => setup::install(root, true),
         ["restore"] => setup::restore(),

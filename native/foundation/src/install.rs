@@ -678,7 +678,7 @@ pub fn execute(
                 r.validate_app(name, app)?;
             }
         }
-        if o.extras.iter().any(|e| e == "steam" || e == "geode") {
+        if o.standard || o.extras.iter().any(|e| e == "steam" || e == "geode") {
             let apps: Value = crate::theme_render::read(&root.join("apps/personal.json"))?;
             r.validate_app("steam", &apps["steam"])?;
         }
@@ -724,7 +724,7 @@ pub fn execute(
             app_record(name, app)?;
         }
     }
-    if o.extras.iter().any(|e| e == "steam" || e == "geode") {
+    if o.standard || o.extras.iter().any(|e| e == "steam" || e == "geode") {
         app_record("steam", &personal["steam"])?;
     }
     let mut packages = Vec::new();
@@ -734,6 +734,7 @@ pub fn execute(
         o.greeter.then_some("greeter"),
         o.personal.then_some("personal"),
         bundled_apps.then_some("standard"),
+        o.standard.then_some("steam"),
         o.focused.then_some("wallpaper"),
         (o.personal || o.standard || o.clean_boot).then_some("firmware"),
         recording_selected.then_some("recording"),
@@ -795,7 +796,7 @@ pub fn execute(
         }
         if o.standard {
             println!(
-                "Standard: paru, Brave Origin/settings, ChatGPT, Vesktop, GNOME utilities, recording and firmware"
+                "Standard: paru, Brave Origin/settings, ChatGPT, Vesktop, Steam with Proton-CachyOS, GNOME utilities, recording and firmware"
             );
         }
         if let Some(profile) = &o.performance_profile {
@@ -924,7 +925,7 @@ pub fn execute(
                 r.validate_app(name, app)?;
             }
         }
-        if o.extras.iter().any(|e| e == "steam" || e == "geode") {
+        if o.standard || o.extras.iter().any(|e| e == "steam" || e == "geode") {
             r.validate_app("steam", &personal["steam"])?;
         }
     }
@@ -951,6 +952,9 @@ pub fn execute(
         }
         if bundled_apps {
             bootstrap.push("--standard");
+        }
+        if o.standard {
+            bootstrap.push("--steam");
         }
         if o.focused {
             bootstrap.push("--wallpaper");
@@ -1165,10 +1169,13 @@ pub fn execute(
             r.validate_app("browser", &nightly["browser"])?;
         }
     }
-    if !o.extras.is_empty() {
-        if o.packages && o.extras.iter().any(|e| e == "steam" || e == "geode") {
+    if o.standard || o.personal || o.extras.iter().any(|e| e == "steam" || e == "geode") {
+        if o.packages && !o.personal {
             provision(r, root, "steam", &personal["steam"], false)?;
         }
+        call(r, root, "foundation", &["steam", "enroll"])?;
+    }
+    if !o.extras.is_empty() {
         if o.packages && o.extras.iter().any(|e| e == "geode") {
             missing_packages(r, &words(&["protontricks", "libarchive"]))?;
         }
@@ -1259,6 +1266,13 @@ fn saved_installation(dir: &Path) -> Option<SavedSelection> {
         .flatten()
         .and_then(|document| toml::from_str::<SavedSelection>(&document).ok())
         .filter(|saved| saved.version == 1)
+}
+
+pub(crate) fn expects_steam(dir: &Path) -> bool {
+    saved_installation(dir).is_some_and(|s| {
+        matches!(s.layer.as_str(), "standard" | "personal")
+            || s.extras.iter().any(|e| e == "steam" || e == "geode")
+    })
 }
 
 pub(crate) fn expects_maintenance(dir: &Path) -> bool {

@@ -242,6 +242,7 @@ fn run() -> Result<()> {
             }
         }
         Some("app-mods") => print_json(&app_mods::run(&root, &args[1..])?),
+        Some("steam") => desktop_foundationctl::steam::run(&root, &args[1..]),
         Some("geode") => print_json(&geode::run(&root, &args[1..])?),
         Some("monitor") if args.len() == 2 => match args[1].as_str() {
             "toggle" => shell::call_now(&root, &["toggleMonitor".into()]),
