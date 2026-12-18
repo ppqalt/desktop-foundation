@@ -140,7 +140,7 @@ PanelWindow {
     readonly property var inputs: audio.inputs ?? []
     readonly property var output: outputs.find(d => d.name === audio.output) ?? ({})
     readonly property var input: inputs.find(d => d.name === audio.input) ?? ({})
-    readonly property var outputMute: outputLevel.muteButton
+    readonly property var outputMute: page === "overview" ? overviewMute : outputLevel.muteButton
     readonly property var outputVolume: outputLevel.slider
     readonly property var inputVolume: inputLevel.slider
     readonly property string backend: Quickshell.env("DF_FOUNDATION_ROOT") + "/native/foundation/target/release/desktop-foundationctl"
@@ -203,7 +203,7 @@ PanelWindow {
     function pageEntryControl(): var {
         if (wallpaperOnly)
             return wallpapers.firstTile();
-        return root.page === "overview" ? (networkToggle.enabled ? networkToggle : audioDetails) : backAction;
+        return root.page === "overview" ? networkDetails : backAction;
     }
     function navigate(destination, origin = null): void {
         initialFocus = false;
@@ -500,6 +500,25 @@ PanelWindow {
         replayRequest.command = [Quickshell.shellDir + "/../scripts/record"].concat(Array.isArray(action) ? action : [action]);
         replayRequest.running = true;
     }
+    component DeviceMute: ControlAction {
+        required property ControlVolumeRow level
+        Layout.preferredWidth: Material.control.target
+        enabled: level.enabled
+        compact: true
+        roundIcon: true
+        iconOnly: true
+        toggle: true
+        marked: level.muted
+        symbol: marked ? level.mutedSymbol : level.muteSymbol
+        text: marked ? "Unmute" : "Mute"
+        Accessible.name: level.muteAccessibleLabel + " mute"
+        onClicked: level.muteRequested()
+    }
+    component Divider: Rectangle {
+        Layout.fillWidth: true
+        implicitHeight: 1
+        color: Qt.alpha(Material.colors.on_surface, 0.14)
+    }
     Rectangle {
         id: card
         opacity: motion.position > 0 ? 1 : 0
@@ -524,10 +543,23 @@ PanelWindow {
             border.width: 3
             border.color: Qt.alpha(Material.colors.primary, 0.10)
         }
-        // The non-modal desktop frame retains its shared btop geometry/alpha.
-        // M3 content cards are opaque so wallpaper never changes text contrast.
+        // Tint the existing glass without stacking a second opaque surface.
         property color baseColor: Material.colors.surface ?? "#141218"
         color: Qt.alpha(baseColor, root.sidebarStyle.opacity)
+        gradient: Gradient {
+            GradientStop {
+                position: 0
+                color: Qt.alpha(Qt.tint(card.baseColor, Qt.alpha(Material.colors.primary, Theme.oled ? 0 : 0.18)), card.color.a)
+            }
+            GradientStop {
+                position: 0.32
+                color: card.color
+            }
+            GradientStop {
+                position: 1
+                color: Qt.alpha(Qt.tint(card.baseColor, Qt.alpha(Material.colors.secondary, Theme.oled ? 0 : 0.06)), card.color.a)
+            }
+        }
         FocusScope {
             id: focusScope
             objectName: "controlCenterFocusScope"
@@ -643,45 +675,46 @@ PanelWindow {
                             id: body
                             width: scroll.width
                             height: implicitHeight
-                            spacing: 16
-                            ControlGroup {
+                            spacing: 10
+                            RowLayout {
                                 Layout.fillWidth: true
-                                visible: !root.wallpaperOnly && (root.page === "overview")
-                                RowLayout {
+                                Layout.rightMargin: 12
+                                visible: !root.wallpaperOnly && root.page === "overview"
+                                ControlAction {
+                                    id: networkDetails
+                                    objectName: "networkDetails"
                                     Layout.fillWidth: true
-                                    spacing: 16
-                                    ControlAction {
-                                        id: networkToggle
-                                        objectName: "networkToggle"
-                                        Layout.preferredWidth: 208
-                                        text: "Networking"
-                                        heading: true
-                                        symbol: root.wifiAvailable ? "wifi" : "lan"
-                                        compact: true
-                                        toggle: true
-                                        marked: root.network.enabled ?? false
-                                        badge: root.rememberedState?.live && !root.networkFresh ? "—" : marked ? "On" : "Off"
-                                        enabled: root.networkFresh && (root.network.available ?? false) && !deviceRequest.running
-                                        onClicked: root.enqueue(["networking", root.network.enabled ? "off" : "on"])
-                                    }
-                                    ControlAction {
-                                        objectName: "networkDetails"
-                                        Layout.fillWidth: true
-                                        text: root.networkSummary
-                                        badge: "›"
-                                        onClicked: root.navigate("network", this)
-                                    }
+                                    heading: true
+                                    tonalIcon: true
+                                    symbol: (root.connectedDevices[0]?.kind ?? (root.wifiAvailable ? "wifi" : "ethernet")) === "wifi" ? "wifi" : "lan"
+                                    text: root.network.available && root.network.enabled && root.connectedDevices.length ? root.networkSummary : "Networking"
+                                    detail: root.rememberedState?.live && !root.networkFresh ? "—" : root.network.available && root.network.enabled && root.connectedDevices.length ? "Connected" : root.networkSummary
+                                    badge: "›"
+                                    onClicked: root.navigate("network", this)
                                 }
+                                ControlSwitch {
+                                    id: networkToggle
+                                    objectName: "networkToggle"
+                                    text: "Networking"
+                                    marked: root.network.enabled ?? false
+                                    enabled: root.networkFresh && (root.network.available ?? false) && !deviceRequest.running
+                                    onClicked: root.enqueue(["networking", root.network.enabled ? "off" : "on"])
+                                }
+                            }
+                            Divider {
+                                visible: networkDetails.visible
                             }
                             GridLayout {
                                 Layout.fillWidth: true
                                 visible: !root.wallpaperOnly && (root.page === "overview" || root.page === "audio")
                                 columns: root.width >= 600 ? 2 : 1
-                                rowSpacing: 16
-                                columnSpacing: 16
+                                rowSpacing: 10
+                                columnSpacing: 10
                                 ControlGroup {
                                     Layout.fillWidth: true
                                     Layout.preferredWidth: 1
+                                    tonal: root.page === "overview"
+                                    inset: tonal ? 12 : 16
                                     Text {
                                         visible: root.page === "audio"
                                         text: "Output"
@@ -690,17 +723,25 @@ PanelWindow {
                                         font.pixelSize: Material.type.titleMedium
                                         font.weight: Font.DemiBold
                                     }
-                                    ControlAction {
-                                        id: audioDetails
+                                    RowLayout {
                                         Layout.fillWidth: true
                                         visible: root.page === "overview"
-                                        objectName: "audioDetails"
-                                        text: "Output"
-                                        heading: true
-                                        detail: root.rememberedState?.live && !root.audioFresh ? "" : root.output.label || root.output.description || "No output available"
-                                        symbol: "headphones"
-                                        badge: "›"
-                                        onClicked: root.navigate("audio", this)
+                                        spacing: 0
+                                        DeviceMute {
+                                            id: overviewMute
+                                            objectName: "outputMute"
+                                            level: outputLevel
+                                        }
+                                        ControlAction {
+                                            Layout.fillWidth: true
+                                            Layout.preferredHeight: Math.max(Material.control.target, textHeight + 8)
+                                            objectName: "audioDetails"
+                                            text: "Output"
+                                            heading: true
+                                            detail: root.rememberedState?.live && !root.audioFresh ? "" : (outputLevel.muted ? "Muted · " : "") + (root.output.label || root.output.description || "No output available")
+                                            badge: "›"
+                                            onClicked: root.navigate("audio", this)
+                                        }
                                     }
                                     ControlChoice {
                                         id: outputChoice
@@ -720,8 +761,9 @@ PanelWindow {
                                         id: outputLevel
                                         valueAvailable: !root.rememberedState?.live || root.audioFresh
                                         Layout.fillWidth: true
-                                        showMute: true
-                                        muteName: "outputMute"
+                                        showMute: root.page === "audio"
+                                        split: root.page === "overview"
+                                        muteName: "outputPageMute"
                                         sliderName: "outputVolume"
                                         accessibleLabel: "Output"
                                         muteAccessibleLabel: "Volume"
@@ -738,6 +780,8 @@ PanelWindow {
                                 ControlGroup {
                                     Layout.fillWidth: true
                                     Layout.preferredWidth: 1
+                                    tonal: root.page === "overview"
+                                    inset: tonal ? 12 : 16
                                     Text {
                                         visible: root.page === "audio"
                                         text: "Microphone"
@@ -746,16 +790,24 @@ PanelWindow {
                                         font.pixelSize: Material.type.titleMedium
                                         font.weight: Font.DemiBold
                                     }
-                                    ControlAction {
+                                    RowLayout {
                                         Layout.fillWidth: true
                                         visible: root.page === "overview"
-                                        objectName: "inputDetails"
-                                        text: "Microphone"
-                                        heading: true
-                                        detail: root.rememberedState?.live && !root.audioFresh ? "" : root.input.label || root.input.description || "No microphone available"
-                                        symbol: "mic"
-                                        badge: "›"
-                                        onClicked: root.navigate("audio", this)
+                                        spacing: 0
+                                        DeviceMute {
+                                            objectName: "inputMute"
+                                            level: inputLevel
+                                        }
+                                        ControlAction {
+                                            Layout.fillWidth: true
+                                            Layout.preferredHeight: Math.max(Material.control.target, textHeight + 8)
+                                            objectName: "inputDetails"
+                                            text: "Microphone"
+                                            heading: true
+                                            detail: root.rememberedState?.live && !root.audioFresh ? "" : (inputLevel.muted ? "Muted · " : "") + (root.input.label || root.input.description || "No microphone available")
+                                            badge: "›"
+                                            onClicked: root.navigate("audio", this)
+                                        }
                                     }
                                     ControlChoice {
                                         id: inputChoice
@@ -775,7 +827,8 @@ PanelWindow {
                                         id: inputLevel
                                         valueAvailable: !root.rememberedState?.live || root.audioFresh
                                         Layout.fillWidth: true
-                                        showMute: true
+                                        showMute: root.page === "audio"
+                                        split: root.page === "overview"
                                         sliderName: "inputVolume"
                                         accessibleLabel: "Microphone"
                                         muteSymbol: "mic"
@@ -791,10 +844,15 @@ PanelWindow {
                                     }
                                 }
                             }
+                            Divider {
+                                visible: networkDetails.visible
+                            }
                             ControlGroup {
+                                flat: true
                                 Layout.fillWidth: true
-                                visible: !root.wallpaperOnly && (root.page === "overview")
+                                visible: networkDetails.visible
                                 ControlAction {
+                                    symbol: "tune"
                                     objectName: "applicationsToggle"
                                     Layout.fillWidth: true
                                     text: "Application volumes"
@@ -841,6 +899,7 @@ PanelWindow {
                                 }
                             }
                             ControlGroup {
+                                tonal: root.page === "overview"
                                 Layout.fillWidth: true
                                 visible: root.recordingEnabled && !root.wallpaperOnly && (root.page === "overview")
                                 RecordingControl {
@@ -871,6 +930,7 @@ PanelWindow {
                                 onSettled: root.finishClose()
                             }
                             ControlGroup {
+                                tonal: root.page === "overview"
                                 Layout.fillWidth: true
                                 visible: !root.wallpaperOnly && (root.page === "overview")
                                 SystemMaintenanceRow {
@@ -880,6 +940,7 @@ PanelWindow {
                                 }
                             }
                             ControlGroup {
+                                tonal: root.page === "overview"
                                 Layout.fillWidth: true
                                 visible: root.page === "overview"
                                 WallpaperGrid {

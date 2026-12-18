@@ -54,9 +54,19 @@ credentials.
 
 The left panel retains its desktop frame from `config/monitor.toml`: 720 logical
 pixels, full output height, 14-pixel inner corners, 12-pixel outer padding and
-75% background opacity. Opening/closing use the existing 240/180 ms
+shared user-configured background opacity (50% by default). Opening/closing use the existing 240/180 ms
 velocity-preserving slide. These are explicit desktop adaptations, not Google
 component tokens. The right btop sidebar shares the palette-derived outline treatment.
+
+## Split overview
+
+The network row opens connection details. Its trailing switch controls networking.
+Output and microphone have separate mute buttons beside their device names.
+Select a name or Application volumes to open Audio. Below 600 logical pixels
+the tiles stack. The overview uses 16 px tile corners, 12 px audio insets,
+14 px tracks and 32 px handles while preserving 48 px interaction targets.
+These dimensions are DF adaptations. The sidebar gradient blends wallpaper
+palette roles at constant alpha and stays neutral in OLED mode.
 
 ## Material components
 

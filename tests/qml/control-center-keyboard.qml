@@ -85,21 +85,21 @@ ShellRoot {
                 } else {
                     fixture.check(false, "keyboard focus owner is not testable");
                 }
-                fixture.check(find(panel.contentItem, "networkToggle").activeFocus, "first arrow selects first available control");
+                fixture.check(find(panel.contentItem, "networkDetails").activeFocus, "first arrow selects first available control");
                 function expectArrow(code, name, why) {
                     panel.key(code);
                     fixture.check(find(panel.contentItem, name)?.activeFocus, why + ": expected " + name + ", got " + panel.activeFocusItem?.objectName);
                 }
                 // One continuous walk. Never set focus between these steps.
-                expectArrow(Qt.Key_Right, "networkDetails", "Right stays on networking row");
-                expectArrow(Qt.Key_Right, "networkDetails", "Right clamps at row edge");
+                expectArrow(Qt.Key_Right, "networkToggle", "Right stays on networking row");
+                expectArrow(Qt.Key_Right, "networkToggle", "Right clamps at row edge");
                 expectArrow(Qt.Key_Down, "inputDetails", "Down reaches adjacent audio row");
                 expectArrow(Qt.Key_Down, "inputVolume", "Down enters microphone volume");
                 expectArrow(Qt.Key_Down, "applicationsToggle", "Down reaches application volumes");
                 expectArrow(Qt.Key_Up, "inputVolume", "Up from full-width row retains the microphone column");
                 expectArrow(Qt.Key_Up, "inputDetails", "Up reaches microphone details");
                 expectArrow(Qt.Key_Up, "networkDetails", "Up returns to networking row");
-                expectArrow(Qt.Key_Left, "networkToggle", "Left returns to networking toggle");
+                expectArrow(Qt.Key_Left, "networkDetails", "Left clamps at network details");
                 expectArrow(Qt.Key_Down, "audioDetails", "Down enters left audio column");
                 expectArrow(Qt.Key_Down, "outputVolume", "Down enters output volume");
                 expectArrow(Qt.Key_Down, "applicationsToggle", "Down returns to application row");
@@ -123,10 +123,10 @@ ShellRoot {
                 expectArrow(Qt.Key_Up, "inputVolume", "Up retains the column selected near replay controls");
                 expectArrow(Qt.Key_Up, "inputDetails", "Up reaches microphone details again");
                 expectArrow(Qt.Key_Up, "networkDetails", "Up reaches networking details again");
-                expectArrow(Qt.Key_Left, "networkToggle", "Left completes the full arrow walk");
-                panel.key(Qt.Key_D);
+                expectArrow(Qt.Key_Right, "networkToggle", "Right reaches network switch");
+                panel.key(Qt.Key_A);
                 const networkDetails = find(panel.contentItem, "networkDetails");
-                fixture.check(networkDetails.activeFocus, "D navigates to network details");
+                fixture.check(networkDetails.activeFocus, "A navigates to network details");
                 panel.key(Qt.Key_Return);
                 panel.settle();
                 panel.key(Qt.Key_S);
@@ -193,7 +193,7 @@ ShellRoot {
                 panel.activeFocusItem.focus = false;
                 scope.forceActiveFocus();
                 panel.key(Qt.Key_Down);
-                fixture.check(find(panel.contentItem, "audioDetails").activeFocus, "missing device state still permits keyboard entry");
+                fixture.check(find(panel.contentItem, "networkDetails").activeFocus, "missing device state still permits keyboard entry");
                 apps.enabled = false;
                 panel.navigate("audio", apps);
                 panel.settle();

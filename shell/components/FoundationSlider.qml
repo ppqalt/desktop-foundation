@@ -59,12 +59,14 @@ Slider {
 
     readonly property real handleCenter: leftPadding + Material.control.sliderHandleWidth / 2 + visualPosition * (availableWidth - Material.control.sliderHandleWidth)
     readonly property real trackClearance: Material.control.sliderGap + Material.control.sliderHandleWidth / 2
-    readonly property color activeColor: enabled ? Material.colors.primary : Material.colors.on_surface
+    property bool slimTrack: false
+    property bool mutedTrack: false
+    readonly property color activeColor: mutedTrack ? Material.colors.on_surface_variant : enabled ? Material.colors.primary : Material.colors.on_surface
     background: Item {
         x: root.leftPadding
         y: (root.height - height) / 2
         width: root.availableWidth
-        height: Material.control.sliderTrackHeight
+        height: root.slimTrack ? 14 : Material.control.sliderTrackHeight
         opacity: root.enabled ? 1 : Material.state.disabledContainer
         Rectangle {
             width: Math.max(0, root.handleCenter - root.leftPadding - root.trackClearance)
@@ -103,7 +105,7 @@ Slider {
             id: handleShape
             targetValue: root.pressed ? Material.control.sliderPressedHandleWidth : Material.control.sliderHandleWidth
         }
-        height: Material.control.sliderHandleHeight
+        height: root.slimTrack ? 32 : Material.control.sliderHandleHeight
         radius: Material.control.sliderHandleRadius
         color: root.activeColor
         opacity: root.enabled ? 1 : Material.state.disabledContent

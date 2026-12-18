@@ -68,9 +68,10 @@ verify measurements through Google's official implementation rather than guessin
   scanout. This is an explicit display-edge adaptation, not a UI
   surface color or shadow. The secure lock covers either layer natively.
   The gallery uses the same `ScreenCornerMask`; see `screen-corners.md`.
-- Outer QML cards/readouts and Control Center groups use a quiet 1px
+- Outer QML cards/readouts and Control Center detail groups use a quiet 1px
   `primary` border at 65% opacity, with a faint tonal halo. It follows the
   wallpaper palette; selection and keyboard focus remain separate, stronger states.
+- The Control Center overview uses split audio tiles and quieter tonal groups with a 12% on-surface hairline. Network and mixer navigation sit directly on the glass. The gradient preserves the configured sidebar alpha.
 - Google Sans Flex is UI type; Google Sans Code is for code/tabular diagnostic text.
 - Keep the graphite base with wallpaper-derived Material roles; never substitute
   an arbitrary blue or pink for a generated semantic role.
