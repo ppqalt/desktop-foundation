@@ -196,3 +196,15 @@ via QT_QPA_KMS_CONFIG, select QT_QPA_PLATFORM=linuxfb, QT_QPA_FB_DRM=1 and
 QT_QUICK_BACKEND=software, and retain text recovery on failure. No live
 DRM takeover or keyboard grab occurs. The plugin and connector tests alone
 do not validate a physical GPU, early kernel drivers or multi-screen layout.
+
+## Installed diagnostics
+
+The shared DF deployment installs df-auth alongside df-update. Use
+`df-auth status` for current display manager and connector discovery.
+`df-auth verify` runs the connector fixtures, Qt pixel and LUKS2 checks,
+then the disposable authentication chain with the packaged oo7 daemon.
+The last test consumes a synthetic response from a separate offscreen
+AuthScene process through a private pipe. Only the hardcoded fixture
+response is permitted in that test. This is not a production handoff.
+These diagnostics do not enroll credentials, modify PAM, change boot
+configuration or activate unified login. Use a regular desktop account.

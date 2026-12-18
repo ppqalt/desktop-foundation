@@ -3,9 +3,12 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
 bin=$(cargo test --locked --test chain --no-run --message-format=json | python3 -c 'import sys,json; print(next(m["executable"] for m in map(json.loads,sys.stdin) if m.get("executable") and m["target"]["name"]=="chain"))')
-export DF_FIXTURE=$(mktemp -d)
+if (( EUID == 0 )); then echo 'Run as a regular user' >&2; exit 1; fi
+DF_FIXTURE=$(mktemp -d)
+export DF_FIXTURE
 trap 'rm -rf -- "$DF_FIXTURE"' EXIT
 base=$DF_FIXTURE
+tests/scene/build "$base/scene-root"
 cc -Wall -Werror tests/pam.c -lpam -o "$base/pam"
 mkdir -p "$base/etc/pam.d"
 printf 'df-test:x:%s:%s::/:/bin/sh\nroot:x:0:0::/:/bin/sh\n' "$(id -u)" "$(id -g)" >"$base/etc/passwd"

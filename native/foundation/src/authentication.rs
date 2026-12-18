@@ -505,3 +505,61 @@ mod tests {
         assert!(conventional_login_config(&automatic).is_err());
     }
 }
+
+/// Diagnostic entry point only. Never invoke fixture builds with administrator privileges.
+pub fn unified(root: &Path, args: &[String]) -> Result<()> {
+    use std::process::Command;
+    // SAFETY: UID query has no side effects.
+    if unsafe { libc::geteuid() } == 0 {
+        return Err(invalid("Run df-auth as your desktop user"));
+    }
+    let dir = root.join("native/unified-auth");
+    match args.first().map(String::as_str) {
+        Some("status") | None if args.len() <= 1 => {
+            println!("Unified boot login is experimental and inactive.");
+            let manager = fs::canonicalize("/etc/systemd/system/display-manager.service")
+                .ok()
+                .and_then(|path| {
+                    path.file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                });
+            println!(
+                "Display manager: {}",
+                manager.as_deref().unwrap_or("unknown")
+            );
+            let display = Command::new(dir.join("src/boot-display")).output()?;
+            if display.status.success() {
+                let info: serde_json::Value = serde_json::from_slice(&display.stdout)?;
+                println!(
+                    "Connected display card: {}",
+                    info["device"]
+                        .as_str()
+                        .ok_or_else(|| invalid("Invalid display configuration"))?
+                );
+            } else {
+                println!("No unique connected card. Text recovery is required.");
+            }
+            println!("Run df-auth verify for isolated checks with disposable credentials.");
+            Ok(())
+        }
+        Some("verify") if args.len() == 1 => {
+            for (test, opts) in [
+                ("display", &[][..]),
+                ("scene/check", &[][..]),
+                ("isolated", &["--systemd"][..]),
+            ] {
+                let status = Command::new(dir.join("tests").join(test))
+                    .args(opts)
+                    .status()?;
+                if !status.success() {
+                    return Err(invalid(format!(
+                        "Unified authentication check {test} failed ({status})"
+                    )));
+                }
+            }
+            println!("Isolated checks passed. Live boot and recovery remain unverified.");
+            Ok(())
+        }
+        _ => Err(invalid("Usage: df-auth status|verify")),
+    }
+}

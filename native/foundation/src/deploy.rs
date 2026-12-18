@@ -156,6 +156,10 @@ fn common(root: &Path, paths: &Paths) -> Vec<deploy_units::Target> {
             root.join("scripts/df-update"),
         ),
         (
+            paths.home.join(".local/bin/df-auth"),
+            root.join("scripts/df-auth"),
+        ),
+        (
             paths
                 .config
                 .join("fontconfig/conf.d/60-desktop-foundation.conf"),
@@ -640,4 +644,18 @@ pub fn run_command(root: &Path, args: &[String]) -> Result<()> {
         paths.state.display()
     );
     Ok(())
+}
+
+#[test]
+fn shared_deploy_targets_include_auth_diagnostics() {
+    let paths = Paths {
+        home: "/home/test".into(),
+        config: "/home/test/.config".into(),
+        data: "/home/test/.local/share".into(),
+        state: "/home/test/.local/state/desktop-foundation".into(),
+    };
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let source = root.join("scripts/df-auth");
+    assert_eq!(fs::read_link(&source).unwrap(), Path::new("foundation"));
+    assert!(common(&root, &paths).contains(&(paths.home.join(".local/bin/df-auth"), source)));
 }

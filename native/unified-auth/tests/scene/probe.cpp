@@ -4,6 +4,7 @@
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
 #include <QTimer>
+#include <unistd.h>
 
 int main(int argc, char **argv) {
     QGuiApplication app(argc, argv);
@@ -20,9 +21,17 @@ int main(int argc, char **argv) {
             BootVolume{"/disk", uuid, 1, {}}.unlock("ä") >= 0 ||
             BootVolume{"/disk", uuid, 0, {}}.unlock("wrong") >= 0) return 12;
     }
+    // Fixture only. The caller captures the synthetic response through a pipe.
+    const bool chain = qEnvironmentVariableIsSet("DF_TEST_CHAIN");
     int submissions = 0;
     BootInput input(*window, *scene, [&](std::string_view value) {
-        submissions += value == "ä" ? 1 : 100;
+        if (chain) {
+            if (value != "fixture-pass" || write(STDOUT_FILENO, value.data(), value.size()) != static_cast<ssize_t>(value.size()))
+                return QCoreApplication::exit(12);
+            ++submissions;
+        } else {
+            submissions += value == "ä" ? 1 : 100;
+        }
         if (!uuid.empty()) check.setFuture(submitVolume({"/disk", uuid, 0, {}}, value));
     });
     if (!input.ready()) return 5;
@@ -44,7 +53,7 @@ int main(int argc, char **argv) {
         if (submissions) return QCoreApplication::exit(9);
         press(Qt::Key_A, "a");
         press(Qt::Key_Escape);
-        press(0, "ä");
+        press(0, chain ? "fixture-pass" : "ä");
         press(0, "ö");
         press(Qt::Key_Backspace);
         if (scene->property("hasResponse").toBool()) return QCoreApplication::exit(7);

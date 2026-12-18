@@ -145,7 +145,44 @@ fn isolated_chain() {
         &secret(b"fixture-keyring"),
     )
     .unwrap();
-    let ticket = Ticket::interactive(binding(), secret(b"fixture-pass"), disk).unwrap();
+    // Take the edited fixture input from the same scene as the lock and greeter.
+    // No display, session bus, user files or block devices enter this namespace.
+    let mut scene = Command::new("/usr/bin/bwrap")
+        .args([
+            "--unshare-all",
+            "--die-with-parent",
+            "--ro-bind",
+            &format!("{base}/scene-root"),
+            "/",
+            "--dev",
+            "/dev",
+            "--proc",
+            "/proc",
+            "--tmpfs",
+            "/tmp",
+            "--clearenv",
+            "--setenv",
+            "HOME",
+            "/tmp",
+            "--setenv",
+            "DF_TEST_CHAIN",
+            "1",
+            "--setenv",
+            "QT_QPA_PLATFORM",
+            "offscreen",
+            "--setenv",
+            "QT_QUICK_BACKEND",
+            "software",
+            "--setenv",
+            "QSG_RENDER_LOOP",
+            "basic",
+            "/scene/probe",
+        ])
+        .output()
+        .unwrap();
+    assert!(scene.status.success(), "Shared authentication scene failed");
+    let input = Secret::take(&mut scene.stdout).unwrap();
+    let ticket = Ticket::interactive(binding(), input, disk).unwrap();
     let login = ticket.authenticate_helper(binding(), pam("etc")).unwrap();
     let key = enrollment::unlock(&std::fs::File::open(&base).unwrap(), login).unwrap();
     if std::env::var_os("DF_TEST_SYSTEMD").is_some() {
