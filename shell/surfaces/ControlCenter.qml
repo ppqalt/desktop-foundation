@@ -500,25 +500,6 @@ PanelWindow {
         replayRequest.command = [Quickshell.shellDir + "/../scripts/record"].concat(Array.isArray(action) ? action : [action]);
         replayRequest.running = true;
     }
-    component DeviceMute: ControlAction {
-        required property ControlVolumeRow level
-        Layout.preferredWidth: Material.control.target
-        enabled: level.enabled
-        compact: true
-        roundIcon: true
-        iconOnly: true
-        toggle: true
-        marked: level.muted
-        symbol: marked ? level.mutedSymbol : level.muteSymbol
-        text: marked ? "Unmute" : "Mute"
-        Accessible.name: level.muteAccessibleLabel + " mute"
-        onClicked: level.muteRequested()
-    }
-    component Divider: Rectangle {
-        Layout.fillWidth: true
-        implicitHeight: 1
-        color: Qt.alpha(Material.colors.on_surface, 0.14)
-    }
     Rectangle {
         id: card
         opacity: motion.position > 0 ? 1 : 0
@@ -701,7 +682,7 @@ PanelWindow {
                                     onClicked: root.enqueue(["networking", root.network.enabled ? "off" : "on"])
                                 }
                             }
-                            Divider {
+                            ControlDivider {
                                 visible: networkDetails.visible
                             }
                             GridLayout {
@@ -727,7 +708,7 @@ PanelWindow {
                                         Layout.fillWidth: true
                                         visible: root.page === "overview"
                                         spacing: 0
-                                        DeviceMute {
+                                        ControlDeviceMute {
                                             id: overviewMute
                                             objectName: "outputMute"
                                             level: outputLevel
@@ -794,7 +775,7 @@ PanelWindow {
                                         Layout.fillWidth: true
                                         visible: root.page === "overview"
                                         spacing: 0
-                                        DeviceMute {
+                                        ControlDeviceMute {
                                             objectName: "inputMute"
                                             level: inputLevel
                                         }
@@ -844,7 +825,7 @@ PanelWindow {
                                     }
                                 }
                             }
-                            Divider {
+                            ControlDivider {
                                 visible: networkDetails.visible
                             }
                             ControlGroup {

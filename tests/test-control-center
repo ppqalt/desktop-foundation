@@ -23,6 +23,12 @@ else
 	ln -s "$root/shell/services" "$base/shell/services"
 fi
 ln -s "$root/theme" "$base/theme"
+if [[ -n ${WAYLAND_DISPLAY:-} && ${QT_QPA_PLATFORM:-wayland} == wayland ]]; then
+	cp "$root/shell/surfaces/ControlCenter.qml" "$base/shell/surfaces/ControlCenter.qml"
+	cp "$root/tests/qml/control-center-panel.qml" "$base/shell.qml"
+	timeout 5s quickshell -p "$base" >"$base/log" 2>&1
+	unlink "$base/shell/surfaces/ControlCenter.qml"
+fi
 cat >"$base/maintenance.json" <<'JSON'
 {"schema":1,"phase":"success","message":"Updated at 16:42 · 2 packages","updated_at":1733676120,"current":null,"history":[{"id":"df-1","started_at":1733676000,"finished_at":1733676120,"outcome":"success","packages":[{"name":"repo-one","old_version":"1","new_version":"2"},{"name":"repo-two","old_version":null,"new_version":"2"}],"removed_orphans":["unused-lib"],"cache_bytes_reclaimed":1048576,"recovery":{"snapshot":"91","boot_archive":"/fixture/boot.tar","verified":true},"reboot_recommended":true,"error":null,"source":"df"}]}
 JSON
