@@ -5,12 +5,16 @@ umask 077
 cd "$(dirname "$0")/.."
 [[ $EUID != 0 && -t 0 && -t 2 ]] || { echo 'Run from an interactive desktop terminal.' >&2; exit 1; }
 case ${1:-} in
+    recover)
+        cargo build --locked --release --manifest-path migration/Cargo.toml
+        exec runtime/migrate recover ;;
     remove) exec sudo -- "$PWD/runtime/publish" remove ;;
     auto|[0-9]|[12][0-9]|3[01]) ;;
     *) echo 'Expected a LUKS2 keyslot number' >&2; exit 1;;
 esac
-echo 'Trial setup requires an existing oo7 Login password different from your shared disk and account password.' >&2
-echo 'If they match, cancel now with Ctrl+C. The trial uses one password at boot.' >&2
+echo 'DF will back up Login and encrypt it with a random password for automatic unlock on trial and ordinary boots.'
+echo 'Your user session can recover this random password. The original password protects the recovery copy.'
+cargo build --locked --release --manifest-path migration/Cargo.toml
 ctl=$PWD/../../scripts/foundation
 "$ctl" authentication-ui check-runtime
 "$ctl" authentication-ui check-installed-runtime
@@ -25,12 +29,4 @@ read -r base < "$result"
 (cd "$base"; sha256sum --quiet -c SHA256SUMS)
 export LC_ALL=C
 expected=$(sed -e '/  overlay.cpio$/d' -e 's@  system/@  /@' -e 's@  trial.img$@  /boot/df-unified/trial.img@' "$base/SHA256SUMS" | sort | sha256sum)
-# Use separate file descriptions on an unlinked, private runtime file.
-# Enrollment must finish successfully before the publisher can start.
-credential=$(mktemp "/run/user/$EUID/df-trial.XXXXXXXX")
-exec 3>"$credential" 4<"$credential"
-unlink "$credential"
-"$ctl" keyring trial-credential >&3 3>&- 4<&-
-exec 3>&-
-sudo -v
-sudo -n -- "$PWD/runtime/publish" install "$PWD/target/release/boot-check" "$base" "$slot" "${expected%% *}" <&4 4<&-
+runtime/migrate "$PWD/target/release/boot-check" "$base" "$slot" "${expected%% *}"

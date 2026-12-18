@@ -35,9 +35,9 @@ goes to oo7. The envelope is an offline password verifier and must remain
 private on encrypted storage. The isolated test persists and reopens the encrypted record in a disposable directory.
 The enrollment library requires a trusted private directory per account, procfs
 and O_TMPFILE support. It refuses to overwrite a record. The caller must verify
-credentials and the storage location before enrollment. Rotation is pending.
+credentials and the storage location before enrollment. Trial deployment rotates Login on first enrollment.
 
-The Rust allocations for secret material use dedicated locked, non-dumpable,
+The boot library allocations for secret material use dedicated locked, non-dumpable,
 wipe-on-fork pages. These protections do not cover PAM, cryptsetup, oo7,
 external buffers or kernel pipes. The ticket is consumed on the first attempt.
 An expiry worker drops the pending password after 90 seconds of boot time,
@@ -117,33 +117,38 @@ df-auth deploy
 ```
 
 Deployment supports a directly mapped LUKS2 root, the managed DF greetd
-stack on tty1, an independent oo7 v1 Login password, and an unsealed Limine
+stack on tty1, a nonempty encrypted oo7 v1 Login collection, and an unsealed Limine
 menu on the active EFI partition at /boot. It refuses to modify an enrolled
 configuration or an existing trial. It checks menu compatibility before asking for the recovery passphrase. A single
 keyslot is detected automatically. With multiple slots use
 `df-auth deploy SLOT` with the known account slot. Never guess a slot or
 change a recovery password to make this work.
 
-The independent oo7 password is needed only during enrollment. At trial
-boot you enter the shared disk and account password once. The user session
-can recover the credential delivered to oo7, so DF refuses to deliver the
-disk password this way. If the passwords match, stop before deployment.
-Entering a new password at the oo7 prompt cannot change the collection.
-Older builds reported this and other encryption errors as `invalid input
-parameter`. That message alone cannot identify which check failed.
+First enrollment can use an existing Login password identical to the disk
+and account password. DF generates a new 256-bit random Login password
+using oo7 and re-encrypts a private copy. It compares all decrypted labels,
+attributes and values before activation. Empty collections cannot verify
+a password. Existing unmanaged credentials are preserved and block migration.
+
+**Session access** — deployment also enables automatic unlock on conventional
+boots. The user manager imports a persistent systemd-encrypted credential.
+Processes running as the user can recover the random key, even outside the
+trial. Disk and account passwords never go into that credential. Removing
+the trial preserves this arrangement and any items added since migration.
+Keep the home directory and recovery archive on encrypted storage.
 
 1. Authenticate sudo locally. The check inspects the active mapping, EFI
    identity and boot hashes. Enter a working conventional LUKS passphrase
    for the read-only recovery check. This does not open another mapping.
 2. DF builds a separate image for the running kernel. After the build,
-   enter the existing independent oo7 password when prompted. A disposable
-   daemon checks a copy of the collection. Only a short-lived encrypted
-   credential crosses into the deployment process via an unlinked private runtime file. The publisher starts only after the prompt finishes.
+   enter the original Login password. Only a five-minute encrypted copy
+   of the generated password goes to the privileged publisher. On a
+   subsequent deployment DF validates and reuses the managed credential.
 3. Enter the password already shared by the selected disk slot and the
    desktop account. DF checks the same input against cryptsetup and greetd
    PAM without opening a session. It creates a new encrypted envelope on
    the encrypted root. No password, keyslot or collection is reset.
-4. Publication is last. DF keeps a private copy of the old menu, installs
+4. DF publishes the trial before activating the keyring. DF keeps a private copy of the old menu, installs
    a separate kernel and initramfs under /boot/df-unified, and creates
    **Desktop Foundation unified authentication (trial)**. With remembered
    selection disabled it appends the entry, keeping the old menu as the
@@ -153,6 +158,29 @@ parameter`. That message alone cannot identify which check failed.
    `\df-unified\BOOTX64.EFI` in that case. No EFI variables are written
    by the installer. Firmware without a file chooser may not expose the
    separate trial. Verify the success message before testing.
+5. DF briefly stops packaged oo7, checks for concurrent changes, saves the
+   encrypted original and recovery record, installs the credential and
+   replaces Login. It restarts oo7 and checks the default collection. Wait
+   for **DF Login verified**. On activation failure DF attempts to remove
+   the trial and restore the original if the candidate is unchanged.
+
+### Login recovery
+
+Keep `${XDG_DATA_HOME:-$HOME/.local/share}/df-login-recovery` private.
+It contains the encrypted original and a recovery record encrypted using
+the original Login password. If the user credential goes missing, run
+`df-auth recover-keyring` and enter that original password. DF checks the
+recovered key against the current collection before reinstalling the user
+credential. It never restores an old collection over newer items. Existing
+credentials block recovery. Preserve a damaged credential separately first.
+Account password changes do not rotate the random key. Remove and redeploy
+the trial after changing the shared account and disk password. Always
+keep a working conventional boot and recovery passphrase.
+
+`tests/migration` exercises the migration against disposable collections
+with stubbed host service controls and publisher, followed by a real
+packaged oo7 read/write test in a transient user unit.
+
 
 Select the trial manually for one boot. Confirm the shared scene appears,
 the account is correct, and `df-auth status` reports the handoff marker

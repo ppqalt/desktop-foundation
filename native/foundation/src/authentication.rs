@@ -579,6 +579,7 @@ pub fn unified(root: &Path, args: &[String]) -> Result<()> {
                 .ok_or_else(|| invalid("Expected an enrolled LUKS2 slot from 0 to 31"))?;
             trial_operation(&dir, &slot.to_string())
         }
+        Some("recover-keyring") if args.len() == 1 => trial_operation(&dir, "recover"),
         Some("remove") if args.len() == 1 => trial_operation(&dir, "remove"),
         Some("prepare") if args.len() == 2 => {
             let slot = args[1]
@@ -600,6 +601,7 @@ pub fn unified(root: &Path, args: &[String]) -> Result<()> {
                 ("runtime", &[][..]),
                 ("scene/check", &[][..]),
                 ("isolated", &["--systemd"][..]),
+                ("migration", &[][..]),
             ] {
                 let status = Command::new(dir.join("tests").join(test))
                     .args(opts)
@@ -616,7 +618,7 @@ pub fn unified(root: &Path, args: &[String]) -> Result<()> {
             Ok(())
         }
         _ => Err(invalid(
-            "Usage: df-auth status|verify|prepare SLOT|deploy [SLOT]|remove",
+            "Usage: df-auth status|verify|prepare SLOT|deploy [SLOT]|recover-keyring|remove",
         )),
     }
 }

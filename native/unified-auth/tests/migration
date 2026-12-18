@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+cargo build --manifest-path migration/Cargo.toml --release --locked
+base=$(mktemp -d)
+trap 'find "$base" -depth -delete' EXIT
+export DF_FIXTURE=$base
+mkdir "$base/bin"
+# Stub only the host service manager, owner query and privileged publisher.
+cat >"$base/bin/systemctl" <<'STUB'
+#!/bin/bash
+if [[ $2 == show ]]; then echo 42; fi
+STUB
+cat >"$base/bin/busctl" <<'STUB'
+#!/bin/bash
+if [[ $2 == call ]]; then echo 'u 42'; else echo "b ${LOCKED:-false}"; fi
+STUB
+cat >"$base/bin/sudo" <<'STUB'
+#!/bin/bash
+case ${4:-} in
+install) cat >"$HOME/trial"; exit "${FAIL:-0}";;
+remove) touch "$HOME/removed";;
+esac
+STUB
+chmod +x "$base/bin/"*
+(
+export HOME=$base XDG_DATA_HOME=$base/data XDG_CONFIG_HOME=$base/config XDG_RUNTIME_DIR=$base
+unset DISPLAY WAYLAND_DISPLAY OO7_PAM_SOCKET CREDENTIALS_DIRECTORY
+dbus-run-session -- bash -es <<'INNER'
+printf fixture-old | /usr/lib/oo7-daemon --login &
+pid=$!
+sleep .6
+printf fixture-item | timeout 6 secret-tool store --label=fixture df unified
+kill "$pid"; wait "$pid" || :
+INNER
+export PATH="$base/bin:$PATH" SHELL=/bin/bash
+file=$XDG_DATA_HOME/keyrings/v1/login.keyring
+cp "$file" "$base/original"
+cred=$XDG_CONFIG_HOME/credstore.encrypted/oo7.keyring-encryption-password
+attempt() {
+    (sleep .4; echo "$1") | timeout 15 script -qec "runtime/migrate $2" /dev/null
+}
+if attempt wrong install; then exit 1; fi
+if FAIL=1 attempt fixture-old install; then exit 1; fi
+cmp "$file" "$base/original"
+[[ ! -e $cred ]]
+if LOCKED=true attempt fixture-old install; then exit 1; fi
+[[ -e $base/removed && ! -e $cred ]]
+cmp "$file" "$base/original"
+attempt fixture-old install
+cmp "$base/original" "$XDG_DATA_HOME/df-login-recovery/original"
+if cmp -s "$file" "$base/original"; then exit 1; fi
+runtime/migrate install
+mv "$cred" "$base/old-credential"
+if attempt wrong recover; then exit 1; fi
+[[ ! -e $cred ]]
+attempt fixture-old recover
+[[ $(systemd-creds decrypt --user "$cred" - | wc -c) == 64 ]]
+systemd-creds decrypt --user "$cred" - | cmp - <(systemd-creds decrypt --user --name=oo7.keyring-encryption-password "$base/trial" -)
+)
+systemd-run --user --wait --collect --pipe -p RuntimeMaxSec=25s \
+    -p "LoadCredentialEncrypted=oo7.keyring-encryption-password:$base/config/credstore.encrypted/oo7.keyring-encryption-password" \
+    --setenv="DF_FIXTURE=$base" --setenv="HOME=$base" \
+    --setenv="XDG_DATA_HOME=$base/data" --setenv="XDG_CONFIG_HOME=$base/config" \
+    --setenv="XDG_RUNTIME_DIR=$base" \
+    /usr/bin/dbus-run-session -- "$PWD/tests/credential-session"

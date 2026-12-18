@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# Only the desktop user handles the collection. Root receives a short-lived
+# encrypted copy of the random key, never the existing oo7 passphrase.
+set -euo pipefail
+umask 077
+ulimit -c 0
+cd "$(dirname "$0")/.."
+(( EUID != 0 )) || exit 1
+die() { echo "DF keyring: $*" >&2; exit 1; }
+data=${XDG_DATA_HOME:-$HOME/.local/share}
+config=${XDG_CONFIG_HOME:-$HOME/.config}
+login=$data/keyrings/v1/login.keyring
+store=$config/credstore.encrypted
+name=oo7.keyring-encryption-password
+target=$store/$name
+archive=$data/df-login-recovery
+unit=oo7-daemon.service
+helper=migration/target/release/df-oo7-migrate
+[[ -f $login && -O $login && ! -L $login && -s $login && ! -e $data/keyrings/login.keyring ]] || die 'Expected a private oo7 v1 Login collection'
+[[ $(stat -c %a "$login") == 600 ]] || die 'Expected mode 0600 for Login'
+mkdir -p "$store"
+[[ -O $store && ! -L $store && $(stat -c %a "$store") == 700 ]] || die 'Expected a private credential directory'
+exec 9<"$store"
+flock -n 9 || die 'Another migration is active'
+for path in "$config/credstore" "$XDG_RUNTIME_DIR"/credstore{,.encrypted} "$HOME/.local/lib"/credstore{,.encrypted}; do
+    [[ ! -e $path/$name && ! -L $path/$name ]] || die 'Conflicting oo7 credential. Preserving it.'
+done
+mode=rotate
+if [[ $1 == recover ]]; then
+    mode=recover
+elif [[ -e $target || -L $target ]]; then
+    [[ -f $target && ! -L $target && -O $target && -f $archive/managed && ! -L $archive ]] || die 'Existing unmanaged credential preserved'
+    mode=reuse
+elif [[ -e $archive || -L $archive ]]; then
+    die 'Recovery archive exists. Run df-auth recover-keyring before retrying.'
+fi
+if [[ $mode == recover ]]; then
+    [[ ! -e $target && ! -L $target && -O $archive && ! -L $archive && -f $archive/managed ]] || die 'Recovery requires a DF archive and absent credential'
+fi
+check_owner() {
+    local pid
+    pid=$(systemctl --user show -p MainPID --value "$unit")
+    [[ $pid != 0 && $(busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus GetConnectionUnixProcessID s org.freedesktop.secrets) == "u $pid" ]] || die 'Packaged oo7 must own Secret Service'
+}
+if [[ $mode != recover ]]; then check_owner; fi
+stage=$(mktemp -d "$data/.df-migrate.XXXXXXXX")
+temp=$(mktemp -d "$store/.df-migrate.XXXXXXXX")
+published=0 stopped=0 committed=0
+finish() {
+    local rc=$?
+    trap - EXIT INT TERM
+    set +e
+    if (( ! committed )); then
+        if (( stopped )) && ! systemctl --user stop "$unit"; then
+            echo "Could not stop oo7. Preserving recovery files in $stage and $archive" >&2
+            exit 1
+        fi
+        if [[ $mode == rotate && -f $stage/swapped ]] && cmp -s "$login" "$stage/check"; then
+            cp "$archive/original" "$stage/restore" && mv -T "$stage/restore" "$login"
+        fi
+        if [[ $target -ef $temp/$name ]] && cmp -s "$login" "$stage/original"; then unlink "$target"; fi
+        if [[ $mode == rotate && $archive/managed -ef $stage/marker && ! -e $target ]] && cmp -s "$login" "$stage/original"; then
+            mv -T "$archive" "$stage/backup"
+        fi
+        if (( published )); then sudo -n -- "$PWD/runtime/publish" remove || echo 'Run df-auth remove before retrying' >&2; fi
+    fi
+    if (( stopped )); then systemctl --user start "$unit" || echo 'Check oo7-daemon.service' >&2; fi
+    find "$stage" "$temp" -depth -delete
+    exit "$rc"
+}
+trap finish EXIT
+trap 'exit 130' INT TERM
+cp "$login" "$stage/original"
+cp "$stage/original" "$stage/candidate"
+cred=$temp/$name
+if [[ $mode == reuse ]]; then cred=$target; fi
+if [[ $mode == recover ]]; then cp -R "$archive/keyrings" "$stage/"; fi
+"$helper" "$mode" "$stage" "$cred" >"$stage/trial"
+if [[ $mode == rotate ]]; then
+    mkdir "$stage/backup"
+    mv "$stage/keyrings" "$stage/backup/"
+    cp "$stage/original" "$stage/backup/original"
+    touch "$stage/marker"
+    ln "$stage/marker" "$stage/backup/managed"
+    cp "$stage/candidate" "$stage/check"
+    chmod 600 "$stage/candidate"
+    sync -f "$stage"
+fi
+if [[ $mode != recover ]]; then
+    sudo -v
+    sudo -n -- "$PWD/runtime/publish" install "$@" <"$stage/trial"
+    published=1
+fi
+if [[ $mode != reuse ]]; then
+    stopped=1
+    systemctl --user stop "$unit"
+    cmp -s "$login" "$stage/original" || die 'Login changed during deployment. Retry after closing applications.'
+    if [[ $mode == rotate ]]; then
+        mv -Tn "$stage/backup" "$archive"
+        [[ $archive/managed -ef $stage/marker ]] || die 'Recovery archive conflict'
+        sync -f "$archive"
+    fi
+    ln -T "$cred" "$target"
+    sync -f "$target"
+    if [[ $mode == rotate ]]; then
+        touch "$stage/swapped"
+        mv -T "$stage/candidate" "$login"
+        sync -f "$login"
+    fi
+    systemctl --user start "$unit"
+    check_owner
+    [[ $(busctl --user get-property org.freedesktop.secrets /org/freedesktop/secrets/aliases/default org.freedesktop.Secret.Collection Locked) == 'b false' ]] || die 'oo7 failed to unlock'
+    stopped=0
+fi
+committed=1
+echo "DF Login verified. Encrypted backup and recovery record in $archive"

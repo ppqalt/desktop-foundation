@@ -22,21 +22,23 @@ case $3 in
 esac
 STUB
 ln -s /usr/bin/true "$fixture_dir/bin/cargo"
-cat > "$fixture_dir/scripts/foundation" <<'STUB'
+ln -s /usr/bin/true "$fixture_dir/scripts/foundation"
+cat > "$fixture_dir/native/unified-auth/runtime/migrate" <<'STUB'
 #!/usr/bin/env bash
-[[ $1 == keyring ]] || exit 0
+set -eu
 touch "$fixture_dir/prompt"
 [[ ! -e $fixture_dir/cancel ]] || exit 130
-echo encrypted
+echo encrypted > "$fixture_dir/encrypted"
 sleep .1
 touch "$fixture_dir/finished"
+sudo -n -- runtime/publish install "$@" < "$fixture_dir/encrypted"
 STUB
 cat > "$fixture_dir/native/unified-auth/runtime/prepare" <<'STUB'
 #!/usr/bin/env bash
 echo "$fixture_dir/stage" > "$DF_TRIAL_RESULT"
 (cd "$fixture_dir/stage"; touch trial.img; sha256sum trial.img >SHA256SUMS)
 STUB
-chmod +x "$fixture_dir"/{scripts/foundation,bin/sudo,native/unified-auth/runtime/prepare}
+chmod +x "$fixture_dir"/{native/unified-auth/runtime/migrate,bin/sudo,native/unified-auth/runtime/prepare}
 run() { timeout 5 script -qec '"$fixture_dir/native/unified-auth/runtime/deploy" auto' /dev/null </dev/null; }
 touch "$fixture_dir/reject"
 if run; then exit 1; fi

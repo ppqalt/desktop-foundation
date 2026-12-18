@@ -144,6 +144,15 @@ credential you enrolled at
 The change applies on the next daemon start. A stale credential can prevent
 oo7 from starting. Keep the original keyring and its password.
 
+### Unified boot enrollment
+
+`df-auth deploy` manages its own random Login password. Skip manual enrollment
+for that workflow. It preserves the original encrypted collection, enables
+automatic user-session unlock on ordinary boots too, and keeps a recovery
+record protected by the original password. Keep that password available.
+See [trial setup and recovery](../native/unified-auth/README.md#login-recovery)
+before changing or removing a managed credential.
+
 ## Regression check
 
 After building the debug backend, run

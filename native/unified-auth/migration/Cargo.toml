@@ -1,0 +1,12 @@
+[package]
+name = "df-oo7-migrate"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+oo7 = "=0.7.3"
+tokio = { version = "1", features = ["rt", "macros"] }
+libc = "0.2"
+zeroize = "1"
+tempfile = "3"
