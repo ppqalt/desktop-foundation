@@ -1,0 +1,26 @@
+#!/bin/bash
+# Called as the enrolled user during initial user manager generation.
+set -eu
+umask 077
+(( EUID != 0 )) || exit 0
+source_file=/run/df-oo7-$EUID.cred
+[[ -f $source_file && -O $source_file && ! -L $source_file ]] || exit 0
+[[ ${XDG_RUNTIME_DIR:-} == /run/user/$EUID ]] || exit 0
+store=$XDG_RUNTIME_DIR/credstore.encrypted
+target=$store/oo7.keyring-encryption-password
+stamp=$XDG_RUNTIME_DIR/df-oo7-imported
+if [[ ${1:-} == --cleanup ]]; then
+    if [[ $target -ef $stamp ]]; then rm -- "$target"; fi
+    exit 0
+fi
+[[ ! -e $stamp && ! -e $target && ! -L $target ]] || exit 0
+age=$(( $(date +%s) - $(stat -c %Y "$source_file") ))
+(( age >= 0 && age < 25 )) || exit 0
+mkdir -p "$store" "$1/oo7-daemon.service.d"
+cat > "$1/oo7-daemon.service.d/80-df-trial.conf" <<'UNIT'
+[Service]
+ExecStartPost=-/usr/lib/systemd/user-generators/df-oo7-import --cleanup
+ExecStopPost=-/usr/lib/systemd/user-generators/df-oo7-import --cleanup
+UNIT
+(set -C; cat "$source_file" > "$stamp")
+ln -T "$stamp" "$target"

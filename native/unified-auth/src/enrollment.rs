@@ -76,10 +76,16 @@ impl KeyringSecret {
     /// Encrypt for the authenticated user's systemd manager. The caller must
     /// already run as that user. The expiry bounds import, not service lifetime.
     pub fn systemd_credential(self) -> io::Result<Vec<u8>> {
-        use std::process::{Command, Stdio};
         let uid = u32::from_le_bytes(self.0.bytes()[..4].try_into().unwrap());
         // SAFETY: the UID getters take no arguments.
         if uid == 0 || unsafe { libc::geteuid() != uid || libc::getuid() != uid } {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        self.encrypt_for(uid)
+    }
+    pub(crate) fn encrypt_for(self, uid: u32) -> io::Result<Vec<u8>> {
+        use std::process::{Command, Stdio};
+        if uid == 0 || self.0.bytes()[..4] != uid.to_le_bytes() {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         let mut child = Command::new("/usr/bin/timeout")
@@ -89,7 +95,7 @@ impl KeyringSecret {
                 "8s",
                 "/usr/bin/systemd-creds",
                 "encrypt",
-                "--user",
+                &format!("--uid={uid}"),
                 "--name=oo7.keyring-encryption-password",
                 "--not-after=+60s",
                 "-",

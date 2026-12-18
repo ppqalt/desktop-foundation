@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Exercise the exact generator and loader from the finished image, without devices.
+set -euo pipefail
+umask 077
+[[ $EUID != 0 && $# == 1 && $1 == /* ]]
+base=$1
+tmp=$(mktemp -d "$base/check.XXXXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+mkdir -p "$tmp"/{root,gen/normal,gen/early,gen/late}
+cd "$tmp/root"
+lsinitcpio --cpio -x "$base/trial.img" >/dev/null
+cmp etc/desktop-foundation/unified-boot "$base/system/etc/desktop-foundation/unified-boot"
+cmp usr/lib/df-unified/libdf_unified_auth.so "$base/system/usr/lib/df-unified/pam_df_trial.so"
+cmp usr/lib/df-unified/auth/AuthScene.qml "$base/initrd/usr/lib/df-unified/auth/AuthScene.qml"
+read -r _ _ _ _ volume < etc/desktop-foundation/unified-boot
+cmd=$(cat /proc/cmdline)
+[[ " $cmd " == *" root=/dev/mapper/luks-$volume "* && " $cmd " != *" df.unified="* ]]
+isolate=(bwrap --unshare-all --ro-bind "$PWD" / --dev /dev --proc /proc --bind "$tmp/gen" /run --clearenv)
+"${isolate[@]}" /usr/lib/ld-linux-x86-64.so.2 --list /usr/lib/df-unified/boot >/dev/null
+"${isolate[@]}" --setenv SYSTEMD_IN_INITRD 1 --setenv SYSTEMD_PROC_CMDLINE "$cmd df.unified=trial" \
+    /usr/lib/systemd/system-generators/systemd-cryptsetup-generator /run/normal /run/early /run/late
+unit=$(systemd-escape --template=systemd-cryptsetup@.service "luks-$volume")
+grep -Fq "systemd-cryptsetup attach 'luks-$volume'" "$tmp/gen/normal/$unit"
+dropin=usr/lib/systemd/system/$unit.d/50-df.conf
+grep -Fxq Wants=df-boot.service "$dropin"
+grep -Fxq After=df-boot.service "$dropin"
+if grep -q '^Requires=' "$dropin"; then exit 1; fi
+cp "$tmp/gen/normal/$unit" usr/lib/systemd/system/
+systemd-analyze --root="$PWD" verify df-boot.service "$unit"
+echo 'Image loader, shared scene, systemd unit and sd-encrypt fallback wiring passed'

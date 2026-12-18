@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+[ ! -e /etc/initrd-release ] || exit 0
+read -r cmd < /proc/cmdline
+case " $cmd " in *" df.unified=trial "*) ;; *) exit 0;; esac
+[ -f /run/df-unified-account ] || exit 0
+[ -f /run/df-unified-boot/ticket ] || exit 0
+cmp -s /etc/pam.d/greetd /usr/lib/df-unified/original-greetd || exit 0
+mkdir -p "$1/greetd.service.d"
+printf '[Service]\nBindReadOnlyPaths=/usr/lib/df-unified/greetd:/etc/pam.d/greetd\n' > "$1/greetd.service.d/80-df-trial.conf"

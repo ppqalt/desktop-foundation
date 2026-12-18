@@ -210,6 +210,19 @@ fn status(report: &Report, dir: &Path, package: &str) -> &'static str {
     }
 }
 
+fn installed_match(report: &Report, dir: &Path, package: &str) -> Option<blake3::Hash> {
+    let [digest] = report.named.get(package)?.as_slice() else {
+        return None;
+    };
+    if !valid_asset(dir, &format!("boot():/vmlinuz#{digest}")) {
+        return None;
+    }
+    // Normalize across Limine digest formats and duplicate package names.
+    let mut image = fs::File::open(dir.join("vmlinuz")).ok()?;
+    let mut hash = blake3::Hasher::new();
+    io::copy(&mut image, &mut hash).ok()?;
+    Some(hash.finalize())
+}
 fn run() -> io::Result<()> {
     let base = Path::new("/boot");
     let config = fs::read_to_string(base.join("limine.conf"))?;
@@ -228,6 +241,9 @@ fn run() -> io::Result<()> {
         },
     );
     println!("Linux entries parsed: {}", report.linux);
+    let running = fs::read_to_string("/proc/sys/kernel/osrelease")?;
+    let mut matched_running = false;
+    let mut installed = std::collections::HashSet::new();
     for item in fs::read_dir("/usr/lib/modules")? {
         let item = item?;
         if !item.file_type()?.is_dir() {
@@ -245,6 +261,10 @@ fn run() -> io::Result<()> {
         {
             continue;
         }
+        if let Some(hash) = installed_match(&report, &dir, package) {
+            installed.insert(hash);
+            matched_running |= item.file_name() == running.trim();
+        }
         let [regular, snapshots] = image_matches(&report, &dir);
         println!(
             "{package}: {}. Image matches outside Snapshots: {regular}, inside: {snapshots}",
@@ -257,6 +277,15 @@ fn run() -> io::Result<()> {
     let count = report.verified;
     println!("Distinct Linux kernel/module sets matching Limine hashes: {count}");
     println!("File integrity alone cannot establish bootability or a working recovery password.");
+    println!(
+        "Distinct installed kernels with matching ordinary entries: {}",
+        installed.len()
+    );
+    if !matched_running || installed.len() < 2 {
+        return Err(io::Error::other(
+            "Require the running kernel and a different installed kernel with matching ordinary entries. Snapshots alone are insufficient.",
+        ));
+    }
     if count < 2 {
         return Err(io::Error::other(
             "No second distinct verified set found. Check entry formats, hash tools and files.",
@@ -339,6 +368,14 @@ mod tests {
             "installed image differs or could not be verified"
         );
         assert_eq!(image_matches(&tree_report, &installed), [0, 0]);
+        assert!(installed_match(&only, &installed, "Linux").is_none());
+        assert!(installed_match(&tree_report, &installed, "Other").is_none());
+        fs::write(installed.join("vmlinuz"), b"abc").unwrap();
+        assert_eq!(
+            installed_match(&tree_report, &installed, "Linux"),
+            Some(blake3::hash(b"abc"))
+        );
+        assert!(installed_match(&report, &installed, "Linux").is_none());
         let unhashed = entry.replace(&format!("#{hash}"), "");
         assert_eq!(inspect(&dir, &unhashed, "").skipped["missing hash"], 1);
         fs::write(dir.join("initramfs"), b"abd").unwrap();

@@ -3,8 +3,11 @@
 //! root-volume unlock. Never deserialize tickets from user-controlled data.
 use std::io::{self, Write};
 use std::time::Duration;
+mod activate;
 mod expiry;
+mod handoff;
 mod helper;
+mod root;
 use expiry::Pending;
 
 // Count suspended time as well. A suspend must not extend credential validity.
@@ -322,3 +325,5 @@ fn rejects_ambiguous_volume_identifiers() {
     assert_eq!(uuid("01010101-0101-0101-0101-010101010101\n"), Ok([1; 16]));
 }
 pub mod enrollment;
+mod pam;
+pub mod trial;

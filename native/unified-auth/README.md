@@ -1,4 +1,4 @@
-# Unified authentication prototype
+# Unified authentication trial
 
 This is an isolated component of Desktop Foundation. The installer, updater,
 greeter and initramfs do not enable it. There is no enrollment command yet.
@@ -60,11 +60,56 @@ UID before any attempt. A mounted root or the last cached kernel password
 alone cannot do that. Recovery, resume, logout, alternative unlock methods
 and failed checks must retain normal interactive login.
 
-Remaining work includes a protected cross-initramfs handoff with active expiry
-and resume invalidation, greetd's complete PAM session and account policy,
-separate keyring enrollment and rotation, an authenticated delivery path to
-the packaged user service, graphical early boot and rollback testing in a
-disposable bootable guest. Do not run a second oo7 provider in the live session.
+## Private boot image staging
+
+Run `df-auth verify` as the desktop user. The additional runtime checks build
+the release boot executable, test the packaged scene and verify the trial
+generators in isolated namespaces. The real systemd credential test uses
+disposable data. It does not exercise a live user-manager restart.
+
+On an Arch installation with mkinitcpio, systemd, sd-encrypt, a directly
+mapped LUKS2 root and the managed DF greetd stack, `df-auth prepare SLOT`
+stages a separate image for the running kernel. SLOT is a numeric keyslot
+index. Staging cannot tell whether that slot accepts the account password.
+Do not use a recovery-only slot. The command keeps post hooks disabled and
+writes only private build outputs. It includes the existing boot hooks,
+KMS, the shared AuthScene, Qt software rendering and an independent VT
+restore helper. The NVIDIA branch requires matching nvidia, nvidia_modeset
+and nvidia_drm kernel modules. Multiple connected DRM cards, unsupported
+keymaps and missing graphics can result in a text prompt.
+
+The output directory contains trial.img, an overlay archive, a system tree
+and SHA256SUMS. The image check extracts trial.img, resolves the renderer's
+libraries and runs its own cryptsetup generator with a simulated trial
+command line. The selected cryptsetup unit wants the renderer and waits for
+it. A failure leaves the ordinary systemd attach command in place. The
+staged tree is user-owned and must never be treated as trusted root input.
+Checksums generated beside it detect accidental corruption only.
+
+Only a trial with `df.unified=trial` and matching private policies on both
+sides of switch-root can issue and claim a ticket. The account name is a
+public hint to the existing greeter. A root-only kernel key protects the
+one-use encrypted record in /run. The PAM provider supplies an authentication
+token and always returns PAM_IGNORE. Distribution login and account checks
+remain mandatory. The system generator scopes the PAM file to greetd and
+refuses a modified stack. Regular boot has no trial mount.
+
+A separate optional root enrollment record belongs at
+`/var/lib/desktop-foundation/unified/UID/keyring.df` on encrypted storage.
+The session hook needs that record to provide an expiring encrypted oo7
+credential before the user manager starts. The user generator never replaces
+an existing runtime credential. A missing envelope, a running user manager
+or an unusable credential can still require manual keyring unlock. The
+existing user-managed keyring enrollment is a different mechanism.
+
+No live installer, root enrollment wizard or Limine menu writer is enabled.
+Do not boot the staging output directly. Privileged validation must verify
+the intended account, keyslot, independent recovery password, enrolled
+keyring, trusted deployment and separate nondefault entry. Keep the existing
+ordinary boot path and test recovery before any activation. A real trial
+must test a wrong password, renderer failure, normal login after logout,
+keyring read/write after login, and fallback from a separate boot entry.
+Do not run a second oo7 provider in the live session.
 
 ## Before a bare-metal trial
 
@@ -72,7 +117,7 @@ Build the read-only inspector with `cargo build --locked --bin boot-check`.
 Run `target/debug/boot-check` from this directory with read access to /boot.
 It checks Linux entries in /boot/limine.conf including indented submenus. It accepts boot():/ paths and guid()/uuid() references matching the /boot PARTUUID. It checks
 hashes, using BLAKE2b or BLAKE3. It reports skipped entries by reason without printing boot arguments.
-It reports distinct path sets, not independent recovery systems. Different
+A passing inspection requires the running kernel and a second distinct installed kernel with matching ordinary entries. Different
 entries may share the same initramfs or the same broken PAM files.
 
 Keep the known working entry and default boot selection unchanged. An isolated
@@ -191,9 +236,9 @@ The probe contains scripted input and must never be used as a login prompt.
 The bundle now includes Qt's linuxfb plugin. Run tests/display for synthetic
 connector checks and src/boot-display for read-only KMS configuration output.
 The selector uses connected outputs independent of vendor and refuses
-ambiguous multi-GPU setups. A future boot supervisor must supply that JSON
-via QT_QPA_KMS_CONFIG, select QT_QPA_PLATFORM=linuxfb, QT_QPA_FB_DRM=1 and
-QT_QUICK_BACKEND=software, and retain text recovery on failure. No live
+ambiguous multi-GPU setups. The staged boot supervisor supplies that JSON
+via QT_QPA_KMS_CONFIG, selects QT_QPA_PLATFORM=linuxfb, QT_QPA_FB_DRM=1 and
+QT_QUICK_BACKEND=software, and keeps the normal text recovery path on failure. During diagnostics no live
 DRM takeover or keyboard grab occurs. The plugin and connector tests alone
 do not validate a physical GPU, early kernel drivers or multi-screen layout.
 

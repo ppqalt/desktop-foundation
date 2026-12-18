@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+base=$(mktemp -d)
+trap 'rm -rf -- "$base"' EXIT
+[[ $EUID != 0 ]]
+mkdir -p "$base"/{run/df-unified-boot,run/user/"$EUID",late,early}
+cp ../../session/greetd/pam-greetd "$base/original-greetd"
+cp "$base/original-greetd" "$base/pam"
+printf 'quiet\n' > "$base/cmdline"
+run=(bwrap --unshare-all --ro-bind /usr/bin /usr/bin --ro-bind /usr/lib /lib --ro-bind /usr/lib /lib64 --symlink usr/bin /bin --dev /dev --proc /proc --bind "$base/run" /run --bind "$base/early" /early --bind "$base/late" /late --ro-bind "$base/cmdline" /proc/cmdline --ro-bind "$base/pam" /etc/pam.d/greetd --ro-bind "$base/original-greetd" /usr/lib/df-unified/original-greetd --ro-bind "$PWD/runtime" /runtime --clearenv --setenv LD_LIBRARY_PATH /lib --setenv PATH /usr/bin --setenv XDG_RUNTIME_DIR "/run/user/$EUID")
+generator() { "${run[@]}" /runtime/df-trial-generator /early; }
+generator
+printf 'quiet df.unified=trial\n' > "$base/cmdline"
+generator
+test ! -d "$base/early/greetd.service.d"
+touch "$base/run/df-unified-account" "$base/run/df-unified-boot/ticket"
+echo altered >> "$base/pam"
+generator
+test ! -d "$base/early/greetd.service.d"
+cp "$base/original-greetd" "$base/pam"
+generator
+test -s "$base/early/greetd.service.d/80-df-trial.conf"
+store=$base/run/user/$EUID/credstore.encrypted
+target=$store/oo7.keyring-encryption-password
+mkdir "$store"
+echo existing > "$target"
+echo fixture > "$base/run/df-oo7-$EUID.cred"
+"${run[@]}" /runtime/df-oo7-import /late
+grep -qx existing "$target"
+rm "$target"
+"${run[@]}" /runtime/df-oo7-import /late
+grep -qx fixture "$target"
+"${run[@]}" /runtime/df-oo7-import --cleanup
+test ! -e "$target"
+"${run[@]}" /runtime/df-oo7-import /late
+test ! -e "$target"
+echo 'Trial generator gates and one-use import passed'

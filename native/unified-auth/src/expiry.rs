@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-fn suspend_count() -> Result<u64> {
+pub(super) fn suspend_count() -> Result<u64> {
     std::fs::read_to_string("/sys/power/suspend_stats/success")
         .ok()
         .and_then(|v| v.trim().parse().ok())
@@ -49,6 +49,31 @@ impl Pending {
             suspends: counter()?,
             counter,
         };
+        Self::spawn(secret, deadline)
+    }
+    pub(super) fn stamp(&self) -> Result<(u64, u64)> {
+        self.remaining()?;
+        Ok((
+            self.deadline
+                .until
+                .as_nanos()
+                .try_into()
+                .map_err(|_| Failure::Authentication)?,
+            self.deadline.suspends,
+        ))
+    }
+    pub(super) fn restore(secret: Secret, until: Duration, suspends: u64) -> Result<Self> {
+        Self::spawn(
+            secret,
+            Deadline {
+                until,
+                suspends,
+                counter: suspend_count,
+            },
+        )
+    }
+    fn spawn(secret: Secret, deadline: Deadline) -> Result<Self> {
+        deadline.remaining()?;
         let value = Arc::new(Mutex::new(Some(secret)));
         let copy = Arc::clone(&value);
         let (cancel, rx) = mpsc::channel();

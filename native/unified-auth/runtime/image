@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+[[ $EUID != 0 && $# == 1 && $1 == /* && ! -e $1/trial.img && ! -L $1/trial.img ]]
+base=$1
+export DF_TRIAL_ROOT=$base/initrd
+export MKINITCPIO_INSTALL="$PWD/runtime/hooks:/etc/initcpio/install:/usr/lib/initcpio/install"
+kernel=$(uname -r)
+mkinitcpio --nopost -A kms,df-unified -k "$kernel" -g "$base/trial.img"
+lsinitcpio "$base/trial.img" > "$base/contents"
+for item in etc/initrd-release etc/desktop-foundation/unified-boot usr/lib/df-unified/{boot,restore,start,Boot.qml,auth/AuthScene.qml} usr/lib/systemd/system/df-boot.service usr/lib/systemd/systemd-cryptsetup usr/lib/udev/rules.d/60-input-id.rules usr/bin/sh usr/bin/sleep; do
+    grep -Fxq "$item" "$base/contents" || { echo "Missing $item" >&2; exit 1; }
+done
+grep -Eq 'systemd-cryptsetup@.*\.service.d/50-df.conf' "$base/contents"
+(cd "$base"; sha256sum trial.img >>SHA256SUMS)

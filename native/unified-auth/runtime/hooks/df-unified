@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+build() {
+    local driver module
+    [[ -n $DF_TRIAL_ROOT && -d $DF_TRIAL_ROOT/usr/lib/df-unified ]] || return 1
+    add_udev_rule 60-input-id.rules
+    add_udev_rule 80-libinput-device-groups.rules
+    # In-tree drivers come from kms. Explicitly include proprietary/open
+    # NVIDIA modules if the running machine uses that driver.
+    for driver in /sys/class/drm/card[0-9]*/device/driver; do
+        [[ -L $driver && $(basename "$(readlink -f "$driver")") == nvidia ]] || continue
+        for module in nvidia nvidia_modeset nvidia_drm; do
+            add_module "$module" || return 1
+            printf '%s\n' "$module" >> "$BUILDROOT/etc/modules-load.d/df-nvidia.conf"
+        done
+        break
+    done
+    # Keep the distribution's existing libraries, symlinks and directory modes.
+    cp -R --update=none "$DF_TRIAL_ROOT/etc" "$DF_TRIAL_ROOT/usr" "$BUILDROOT/"
+}
+help() { echo 'Add the private DF trial overlay to a separate image.'; }

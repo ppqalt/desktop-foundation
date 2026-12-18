@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Assemble inert, separate initrd and real-root trees. No live writes.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+[[ $EUID != 0 && $# == 5 && $1 == /* && -d $1 && ! -L $1 ]]
+base=$1
+volume=$2
+account=$3
+uid=$4
+slot=$5
+[[ $volume =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ && $volume != 00000000-0000-0000-0000-000000000000 ]]
+[[ $account =~ ^[a-z_][a-z0-9_-]{0,31}$ && $uid =~ ^[1-9][0-9]{0,9}$ && $uid -lt 4294967295 && $slot =~ ^([0-9]|[12][0-9]|3[01])$ ]]
+early=$base/initrd
+late=$base/system
+[[ ! -e $late && ! -L $late ]]
+mkdir "$late"
+runtime/build "$early"
+for tree in "$early" "$late"; do
+    mkdir -p "$tree/etc/desktop-foundation"
+    printf 'DF1 %s %s %s %s\n' "$account" "$uid" "$slot" "$volume" > "$tree/etc/desktop-foundation/unified-boot"
+done
+# Only the selected root unit wants the renderer. A failed trial must never
+# become a failed prerequisite for systemd-cryptsetup.
+mapping=$(systemd-escape --template=systemd-cryptsetup@.service "luks-$volume")
+device=$(systemd-escape --path --suffix=device "/dev/disk/by-uuid/$volume")
+units=$early/usr/lib/systemd/system
+mkdir "$units/$mapping.d"
+printf '[Unit]\nWants=df-boot.service\nAfter=df-boot.service\n' > "$units/$mapping.d/50-df.conf"
+printf '\n[Unit]\nRequires=%s\nAfter=%s\nJobTimeoutSec=80s\n' "$device" "$device" >> "$units/df-boot.service"
+install -Dm755 "$early/usr/lib/df-unified/libdf_unified_auth.so" "$late/usr/lib/df-unified/pam_df_trial.so"
+install -Dm755 runtime/df-oo7-import "$late/usr/lib/systemd/user-generators/df-oo7-import"
+install -m644 ../../session/greetd/pam-greetd "$late/usr/lib/df-unified/original-greetd"
+sed -e '/^auth .*include .*system-local-login/i auth optional /usr/lib/df-unified/pam_df_trial.so' \
+    -e '/^session .*include .*system-local-login/i session optional /usr/lib/df-unified/pam_df_trial.so' \
+    ../../session/greetd/pam-greetd > "$late/usr/lib/df-unified/greetd"
+# Only the trial boot generator emits the service-local PAM bind mount.
+install -Dm755 runtime/df-trial-generator "$late/usr/lib/systemd/system-generators/df-trial-generator"
+chmod 755 "$late/usr" "$late/usr/lib" "$late/usr/lib/systemd" "$late/usr/lib/systemd/user-generators"
+(cd "$early"; find etc usr -print0 | LC_ALL=C sort -z | cpio --quiet --null --create -H newc --owner=0:0) > "$base/overlay.cpio"
+(cd "$base"; find system -type f -print0 | sort -z | xargs -0 sha256sum; sha256sum overlay.cpio) > "$base/SHA256SUMS"

@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+base=$(mktemp -d)
+trap 'rm -rf -- "$base"' EXIT
+r=$base/initrd
+tests/generators
+runtime/assemble "$base" 01010101-0101-0101-0101-010101010101 fixture 1000 0
+(cd "$base"; sha256sum -c SHA256SUMS)
+cmp "$base/system/etc/desktop-foundation/unified-boot" "$r/etc/desktop-foundation/unified-boot"
+cpio -it < "$base/overlay.cpio" > "$base/entries"
+grep -Fxq usr/lib/df-unified/boot "$base/entries"
+if grep -Eq "keyring.df|/shadow|/probe" "$base/entries"; then exit 1; fi
+ln -s usr/lib "$r/lib64"
+ln -s usr/lib "$r/lib"
+cp /usr/lib/qt6/plugins/platforms/libqoffscreen.so "$r/usr/lib/qt6/plugins/platforms/"
+mkdir "$r/scene"
+c++ -fPIC -std=c++20 tests/scene/probe.cpp -o "$r/scene/probe" $(pkg-config --cflags --libs Qt6Quick Qt6Concurrent libsodium libcryptsetup)
+ln -s /usr/lib/df-unified/Boot.qml "$r/scene/Probe.qml"
+ln -s /usr/lib/df-unified/auth "$r/scene/auth"
+printf 'root:x:0:0::/:/bin/sh\n' > "$r/etc/passwd"
+test -x "$r/usr/lib/df-unified/restore"
+test -x "$r/usr/lib/df-unified/start"
+test -x "$r/usr/lib/df-unified/boot"
+truncate -s 32M "$r/disk"
+printf "ä" | cryptsetup luksFormat --type luks2 --batch-mode --key-file - "$r/disk"
+uuid=$(cryptsetup luksUUID "$r/disk")
+isolate=(timeout 40 bwrap --unshare-all --ro-bind "$r" / --dev /dev --proc /proc --tmpfs /run --tmpfs /tmp --clearenv)
+"${isolate[@]}" /usr/lib/ld-linux-x86-64.so.2 --list /usr/lib/df-unified/boot >/dev/null
+if "${isolate[@]}" /usr/lib/df-unified/boot; then exit 1; else test "$?" = 1; fi
+"${isolate[@]}" --setenv DF_FIXTURE_UUID "$uuid" --setenv QT_QPA_PLATFORM offscreen \
+    --setenv QT_QUICK_BACKEND software --setenv QSG_RENDER_LOOP basic --setenv QML_DISABLE_DISK_CACHE 1 --setenv LANG C.UTF-8 --setenv HOME /tmp /scene/probe

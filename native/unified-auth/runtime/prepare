@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+[[ $EUID != 0 && $# == 1 && $1 =~ ^([0-9]|[12][0-9]|3[01])$ ]]
+mapper=$(findmnt -rn -o SOURCE --nofsroot /)
+[[ $mapper == /dev/mapper/luks-* && -b $mapper ]] || { echo 'Direct LUKS2 root required' >&2; exit 1; }
+volume=${mapper#/dev/mapper/luks-}
+dm=$(readlink -e "$mapper")
+read -r id < "/sys/class/block/${dm##*/}/dm/uuid"
+[[ $id == "CRYPT-LUKS2-${volume//-/}-luks-$volume" ]] || exit 1
+[[ ! -e /etc/crypttab.initramfs ]] || { echo 'Custom initrd crypttab requires separate validation' >&2; exit 1; }
+cmp ../../session/greetd/pam-greetd /etc/pam.d/greetd
+cmp ../../session/authentication/greeter/config.toml /etc/greetd/desktop-foundation-ui.toml
+mkdir -p target
+base=$(mktemp -d "$PWD/target/trial.XXXXXXXX")
+trap 'rm -rf -- "$base"' EXIT
+runtime/assemble "$base" "$volume" "$(id -un)" "$EUID" "$1"
+runtime/image "$base"
+runtime/check-image "$base"
+(cd "$base"; sha256sum --quiet -c SHA256SUMS)
+trap - EXIT
+printf 'Private staging tree %s\nSlot %s is unverified. No boot entry or enrollment was created.\n' "$base" "$1"

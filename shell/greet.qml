@@ -46,6 +46,17 @@ ShellRoot {
             } catch (_) { root.failure = "Login account unavailable"; }
         }
     }
+    // Only initiate the existing greetd conversation. PAM still owns all checks.
+    property bool trialPending: (Quickshell.env("DF_TRIAL_ACCOUNT") ?? "").length > 0
+    function tryTrial(): void {
+        if (!trialPending || !Greetd.available || !accountList.length) return;
+        trialPending = false;
+        const index = accountList.findIndex(entry => entry.name === Quickshell.env("DF_TRIAL_ACCOUNT"));
+        if (index < 0 || phase !== "idle") return;
+        accountIndex = index;
+        submit(null);
+    }
+    onAccountListChanged: Qt.callLater(tryTrial)
     function clear(): void {
         root.clearEpoch++;
         root.submittingScene = null;
@@ -60,6 +71,7 @@ ShellRoot {
         Greetd.cancelSession();
     }
     function submit(scene): void {
+        trialPending = false;
         if (phase === "launching" || finishing || !Greetd.available || account.length === 0) return;
         if (phase === "authenticating" && !responseRequired) return;
         root.failure = "";

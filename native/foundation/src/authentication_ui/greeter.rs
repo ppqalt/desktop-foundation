@@ -93,7 +93,23 @@ pub(super) fn compositor() -> Result<()> {
 pub(super) fn shell() -> Result<()> {
     eprintln!("DF_AUTH_EVENT event=greeter_shell_start");
     let mut launched = false;
-    let status = match command("/usr/bin/quickshell")
+    let mut shell = command("/usr/bin/quickshell");
+    shell.env_remove("DF_TRIAL_ACCOUNT");
+    use std::os::unix::fs::MetadataExt;
+    let hint = Path::new("/run/df-unified-account");
+    if let Ok(meta) = std::fs::symlink_metadata(hint)
+        && meta.is_file()
+        && meta.uid() == 0
+        && meta.mode() & 0o022 == 0
+        && (1..=32).contains(&meta.len())
+        && let Ok(user) = std::fs::read_to_string(hint)
+        && user
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
+    {
+        shell.env("DF_TRIAL_ACCOUNT", user);
+    }
+    let status = match shell
         .args(["--no-color", "--path", &format!("{ASSETS}/greet.qml")])
         .stdout(Stdio::piped())
         .spawn()

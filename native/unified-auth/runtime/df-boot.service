@@ -1,0 +1,23 @@
+[Unit]
+Description=DF interactive trial unlock
+DefaultDependencies=no
+ConditionKernelCommandLine=df.unified=trial
+ConditionPathExists=/etc/initrd-release
+After=systemd-udev-trigger.service systemd-vconsole-setup.service
+Before=cryptsetup.target
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=oneshot
+StandardInput=tty
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+ExecStart=/usr/lib/df-unified/start
+ExecStopPost=/usr/lib/df-unified/restore
+TimeoutStartSec=65
+TimeoutStopSec=3
+LimitCORE=0
+LimitMEMLOCK=16M
+UMask=0077

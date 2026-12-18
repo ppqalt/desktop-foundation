@@ -516,7 +516,14 @@ pub fn unified(root: &Path, args: &[String]) -> Result<()> {
     let dir = root.join("native/unified-auth");
     match args.first().map(String::as_str) {
         Some("status") | None if args.len() <= 1 => {
-            println!("Unified boot login is experimental and inactive.");
+            if fs::read_to_string("/proc/cmdline")?
+                .split_ascii_whitespace()
+                .any(|v| v == "df.unified=trial")
+            {
+                println!("Trial boot requested. Authentication outcome is unverified.");
+            } else {
+                println!("Unified boot login is experimental and inactive.");
+            }
             let manager = fs::canonicalize("/etc/systemd/system/display-manager.service")
                 .ok()
                 .and_then(|path| {
@@ -542,9 +549,24 @@ pub fn unified(root: &Path, args: &[String]) -> Result<()> {
             println!("Run df-auth verify for isolated checks with disposable credentials.");
             Ok(())
         }
+        Some("prepare") if args.len() == 2 => {
+            let slot = args[1]
+                .parse::<u8>()
+                .ok()
+                .filter(|v| *v < 32)
+                .ok_or_else(|| invalid("Expected an enrolled LUKS2 slot from 0 to 31"))?;
+            let status = Command::new(dir.join("runtime/prepare"))
+                .arg(slot.to_string())
+                .status()?;
+            if !status.success() {
+                return Err(invalid(format!("Unified boot staging failed ({status})")));
+            }
+            Ok(())
+        }
         Some("verify") if args.len() == 1 => {
             for (test, opts) in [
                 ("display", &[][..]),
+                ("runtime", &[][..]),
                 ("scene/check", &[][..]),
                 ("isolated", &["--systemd"][..]),
             ] {
@@ -557,9 +579,11 @@ pub fn unified(root: &Path, args: &[String]) -> Result<()> {
                     )));
                 }
             }
-            println!("Isolated checks passed. Live boot and recovery remain unverified.");
+            println!(
+                "Isolated checks passed. Live device mapping, login and recovery remain unverified."
+            );
             Ok(())
         }
-        _ => Err(invalid("Usage: df-auth status|verify")),
+        _ => Err(invalid("Usage: df-auth status|verify|prepare SLOT")),
     }
 }
