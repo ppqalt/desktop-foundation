@@ -7,7 +7,7 @@ ulimit -c 0
 cd /
 die() { echo "DF trial: $*" >&2; exit 1; }
 [[ $EUID == 0 && ${SUDO_UID:-} =~ ^[1-9][0-9]*$ && $(id -u "$SUDO_USER") == "$SUDO_UID" ]] || die 'Run df-auth as the desktop user'
-[[ $1 == check || $1 == install || $1 == remove ]] || die 'Invalid operation'
+[[ $1 == boot-once || $1 == cancel-boot || $1 == check || $1 == install || $1 == remove ]] || die 'Invalid operation'
 config=/boot/limine.conf
 assets=/boot/df-unified
 state=/var/lib/desktop-foundation/unified
@@ -51,9 +51,66 @@ swap_menu() {
     fi
     mv -T "$pending" "$config" && sync -f /boot && cmp -s "$replacement" "$config"
 }
-if [[ $1 == remove ]]; then
+# The private loader has a dedicated Boot#### option outside BootOrder.
+# Only BootNext selects it. Never take ownership of another loader's option.
+trial_option() {
+    local action=$1 label='DF unified trial' path='\df-unified\BOOTX64.EFI'
+    local listing order next entry disk part source id line
+    command -v efibootmgr >/dev/null || die 'Install efibootmgr for one-time boot'
+    listing=$(efibootmgr)
+    order=$(grep '^BootOrder: ' <<<"$listing") || die 'Missing firmware boot order'
+    next=$(grep '^BootNext:' <<<"$listing" || :)
+    if [[ $action == boot-once ]]; then
+        [[ -z $next ]] || die "Already scheduled: $next. Leaving it unchanged."
+        cmp "$assets/vmlinuz" "/usr/lib/modules/$(uname -r)/vmlinuz" || die 'Rebuild trial for the running kernel'
+        cmp /etc/pam.d/greetd "$lib/original-greetd" || die 'Login configuration changed'
+    fi
+    if [[ ! -f $state/option ]]; then
+        [[ $action == boot-once ]] || die 'No DF boot option to cancel'
+        [[ $listing != *"$label"* && ${listing,,} != *"${path,,}"* ]] || die 'Unmanaged trial option exists'
+        source=$(findmnt -rn -o SOURCE --mountpoint /boot)
+        read -r disk part < <(lsblk -dnro PKNAME,PARTN "$source")
+        [[ $disk =~ ^[[:alnum:]_.-]+$ && $part =~ ^[1-9][0-9]*$ ]] || die 'Expected a partitioned ESP'
+        efibootmgr -q -C -d "/dev/$disk" -p "$part" -L "$label" -l "$path"
+        listing=$(efibootmgr)
+        entry=$(grep -F "* $label"$'\t' <<<"$listing") || die 'Firmware did not register trial'
+        [[ $entry != *$'\n'* ]] || die 'Ambiguous trial option'
+        id=${entry:4:4}
+        [[ $id =~ ^[A-Fa-f0-9]{4}$ ]] || die 'Invalid firmware option'
+        echo "$id" > "$state/option"
+    fi
+    read -r id < "$state/option"
+    [[ $id =~ ^[A-Fa-f0-9]{4}$ ]] || die 'Invalid saved option'
+    line=$(grep "^Boot$id" <<<"$listing" || :)
+    if [[ -z $line && $action == remove ]]; then unlink "$state/option"; return; fi
+    [[ $line == "Boot$id* $label"$'\t'HD\(* && ${line,,} == *",gpt,${loader,,},"* && ${line,,} == *"/${path,,}" ]] || die 'Firmware option changed. Leaving it untouched.'
+    [[ $(grep '^BootOrder: ' <<<"$listing") == "$order" && ,${order#BootOrder: }, != *",$id,"* ]] || die 'Unexpected boot order. Refusing to proceed.'
+    if [[ $action == boot-once ]]; then
+        [[ $(efibootmgr) != *BootNext:* ]] || die 'Another boot is pending'
+        efibootmgr -q -n "$id"
+        listing=$(efibootmgr)
+        grep -Fxq "BootNext: $id" <<<"$listing" || die 'Firmware rejected BootNext'
+        grep -Fxq "$order" <<<"$listing" || die 'Firmware changed BootOrder'
+        echo 'Trial scheduled for next restart only. Press Enter on the DF trial menu. Normal boot order preserved.'
+    else
+        if [[ $next == "BootNext: $id" ]]; then efibootmgr -q -N; fi
+        if [[ $action == remove ]]; then
+            efibootmgr -q -b "$id" -B
+            unlink "$state/option"
+        else
+            echo 'DF trial is not scheduled. Normal boot order preserved.'
+        fi
+    fi
+}
+if [[ $1 == remove || $1 == boot-once || $1 == cancel-boot ]]; then
     [[ -f $state/owner && $(cat "$state/owner") == "$SUDO_UID" ]] || die 'No trial owned by this account'
     sha256sum --quiet -c "$state/manifest" || die 'Managed files changed. Preserving them'
+    if [[ $1 != remove ]]; then
+        [[ -f $assets/BOOTX64.EFI ]] || die 'Select the trial from your existing Limine menu'
+        trial_option "$1"
+        exit 0
+    fi
+    if [[ -f $state/option ]]; then trial_option remove; fi
     if [[ ! -f $assets/BOOTX64.EFI ]] && ! cmp -s "$config" "$state/before"; then
         swap_menu "$state/after" "$state/before" || die 'Menu changed. Preserving all files'
     fi
@@ -144,7 +201,7 @@ sync -f "$assets"
 sha256sum --quiet -c "$state/manifest"
 if [[ $menu_mode == separate ]]; then
     cmp "$config" "$state/before" || die 'Main menu changed during deployment'
-    echo 'Choose Boot from EFI file in firmware and open \df-unified\BOOTX64.EFI. The regular menu is unchanged.'
+    echo 'Use df-auth boot-once or choose Boot from EFI file in firmware and open \df-unified\BOOTX64.EFI. The regular menu is unchanged.'
 else
     swap_menu "$state/before" "$state/after" || die 'Menu publication could not be verified'
 fi

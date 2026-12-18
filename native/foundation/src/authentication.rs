@@ -580,6 +580,7 @@ pub fn unified(root: &Path, args: &[String]) -> Result<()> {
             trial_operation(&dir, &slot.to_string())
         }
         Some("recover-keyring") if args.len() == 1 => trial_operation(&dir, "recover"),
+        Some(op @ ("boot-once" | "cancel-boot")) if args.len() == 1 => trial_operation(&dir, op),
         Some("remove") if args.len() == 1 => trial_operation(&dir, "remove"),
         Some("prepare") if args.len() == 2 => {
             let slot = args[1]
@@ -618,7 +619,7 @@ pub fn unified(root: &Path, args: &[String]) -> Result<()> {
             Ok(())
         }
         _ => Err(invalid(
-            "Usage: df-auth status|verify|prepare SLOT|deploy [SLOT]|recover-keyring|remove",
+            "Usage: df-auth status|verify|prepare SLOT|deploy [SLOT]|recover-keyring|boot-once|cancel-boot|remove",
         )),
     }
 }

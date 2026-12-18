@@ -70,8 +70,38 @@ run install /check /stage 0 "${expected%% *}"
 [[ $(cat "$r/boot/limine.conf") == /normal ]]
 cmp "$r/boot/df-unified/BOOTX64.EFI" "$r/usr/share/limine/BOOTX64.EFI"
 grep -Fxq 'remember_last_entry: no' "$r/boot/df-unified/limine.conf"
+printf '#!/bin/sh\necho nvme0n1 1\n' > "$r/usr/bin/lsblk"
+cat > "$r/usr/bin/efibootmgr" <<'STUB'
+#!/bin/bash
+set -eu
+case ${2:-} in
+    '') if [[ -f /next ]]; then echo "BootNext: $(cat /next)"; fi
+        echo 'BootOrder: 0015,0000'
+        if [[ -f /entry ]]; then cat /entry; fi;;
+    -C) [[ $4 == /dev/nvme0n1 && $6 == 1 ]]
+        printf 'Boot000A* %s\tHD(1,GPT,fixture,0x1000,0x800000)/%s\n' "$8" "${10}" >/entry;;
+    -n) echo "$3" >/next;;
+    -N) unlink /next;;
+    -b) [[ $3 == 000A && $4 == -B ]]; unlink /entry;;
+    *) exit 1;;
+esac
+STUB
+chmod +x "$r/usr/bin/"{lsblk,efibootmgr}
+echo 0015 > "$r/next"
+if run boot-once; then exit 1; fi
+[[ ! -e $r/entry && $(cat "$r/next") == 0015 ]]
+unlink "$r/next"
+run boot-once
+[[ $(cat "$r/next") == 000A ]]
+run cancel-boot
+[[ ! -e $r/next ]]
+run boot-once
+echo 0015 > "$r/next"
+run cancel-boot
+[[ $(cat "$r/next") == 0015 ]]
 echo /external >> "$r/boot/limine.conf"
 run remove
 [[ ! -e $r/boot/df-unified ]]
 grep -Fxq /external "$r/boot/limine.conf"
+[[ ! -e $r/entry && $(cat "$r/next") == 0015 ]]
 echo 'Publication failure, install, conflict and rollback fixtures passed'

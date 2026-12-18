@@ -182,7 +182,17 @@ with stubbed host service controls and publisher, followed by a real
 packaged oo7 read/write test in a transient user unit.
 
 
-Select the trial manually for one boot. Confirm the shared scene appears,
+### One-time boot
+
+For a separate trial loader, run `df-auth boot-once` from the conventional
+desktop with efibootmgr installed. Wait for confirmation and restart normally.
+Press Enter on the trial menu. The command creates a dedicated EFI option
+outside BootOrder and schedules it using BootNext. It refuses to overwrite
+another pending boot. Use `df-auth cancel-boot` before restarting to cancel.
+The option remains available for reuse until `df-auth remove`. Neither
+command restarts the machine. Firmware support varies.
+
+For an appended entry, select the trial manually for one boot. Confirm the shared scene appears,
 the account is correct, and `df-auth status` reports the handoff marker
 and an unlocked keyring. The marker alone does not establish a successful
 unlock. Test actual Secret Service access, then sign out and verify that
