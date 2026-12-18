@@ -9,6 +9,8 @@ case ${1:-} in
     auto|[0-9]|[12][0-9]|3[01]) ;;
     *) echo 'Expected a LUKS2 keyslot number' >&2; exit 1;;
 esac
+echo 'Trial setup requires an existing oo7 Login password different from your shared disk and account password.' >&2
+echo 'If they match, cancel now with Ctrl+C. The trial uses one password at boot.' >&2
 ctl=$PWD/../../scripts/foundation
 "$ctl" authentication-ui check-runtime
 "$ctl" authentication-ui check-installed-runtime

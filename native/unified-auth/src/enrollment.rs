@@ -1,5 +1,5 @@
 //! Caller supplies a trusted private directory on encrypted storage.
-use super::{HEADER, KeyringSecret, MAC, Secret, VerifiedLogin, wrap};
+use super::{Failure, HEADER, KeyringSecret, MAC, Secret, VerifiedLogin, wrap};
 use std::{
     ffi::CString,
     fs::{File, OpenOptions},
@@ -32,7 +32,15 @@ fn path(dir: &File) -> String {
 /// Caller must verify credentials before enrollment. Never overwrite an existing record.
 pub fn create(dir: &File, uid: u32, account: &Secret, login: &Secret) -> io::Result<()> {
     check(dir, true)?;
-    let blob = wrap(uid, account, login).map_err(|_| io::ErrorKind::InvalidInput)?;
+    let blob = wrap(uid, account, login).map_err(|failure| match failure {
+        Failure::SharedKeyringPassword => io::Error::new(io::ErrorKind::InvalidInput,
+            "The verified oo7 Login password matches the LUKS2/account password. DF requires a separate keyring password so desktop applications cannot recover the disk password. The original keyring is unchanged."),
+        Failure::LockedMemory => io::Error::other("Could not lock keyring enrollment memory"),
+        Failure::Derivation => io::Error::other("Argon2id key derivation failed during keyring enrollment"),
+        Failure::Invalid => io::Error::new(io::ErrorKind::InvalidInput, "Invalid enrollment UID or keyring secret exceeds 4092 bytes"),
+        Failure::Keyring => io::Error::other("Could not encrypt the keyring enrollment record"),
+        Failure::Authentication => io::Error::other("Enrollment authentication failed"),
+    })?;
     let mut tmp = OpenOptions::new()
         .write(true)
         .mode(0o600)

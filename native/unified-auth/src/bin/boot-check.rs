@@ -296,7 +296,12 @@ fn run() -> io::Result<()> {
 include!("boot_trial.inc");
 fn main() {
     if let Err(e) = action() {
-        eprintln!("Boot evidence incomplete: {e}");
+        let stage = match std::env::args().nth(1).as_deref() {
+            Some("--enroll") => "Trial enrollment stopped",
+            Some("--compose" | "--menu-mode") => "Limine menu check failed",
+            _ => "Boot evidence incomplete",
+        };
+        eprintln!("{stage}: {e}");
         std::process::exit(1)
     }
 }

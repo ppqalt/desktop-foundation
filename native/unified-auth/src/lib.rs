@@ -60,6 +60,7 @@ unsafe extern "C" {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Failure {
+    SharedKeyringPassword,
     Invalid,
     LockedMemory,
     Derivation,
@@ -167,7 +168,7 @@ pub fn wrap(uid: u32, account: &Secret, login: &Secret) -> Result<Vec<u8>> {
     if account.len == login.len
         && unsafe { sodium_memcmp(account.ptr.as_ptr(), login.ptr.as_ptr(), login.len) } == 0
     {
-        return Err(Failure::Invalid);
+        return Err(Failure::SharedKeyringPassword);
     }
     let mut blob = vec![0; HEADER + MAC + 4 + login.len];
     blob[..4].copy_from_slice(MAGIC);

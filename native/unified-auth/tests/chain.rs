@@ -244,8 +244,20 @@ fn private_enrollment_survives_reopen_and_rejects_replacement() {
                 .unwrap(),
         )
     };
-    create().unwrap();
     let record = base.join("keyring.df");
+    let denied =
+        enrollment::create(&dir, B.uid, &secret(b"fixture"), &secret(b"fixture")).unwrap_err();
+    assert!(
+        denied
+            .to_string()
+            .contains("matches the LUKS2/account password")
+    );
+    assert!(!denied.to_string().contains("fixture"));
+    let invalid =
+        enrollment::create(&dir, 0, &secret(b"fixture"), &secret(b"independent")).unwrap_err();
+    assert!(invalid.to_string().contains("Invalid enrollment UID"));
+    assert!(!record.exists());
+    create().unwrap();
     let original = fs::read(&record).unwrap();
     assert_eq!(
         create().unwrap_err().kind(),

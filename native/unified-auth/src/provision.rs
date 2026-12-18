@@ -182,7 +182,12 @@ pub fn provision(user: &str, uid: u32, volume: &str, slot: u8, dir: &File) -> io
         return Err(fail("Selected LUKS2 slot did not unlock"));
     }
     account(user, &password)?;
-    enrollment::create(dir, uid, &password, &login)
+    enrollment::create(dir, uid, &password, &login).map_err(|e| {
+        io::Error::new(
+            e.kind(),
+            format!("LUKS2 slot and PAM verified. Keyring enrollment failed. {e}"),
+        )
+    })
 }
 
 #[cfg(test)]

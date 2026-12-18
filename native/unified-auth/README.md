@@ -124,6 +124,14 @@ keyslot is detected automatically. With multiple slots use
 `df-auth deploy SLOT` with the known account slot. Never guess a slot or
 change a recovery password to make this work.
 
+The independent oo7 password is needed only during enrollment. At trial
+boot you enter the shared disk and account password once. The user session
+can recover the credential delivered to oo7, so DF refuses to deliver the
+disk password this way. If the passwords match, stop before deployment.
+Entering a new password at the oo7 prompt cannot change the collection.
+Older builds reported this and other encryption errors as `invalid input
+parameter`. That message alone cannot identify which check failed.
+
 1. Authenticate sudo locally. The check inspects the active mapping, EFI
    identity and boot hashes. Enter a working conventional LUKS passphrase
    for the read-only recovery check. This does not open another mapping.
