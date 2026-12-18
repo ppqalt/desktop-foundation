@@ -187,7 +187,9 @@ packaged oo7 read/write test in a transient user unit.
 For a separate trial loader, run `df-auth boot-once` from the conventional
 desktop with efibootmgr installed. Wait for confirmation and restart normally.
 Press Enter on the trial menu. The command creates a dedicated EFI option
-outside BootOrder and schedules it using BootNext. It refuses to overwrite
+outside BootOrder and schedules it using BootNext. DF uses a full UEFI
+device path and replaces its own older HD-only option on retry. The trial
+kernel must still match an installed kernel even on a different fallback boot. It refuses to overwrite
 another pending boot. Use `df-auth cancel-boot` before restarting to cancel.
 The option remains available for reuse until `df-auth remove`. Neither
 command restarts the machine. Firmware support varies.

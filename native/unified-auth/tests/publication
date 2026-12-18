@@ -79,7 +79,8 @@ case ${2:-} in
         echo 'BootOrder: 0015,0000'
         if [[ -f /entry ]]; then cat /entry; fi;;
     -C) [[ $4 == /dev/nvme0n1 && $6 == 1 ]]
-        printf 'Boot000A* %s\tHD(1,GPT,fixture,0x1000,0x800000)/%s\n' "$8" "${10}" >/entry;;
+        [[ ${11} == --full-dev-path ]] || exit 1
+        printf 'Boot000A* %s\tPciRoot(0x0)/Pci(0x1,0x0)/NVMe(0x1,00)/HD(1,GPT,fixture,0x1000,0x800000)/%s\n' "$8" "${10}" >/entry;;
     -n) echo "$3" >/next;;
     -N) unlink /next;;
     -b) [[ $3 == 000A && $4 == -B ]]; unlink /entry;;
@@ -91,7 +92,16 @@ echo 0015 > "$r/next"
 if run boot-once; then exit 1; fi
 [[ ! -e $r/entry && $(cat "$r/next") == 0015 ]]
 unlink "$r/next"
+# A previously deployed HD-only option and a different current kernel.
+printf 'Boot000A* DF unified trial\tHD(1,GPT,fixture,0x1000,0x800000)/%s\n' '\df-unified\BOOTX64.EFI' > "$r/entry"
+echo 000A > "$r/var/lib/desktop-foundation/unified/option"
+echo other > "$r/usr/lib/modules/$(uname -r)/vmlinuz"
+if run boot-once; then exit 1; fi
+[[ ! -e $r/next ]]
+mkdir "$r/usr/lib/modules/trial"
+echo kernel > "$r/usr/lib/modules/trial/vmlinuz"
 run boot-once
+grep -Fq PciRoot "$r/entry"
 [[ $(cat "$r/next") == 000A ]]
 run cancel-boot
 [[ ! -e $r/next ]]

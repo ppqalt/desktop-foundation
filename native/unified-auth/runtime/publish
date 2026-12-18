@@ -55,14 +55,19 @@ swap_menu() {
 # Only BootNext selects it. Never take ownership of another loader's option.
 trial_option() {
     local action=$1 label='DF unified trial' path='\df-unified\BOOTX64.EFI'
-    local listing order next entry disk part source id line
+    local listing order next entry disk part source id line kernel matched=0 created=0
     command -v efibootmgr >/dev/null || die 'Install efibootmgr for one-time boot'
     listing=$(efibootmgr)
     order=$(grep '^BootOrder: ' <<<"$listing") || die 'Missing firmware boot order'
     next=$(grep '^BootNext:' <<<"$listing" || :)
     if [[ $action == boot-once ]]; then
         [[ -z $next ]] || die "Already scheduled: $next. Leaving it unchanged."
-        cmp "$assets/vmlinuz" "/usr/lib/modules/$(uname -r)/vmlinuz" || die 'Rebuild trial for the running kernel'
+        # A conventional fallback can run a different installed kernel.
+        for kernel in /usr/lib/modules/*/vmlinuz; do
+            if cmp -s "$assets/vmlinuz" "$kernel"; then matched=1; break; fi
+        done
+        (( matched )) || die 'Trial kernel no longer installed. Remove and redeploy the trial.'
+        cmp "$assets/limine.conf" "$state/after" || die 'Trial menu changed'
         cmp /etc/pam.d/greetd "$lib/original-greetd" || die 'Login configuration changed'
     fi
     if [[ ! -f $state/option ]]; then
@@ -71,7 +76,8 @@ trial_option() {
         source=$(findmnt -rn -o SOURCE --mountpoint /boot)
         read -r disk part < <(lsblk -dnro PKNAME,PARTN "$source")
         [[ $disk =~ ^[[:alnum:]_.-]+$ && $part =~ ^[1-9][0-9]*$ ]] || die 'Expected a partitioned ESP'
-        efibootmgr -q -C -d "/dev/$disk" -p "$part" -L "$label" -l "$path"
+        efibootmgr -q -C -d "/dev/$disk" -p "$part" -L "$label" -l "$path" --full-dev-path
+        created=1
         listing=$(efibootmgr)
         entry=$(grep -F "* $label"$'\t' <<<"$listing") || die 'Firmware did not register trial'
         [[ $entry != *$'\n'* ]] || die 'Ambiguous trial option'
@@ -83,10 +89,19 @@ trial_option() {
     [[ $id =~ ^[A-Fa-f0-9]{4}$ ]] || die 'Invalid saved option'
     line=$(grep "^Boot$id" <<<"$listing" || :)
     if [[ -z $line && $action == remove ]]; then unlink "$state/option"; return; fi
-    [[ $line == "Boot$id* $label"$'\t'HD\(* && ${line,,} == *",gpt,${loader,,},"* && ${line,,} == *"/${path,,}" ]] || die 'Firmware option changed. Leaving it untouched.'
+    [[ $line == "Boot$id* $label"$'\t'*HD\(* && ${line,,} == *",gpt,${loader,,},"* && ${line,,} == *"/${path,,}" ]] || die 'Firmware option changed. Leaving it untouched.'
     [[ $(grep '^BootOrder: ' <<<"$listing") == "$order" && ,${order#BootOrder: }, != *",$id,"* ]] || die 'Unexpected boot order. Refusing to proceed.'
     if [[ $action == boot-once ]]; then
         [[ $(efibootmgr) != *BootNext:* ]] || die 'Another boot is pending'
+        # Upgrade only our validated, unordered, short-path entry. Some
+        # firmware resolves HD() to the default loader on the same ESP.
+        if [[ $line == "Boot$id* $label"$'\t'HD\(* ]]; then
+            (( ! created )) || die 'Firmware tool did not produce a full device path'
+            efibootmgr -q -b "$id" -B
+            unlink "$state/option"
+            trial_option boot-once
+            return
+        fi
         efibootmgr -q -n "$id"
         listing=$(efibootmgr)
         grep -Fxq "BootNext: $id" <<<"$listing" || die 'Firmware rejected BootNext'
