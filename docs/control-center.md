@@ -54,7 +54,7 @@ credentials.
 
 The left panel retains its desktop frame from `config/monitor.toml`: 720 logical
 pixels, full output height, 14-pixel inner corners, 12-pixel outer padding and
-a 74% opacity floor for Control Center glass. Opening/closing use the existing 240/180 ms
+a 94% opacity floor for Control Center glass. Opening/closing use the existing 240/180 ms
 velocity-preserving slide. These are explicit desktop adaptations, not Google
 component tokens. The right btop sidebar shares the palette-derived outline treatment.
 
