@@ -1,5 +1,8 @@
 #include "../src/boot_input.hpp"
 #include <QGuiApplication>
+#include <clocale>
+#include <langinfo.h>
+#include <xkbcommon/xkbcommon.h>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
 #include <QFutureWatcher>
@@ -14,8 +17,25 @@
 extern "C" bool df_trial_ready();
 extern "C" int df_trial_submit(unsigned char *, size_t);
 
+// Exercise the same environment in the extracted initrd and before taking the VT.
+static bool inputReady() {
+    if (!std::setlocale(LC_ALL, "") || std::strcmp(nl_langinfo(CODESET), "UTF-8")) {
+        std::fputs("DF boot requires a UTF-8 locale\n", stderr);
+        return false;
+    }
+    auto *context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+    if (!context) return false;
+    xkb_rule_names names{"evdev", "pc105", std::getenv("XKB_DEFAULT_LAYOUT"), nullptr, nullptr};
+    auto *map = xkb_keymap_new_from_names(context, &names, XKB_KEYMAP_COMPILE_NO_FLAGS);
+    const bool ready = map != nullptr;
+    if (map) xkb_keymap_unref(map);
+    xkb_context_unref(context);
+    return ready;
+}
+
 int main(int argc, char **argv) {
-    if (argc != 1 || getuid() || geteuid() || !df_trial_ready() ||
+    if (argc == 2 && std::string_view(argv[1]) == "--check-input") return inputReady() ? 0 : 1;
+    if (argc != 1 || getuid() || geteuid() || !df_trial_ready() || !inputReady() ||
         prctl(PR_SET_DUMPABLE, 0) || sodium_init() < 0) return 1;
     // Never collect via evdev while the VT can also echo or queue input.
     int mode = 0;

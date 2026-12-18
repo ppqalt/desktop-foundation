@@ -3,13 +3,7 @@ set -eu
 [ -f /etc/initrd-release ] || exit 1
 d=/usr/lib/df-unified
 umask 077
-export QT_QPA_KMS_CONFIG=/run/df-boot-kms.json
-attempt=0
-until "$d/boot-display" > "$QT_QPA_KMS_CONFIG"; do
-    attempt=$((attempt + 1))
-    [ "$attempt" -lt 9 ] || exit 1
-    sleep 1
-done
+export LANG=C.UTF-8 LC_ALL=C.UTF-8
 export XKB_CONFIG_ROOT=/usr/share/xkb
 if [ -r /etc/vconsole.conf ]; then
     while IFS='=' read -r key value; do
@@ -21,4 +15,12 @@ if [ -r /etc/vconsole.conf ]; then
     done < /etc/vconsole.conf
     [ -n "${XKB_DEFAULT_LAYOUT:-}" ] || exit 1
 fi
+if [ "${1:-}" = --check-input ]; then exec "$d/boot" --check-input; fi
+export QT_QPA_KMS_CONFIG=/run/df-boot-kms.json
+attempt=0
+until "$d/boot-display" > "$QT_QPA_KMS_CONFIG"; do
+    attempt=$((attempt + 1))
+    [ "$attempt" -lt 9 ] || exit 1
+    sleep 1
+done
 exec "$d/boot"

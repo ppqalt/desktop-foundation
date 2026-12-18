@@ -166,7 +166,7 @@ ShellRoot {
                 anchors.fill: parent
                 settings: surface.snapshot.settings ?? ({})
                 wallpaper: surface.snapshot.wallpaper ?? ({ kind: "solid", color: "#000000" })
-                palette: surface.snapshot.palette ?? ({ primary: Material.colors.primary, on_primary: Material.colors.on_primary, surface: Material.colors.surface, on_surface: Material.colors.on_surface, on_surface_variant: Material.colors.on_surface_variant, outline: Material.colors.outline, error: Material.colors.error })
+                authPalette: surface.snapshot.palette ?? ({ primary: Material.colors.primary, on_primary: Material.colors.on_primary, surface: Material.colors.surface, on_surface: Material.colors.on_surface, on_surface_variant: Material.colors.on_surface_variant, outline: Material.colors.outline, error: Material.colors.error })
                 authenticationVisible: surface.snapshot.settings?.behaviour?.show_authentication ?? false
                 finishing: root.finishing
                 finishingDuration: root.exitDuration

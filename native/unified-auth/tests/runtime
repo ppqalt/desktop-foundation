@@ -30,6 +30,16 @@ printf "ä" | cryptsetup luksFormat --type luks2 --batch-mode --key-file - "$r/d
 uuid=$(cryptsetup luksUUID "$r/disk")
 isolate=(timeout 40 bwrap --unshare-all --ro-bind "$r" / --dev /dev --proc /proc --tmpfs /run --tmpfs /tmp --clearenv)
 "${isolate[@]}" /usr/lib/ld-linux-x86-64.so.2 --list /usr/lib/df-unified/boot >/dev/null
+input_check=(/usr/lib/df-unified/boot --check-input)
+input_env=(--setenv LC_ALL C.UTF-8 --setenv XKB_CONFIG_ROOT /usr/share/xkb)
+for layout in fi us; do
+    "${isolate[@]}" "${input_env[@]}" --setenv XKB_DEFAULT_LAYOUT "$layout" "${input_check[@]}"
+done
+for missing in /usr/share/xkb /usr/lib/locale; do
+    if "${isolate[@]}" --tmpfs "$missing" "${input_env[@]}" --setenv XKB_DEFAULT_LAYOUT fi "${input_check[@]}" 2>"$base/input-error"; then exit 1; fi
+    grep -Eq 'xkbcommon|UTF-8 locale' "$base/input-error"
+done
+echo 'Finnish and US keymaps, missing XKB data and missing UTF-8 locale checks passed'
 if "${isolate[@]}" /usr/lib/df-unified/boot; then exit 1; else test "$?" = 1; fi
 "${isolate[@]}" --setenv DF_FIXTURE_UUID "$uuid" --setenv QT_QPA_PLATFORM offscreen \
     --setenv QT_QUICK_BACKEND software --setenv QSG_RENDER_LOOP basic --setenv QML_DISABLE_DISK_CACHE 1 --setenv LANG C.UTF-8 --setenv HOME /tmp /scene/probe

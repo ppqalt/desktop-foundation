@@ -17,6 +17,8 @@ cmd=$(cat /proc/cmdline)
 [[ " $cmd " == *" root=/dev/mapper/luks-$volume "* && " $cmd " != *" df.unified="* ]]
 isolate=(bwrap --unshare-all --ro-bind "$PWD" / --dev /dev --proc /proc --bind "$tmp/gen" /run --clearenv)
 "${isolate[@]}" /usr/lib/ld-linux-x86-64.so.2 --list /usr/lib/df-unified/boot >/dev/null
+"${isolate[@]}" /usr/lib/df-unified/start --check-input
+echo 'UTF-8 locale and configured XKB keymap passed in extracted image'
 "${isolate[@]}" --setenv SYSTEMD_IN_INITRD 1 --setenv SYSTEMD_PROC_CMDLINE "$cmd df.unified=trial" \
     /usr/lib/systemd/system-generators/systemd-cryptsetup-generator /run/normal /run/early /run/late
 unit=$(systemd-escape --template=systemd-cryptsetup@.service "luks-$volume")

@@ -11,7 +11,7 @@ mkdir -p "$d/auth/fonts" "$r"/{etc/fonts,usr/lib/qt6/plugins/{platforms,generic}
 cargo build --locked --release --lib
 cp target/release/libdf_unified_auth.so "$d/"
 c++ -O2 -fPIC -std=c++20 -Wall -Wextra -Werror runtime/boot.cpp -L"$d" -ldf_unified_auth \
-    -Wl,-z,now,-z,relro,-rpath,/usr/lib/df-unified $(pkg-config --cflags --libs Qt6Quick Qt6Concurrent libsodium) -o "$d/boot"
+    -Wl,-z,now,-z,relro,-rpath,/usr/lib/df-unified $(pkg-config --cflags --libs Qt6Quick Qt6Concurrent libsodium xkbcommon) -o "$d/boot"
 c++ -O2 -Wall -Wextra -Werror runtime/restore.cpp -o "$d/restore"
 install -Dm644 runtime/df-boot.service "$r/usr/lib/systemd/system/df-boot.service"
 cp runtime/Boot.qml src/boot-display runtime/start "$d/"
@@ -20,7 +20,12 @@ cp ../../shell/auth/fonts/GoogleSansFlex.ttf "$d/auth/fonts/"
 cp /usr/lib/qt6/plugins/platforms/libqlinuxfb.so "$r/usr/lib/qt6/plugins/platforms/"
 cp /usr/lib/qt6/plugins/generic/libqlibinputplugin.so "$r/usr/lib/qt6/plugins/generic/"
 cp -r /usr/lib/qt6/qml/{QtQuick,QtQml} "$r/usr/lib/qt6/qml/"
-cp -r /usr/share/X11/xkb "$r/usr/share/"
+# xkeyboard-config can install X11/xkb as an absolute compatibility link.
+xkb=$(pkg-config --variable=xkb_base xkeyboard-config)
+[[ $xkb == /* && -s $xkb/rules/evdev ]]
+cp -RL "$xkb" "$r/usr/share/xkb"
+mkdir -p "$r/usr/lib/locale"
+cp -RL /usr/lib/locale/C.utf8 "$r/usr/lib/locale/"
 echo '<fontconfig><dir>/usr/lib/df-unified/auth/fonts</dir><cachedir>/tmp/fonts</cachedir></fontconfig>' > "$r/etc/fonts/fonts.conf"
 find "$r/usr/lib" -type f \( -name '*.so' -o -name boot \) -print0 | \
     xargs -0 env LD_LIBRARY_PATH="$d" ldd > "$r/dependencies"

@@ -146,7 +146,7 @@ ShellRoot {
                 id: scene
                 anchors.fill: parent
                 settings: output.effectiveView.settings ?? ({})
-                palette: output.effectiveView.palette ?? defaults.palette
+                authPalette: output.effectiveView.palette ?? defaults.palette
                 wallpaper: output.effectiveView.wallpaper ?? ({kind:"solid", color:"#000000"})
                 accountName: root.account
                 users: root.accountList

@@ -6,7 +6,7 @@ import QtQuick.Effects
 Item {
     id: root
     property var settings: ({})
-    property var palette: defaults.palette
+    property var authPalette: defaults.palette
     property var wallpaper: ({ kind: "solid", color: "#000000" })
     property string accountName: ""
     property string errorText: ""
@@ -71,7 +71,7 @@ Item {
     clip: true
     AuthDefaults { id: defaults }
     FontLoader { source: Qt.resolvedUrl("fonts/GoogleSansFlex.ttf") }
-    function color(role: string): color { return palette[role] ?? defaults.palette[role]; }
+    function color(role: string): color { return authPalette[role] ?? defaults.palette[role]; }
     function takeResponse(): string {
         const response = password.text;
         password.clear();
