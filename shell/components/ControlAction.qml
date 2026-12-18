@@ -4,8 +4,6 @@ import "../theme"
 ControlButton {
     id: root
     property bool heading: false
-    property bool roundIcon: false
-    property bool tonalIcon: false
     property string detail: ""
     property string badge: ""
     property string symbol: ""
@@ -27,17 +25,15 @@ ControlButton {
     Accessible.role: toggle ? Accessible.CheckBox : Accessible.Button
     Accessible.checkable: toggle
     Accessible.checked: toggle && marked
-    readonly property color ink: !enabled ? Material.colors.on_surface : tonalIcon ? Material.colors.on_surface : roundIcon ? marked ? Material.colors.on_error_container : Material.colors.primary : destructive ? marked ? Material.colors.on_error : Material.colors.on_error_container : compact ? marked ? Material.colors.on_primary : toggle ? Material.colors.on_surface_variant : Material.colors.on_secondary_container : marked ? Material.colors.on_secondary_container : Material.colors.on_surface
+    readonly property color ink: !enabled ? Material.colors.on_surface : destructive ? marked ? Material.colors.on_error : Material.colors.on_error_container : compact ? marked ? Material.colors.on_primary : toggle ? Material.colors.on_surface_variant : Material.colors.on_secondary_container : marked ? Material.colors.on_secondary_container : Material.colors.on_surface
     background: Item {
         Rectangle {
             id: fill
             anchors.fill: parent
-            anchors.topMargin: root.roundIcon ? 2 : root.compact ? 4 : 0
-            anchors.bottomMargin: root.roundIcon ? 2 : root.compact ? 4 : 0
-            anchors.leftMargin: root.roundIcon ? 2 : 0
-            anchors.rightMargin: root.roundIcon ? 2 : 0
-            radius: root.roundIcon ? height / 2 : Math.max(0, corner.value)
-            color: !root.enabled ? Material.colors.on_surface : root.roundIcon ? root.marked ? Material.colors.error_container : Qt.alpha(Material.colors.primary, 0.12) : root.destructive ? root.marked ? Material.colors.error : Material.colors.error_container : root.tonalIcon ? "transparent" : root.compact ? root.marked ? Material.colors.primary : root.toggle ? Material.colors.surface_container : Material.colors.secondary_container : root.marked ? Material.colors.secondary_container : "transparent"
+            anchors.topMargin: root.compact ? 4 : 0
+            anchors.bottomMargin: root.compact ? 4 : 0
+            radius: Math.max(0, corner.value)
+            color: !root.enabled ? Material.colors.on_surface : root.destructive ? root.marked ? Material.colors.error : Material.colors.error_container : root.compact ? root.marked ? Material.colors.primary : root.toggle ? Material.colors.surface_container : Material.colors.secondary_container : root.marked ? Material.colors.secondary_container : "transparent"
             opacity: root.enabled ? 1 : Material.state.disabledContainer
             SpringValue {
                 id: corner
@@ -60,7 +56,7 @@ ControlButton {
             glowStyle: Material.outlineGlow.control
             glowColor: root.destructive ? Material.colors.error : root.marked ? Material.colors.primary : Material.colors.secondary
             hovered: root.hovered
-            visible: root.compact && root.enabled && !root.roundIcon
+            visible: root.compact && root.enabled
         }
         FocusIndicator {
             anchors.fill: fill
@@ -70,14 +66,6 @@ ControlButton {
     }
     contentItem: Item {
         opacity: root.enabled ? 1 : Material.state.disabledContent
-        Rectangle {
-            visible: root.tonalIcon
-            anchors.centerIn: glyph
-            width: 44
-            height: width
-            radius: width / 2
-            color: Qt.alpha(Material.colors.primary, 0.12)
-        }
         ControlIcon {
             id: glyph
             anchors.left: parent.left
@@ -86,13 +74,13 @@ ControlButton {
             name: root.symbol
             width: root.compact && !root.iconOnly ? 20 : 24
             height: width
-            color: root.tonalIcon ? Material.colors.primary : root.ink
+            color: root.ink
             visible: root.symbol !== ""
         }
         Column {
             visible: !root.iconOnly
             anchors.left: parent.left
-            anchors.leftMargin: root.symbol ? root.compact ? 44 : root.tonalIcon ? 64 : 56 : 16
+            anchors.leftMargin: root.symbol ? root.compact ? 44 : 56 : 16
             anchors.right: root.centeredLabel ? parent.right : badgeLabel.left
             anchors.rightMargin: root.centeredLabel ? 16 : 8
             anchors.verticalCenter: parent.verticalCenter

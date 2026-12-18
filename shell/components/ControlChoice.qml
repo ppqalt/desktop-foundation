@@ -8,7 +8,6 @@ ComboBox {
     id: root
     implicitHeight: Math.max(56, Material.type.bodyLargeLine + 24)
     activeFocusOnTab: true
-    property bool split: false
     property int menuIndex: 0
     property bool menuKeyboard: false
     property point lastMenuPointer: Qt.point(-1, -1)
@@ -106,7 +105,7 @@ ComboBox {
         color: root.flat ? "transparent" : Material.colors.surface_container_highest
         opacity: root.enabled ? 1 : Material.state.disabledContainer
         StateLayer {
-            cornerRadius: root.split ? Material.shape.medium : 4
+            cornerRadius: 4
             color: Material.colors.on_surface
             pressed: root.down
             focused: root.visualFocus
@@ -148,8 +147,8 @@ ComboBox {
         id: option
         required property var modelData
         required property int index
-        width: root.split ? choiceMenu.availableWidth : root.width
-        implicitHeight: Math.max(Material.control.target, Material.type.bodyLargeLine + 16, root.split ? implicitContentHeight + 16 : 0)
+        width: root.width
+        implicitHeight: Math.max(Material.control.target, Material.type.bodyLargeLine + 16)
         highlighted: root.menuIndex === index
         PointerFocus {
             onFocusedByPointer: {
@@ -182,7 +181,6 @@ ComboBox {
             objectName: "choice-option-label"
             text: (option.index === root.currentIndex ? "✓  " : "") + (root.textRole ? option.modelData[root.textRole] : option.modelData)
             textFormat: Text.PlainText
-            wrapMode: root.split ? Text.Wrap : Text.NoWrap
             verticalAlignment: Text.AlignVCenter
             color: option.index === root.currentIndex ? Material.colors.on_secondary_container : Material.colors.on_surface
             elide: Text.ElideRight
@@ -190,7 +188,7 @@ ComboBox {
             font.pixelSize: Material.type.bodyLarge
         }
         background: Rectangle {
-            radius: root.split ? Material.shape.medium : 4
+            radius: 4
             color: option.index === root.currentIndex ? Material.colors.secondary_container : option.highlighted ? Material.colors.surface_container_highest : "transparent"
             border.width: option.highlighted && root.menuKeyboard ? 2 : 0
             border.color: Material.colors.primary
@@ -199,14 +197,13 @@ ComboBox {
             }
             StateLayer {
                 color: Material.colors.primary
-                cornerRadius: root.split ? Material.shape.medium : 4
+                cornerRadius: 4
                 pressed: option.down
             }
         }
     }
     popup: MenuPopup {
         id: choiceMenu
-        split: root.split
         onAboutToShow: {
             root.menuKeyboard = root.visualFocus;
             root.menuIndex = Math.max(0, root.currentIndex);

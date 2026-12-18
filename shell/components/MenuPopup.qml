@@ -5,7 +5,6 @@ import "../theme"
 // Keep the menu mapped through exit; Qt owns interruption/reopen and focus scope.
 Popup {
     id: root
-    property bool split: false
     property bool dismissing: false
     opacity: 0
     onAboutToShow: dismissing = false
@@ -25,8 +24,7 @@ Popup {
         }
     }
     background: SurfaceCard {
-        radius: root.split ? Material.shape.large : Material.shape.small
-        border.color: Qt.alpha(Material.colors.primary, root.split ? 0.17 : 0.65)
-        color: root.split ? Qt.alpha(Material.colors.surface_container, 0.80) : Theme.surface(Material.colors.surface_container)
+        radius: Material.shape.small
+        color: Theme.surface(Material.colors.surface_container)
     }
 }
