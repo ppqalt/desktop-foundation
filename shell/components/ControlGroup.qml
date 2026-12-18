@@ -16,7 +16,7 @@ Rectangle {
     readonly property color tileColor: Qt.tint(Material.colors.surface_container_low, Qt.alpha(Material.colors.on_surface, Math.pow(1 - Theme.nestedOpacity, 4)))
     color: flat ? "transparent" : Qt.alpha(tonal ? tileColor : Material.colors.surface_container_low, Theme.nestedOpacity)
     border.width: flat ? 0 : 1
-    border.color: tonal ? Qt.alpha(Material.colors.on_surface, 0.12) : Qt.alpha(Material.colors.primary, 0.65)
+    border.color: tonal ? Qt.alpha(Material.colors.on_surface, 0.075) : Qt.alpha(Material.colors.primary, 0.65)
     Behavior on color {
         SurfaceColorAnimation {}
     }

@@ -219,7 +219,7 @@ PanelWindow {
         if (root.closing || root.superseded)
             return;
         if (destination === "overview" && returnFocus && returnFocus.visible && returnFocus.enabled)
-            Material.restoreFocus(returnFocus, Qt.BacktabFocusReason);
+            Material.restoreFocus(returnFocus, pageFocusReason);
         else
             Material.restoreFocus(root.pageEntryControl(), pageFocusReason);
     }
@@ -512,7 +512,7 @@ PanelWindow {
         topRightRadius: root.sidebarStyle.radius
         bottomRightRadius: root.sidebarStyle.radius
         border.width: 1
-        border.color: Qt.alpha(Material.colors.primary, 0.65)
+        border.color: Qt.alpha(Material.colors.primary, 0.24)
         Rectangle {
             anchors.fill: parent
             anchors.margins: -1
@@ -522,7 +522,7 @@ PanelWindow {
             bottomRightRadius: root.sidebarStyle.radius + 1
             color: "transparent"
             border.width: 3
-            border.color: Qt.alpha(Material.colors.primary, 0.10)
+            border.color: Qt.alpha(Material.colors.primary, 0.035)
         }
         // Tint the existing glass without stacking a second opaque surface.
         property color baseColor: Material.colors.surface ?? "#141218"
@@ -593,6 +593,7 @@ PanelWindow {
                         spacing: 8
                         ControlAction {
                             id: backAction
+                            roundIcon: true
                             objectName: "backAction"
                             visible: root.page !== "overview"
                             text: "Back"
@@ -600,7 +601,7 @@ PanelWindow {
                             iconOnly: true
                             compact: true
                             Layout.preferredWidth: 48
-                            onClicked: root.navigate("overview")
+                            onClicked: root.navigate("overview", this)
                         }
                         Text {
                             visible: root.page !== "overview"
@@ -633,12 +634,14 @@ PanelWindow {
                     }
                     Flickable {
                         id: scroll
+                        // Allow the keyboard ring to extend outside the first and last rows.
+                        Layout.margins: -4
                         objectName: "controlCenterScroll"
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         clip: true
                         contentWidth: width
-                        contentHeight: body.height
+                        contentHeight: body.height + 8
                         boundsBehavior: Flickable.StopAtBounds
                         WheelHandler {
                             target: null
@@ -654,7 +657,9 @@ PanelWindow {
                         }
                         ColumnLayout {
                             id: body
-                            width: scroll.width
+                            x: 4
+                            y: 4
+                            width: scroll.width - 8
                             height: implicitHeight
                             spacing: 10
                             RowLayout {
@@ -694,8 +699,8 @@ PanelWindow {
                                 ControlGroup {
                                     Layout.fillWidth: true
                                     Layout.preferredWidth: 1
-                                    tonal: root.page === "overview"
-                                    inset: tonal ? 12 : 16
+                                    tonal: true
+                                    inset: 12
                                     Text {
                                         visible: root.page === "audio"
                                         text: "Output"
@@ -726,6 +731,7 @@ PanelWindow {
                                     }
                                     ControlChoice {
                                         id: outputChoice
+                                        split: true
                                         flat: true
                                         objectName: "outputChoice"
                                         visible: root.page === "audio"
@@ -735,7 +741,7 @@ PanelWindow {
                                         currentIndex: root.outputs.findIndex(d => d.name === root.audio.output)
                                         enabled: root.audioFresh && root.outputs.length > 0
                                         Accessible.name: "Audio output"
-                                        displayText: currentIndex < 0 ? "No audio output" : currentText
+                                        displayText: currentIndex < 0 ? "No audio output" : root.output.label || currentText
                                         onActivated: index => root.enqueue(["select", "output", root.outputs[index].name])
                                     }
                                     ControlVolumeRow {
@@ -743,7 +749,7 @@ PanelWindow {
                                         valueAvailable: !root.rememberedState?.live || root.audioFresh
                                         Layout.fillWidth: true
                                         showMute: root.page === "audio"
-                                        split: root.page === "overview"
+                                        split: true
                                         muteName: "outputPageMute"
                                         sliderName: "outputVolume"
                                         accessibleLabel: "Output"
@@ -761,8 +767,8 @@ PanelWindow {
                                 ControlGroup {
                                     Layout.fillWidth: true
                                     Layout.preferredWidth: 1
-                                    tonal: root.page === "overview"
-                                    inset: tonal ? 12 : 16
+                                    tonal: true
+                                    inset: 12
                                     Text {
                                         visible: root.page === "audio"
                                         text: "Microphone"
@@ -792,6 +798,7 @@ PanelWindow {
                                     }
                                     ControlChoice {
                                         id: inputChoice
+                                        split: true
                                         flat: true
                                         objectName: "inputChoice"
                                         visible: root.page === "audio"
@@ -799,7 +806,7 @@ PanelWindow {
                                         model: root.inputs
                                         textRole: "description"
                                         currentIndex: root.inputs.findIndex(d => d.name === root.audio.input)
-                                        displayText: currentIndex < 0 ? "No microphone" : currentText
+                                        displayText: currentIndex < 0 ? "No microphone" : root.input.label || currentText
                                         enabled: root.audioFresh && root.inputs.length > 0
                                         Accessible.name: "Microphone device"
                                         onActivated: index => root.enqueue(["select", "input", root.inputs[index].name])
@@ -809,7 +816,7 @@ PanelWindow {
                                         valueAvailable: !root.rememberedState?.live || root.audioFresh
                                         Layout.fillWidth: true
                                         showMute: root.page === "audio"
-                                        split: root.page === "overview"
+                                        split: true
                                         sliderName: "inputVolume"
                                         accessibleLabel: "Microphone"
                                         muteSymbol: "mic"
@@ -846,6 +853,7 @@ PanelWindow {
                                 }
                             }
                             ControlGroup {
+                                tonal: true
                                 Layout.fillWidth: true
                                 visible: root.page === "audio"
                                 enabled: root.audioFresh
@@ -880,7 +888,7 @@ PanelWindow {
                                 }
                             }
                             ControlGroup {
-                                tonal: root.page === "overview"
+                                tonal: true
                                 Layout.fillWidth: true
                                 visible: root.recordingEnabled && !root.wallpaperOnly && (root.page === "overview")
                                 RecordingControl {
@@ -911,7 +919,7 @@ PanelWindow {
                                 onSettled: root.finishClose()
                             }
                             ControlGroup {
-                                tonal: root.page === "overview"
+                                tonal: true
                                 Layout.fillWidth: true
                                 visible: !root.wallpaperOnly && (root.page === "overview")
                                 SystemMaintenanceRow {
@@ -921,7 +929,7 @@ PanelWindow {
                                 }
                             }
                             ControlGroup {
-                                tonal: root.page === "overview"
+                                tonal: true
                                 Layout.fillWidth: true
                                 visible: root.page === "overview"
                                 WallpaperGrid {
@@ -940,6 +948,7 @@ PanelWindow {
                                 }
                             }
                             ControlGroup {
+                                tonal: true
                                 Layout.fillWidth: true
                                 visible: root.page === "network"
                                 ControlAction {
@@ -948,7 +957,7 @@ PanelWindow {
                                     text: "Networking"
                                     heading: true
                                     symbol: "lan"
-                                    compact: true
+                                    tonalIcon: true
                                     toggle: true
                                     badge: root.network.enabled ? "On" : "Off"
                                     marked: root.network.enabled ?? false
@@ -958,6 +967,10 @@ PanelWindow {
                                 ControlAction {
                                     Layout.fillWidth: true
                                     objectName: "wifiToggle"
+                                    symbol: "wifi"
+                                    tonalIcon: true
+                                    heading: true
+                                    toggle: true
                                     text: "Wi-Fi"
                                     detail: root.wifiAvailable ? "" : "No Wi-Fi adapter"
                                     badge: root.wifiAvailable ? root.network.wifi ? "On" : "Off" : "Unavailable"
@@ -974,7 +987,9 @@ PanelWindow {
                                         text: modelData.kind === "ethernet" ? "Ethernet" : modelData.kind === "wifi" ? "Wi-Fi" : modelData.name
                                         detail: modelData.name + " · " + (modelData.connection && modelData.connection !== "--" ? modelData.connection : modelData.state)
                                         badge: modelData.state === "connected" ? "Disconnect" : "Connect"
-                                        marked: modelData.state === "connected"
+                                        symbol: modelData.kind === "wifi" ? "wifi" : "lan"
+                                        tonalIcon: true
+                                        heading: true
                                         enabled: root.networkFresh && (root.network.enabled ?? false) && !deviceRequest.running
                                         onClicked: root.enqueue(["device", modelData.state === "connected" ? "disconnect" : "connect", modelData.name])
                                     }
@@ -988,7 +1003,8 @@ PanelWindow {
                                         text: modelData.name
                                         detail: modelData.kind
                                         badge: modelData.active ? "Disconnect" : "Connect"
-                                        marked: modelData.active
+                                        tonalIcon: true
+                                        symbol: "lan"
                                         enabled: root.networkFresh && (root.network.enabled ?? false) && !deviceRequest.running
                                         onClicked: root.enqueue(["connection", modelData.active ? "down" : "up", modelData.uuid])
                                     }

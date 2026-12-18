@@ -27,7 +27,7 @@ ControlButton {
     Accessible.role: toggle ? Accessible.CheckBox : Accessible.Button
     Accessible.checkable: toggle
     Accessible.checked: toggle && marked
-    readonly property color ink: !enabled ? Material.colors.on_surface : roundIcon ? marked ? Material.colors.on_error_container : Material.colors.primary : destructive ? marked ? Material.colors.on_error : Material.colors.on_error_container : compact ? marked ? Material.colors.on_primary : toggle ? Material.colors.on_surface_variant : Material.colors.on_secondary_container : marked ? Material.colors.on_secondary_container : Material.colors.on_surface
+    readonly property color ink: !enabled ? Material.colors.on_surface : tonalIcon ? Material.colors.on_surface : roundIcon ? marked ? Material.colors.on_error_container : Material.colors.primary : destructive ? marked ? Material.colors.on_error : Material.colors.on_error_container : compact ? marked ? Material.colors.on_primary : toggle ? Material.colors.on_surface_variant : Material.colors.on_secondary_container : marked ? Material.colors.on_secondary_container : Material.colors.on_surface
     background: Item {
         Rectangle {
             id: fill
@@ -37,7 +37,7 @@ ControlButton {
             anchors.leftMargin: root.roundIcon ? 2 : 0
             anchors.rightMargin: root.roundIcon ? 2 : 0
             radius: root.roundIcon ? height / 2 : Math.max(0, corner.value)
-            color: !root.enabled ? Material.colors.on_surface : root.roundIcon ? root.marked ? Material.colors.error_container : Qt.alpha(Material.colors.primary, 0.12) : root.destructive ? root.marked ? Material.colors.error : Material.colors.error_container : root.compact ? root.marked ? Material.colors.primary : root.toggle ? Material.colors.surface_container : Material.colors.secondary_container : root.marked ? Material.colors.secondary_container : "transparent"
+            color: !root.enabled ? Material.colors.on_surface : root.roundIcon ? root.marked ? Material.colors.error_container : Qt.alpha(Material.colors.primary, 0.12) : root.destructive ? root.marked ? Material.colors.error : Material.colors.error_container : root.tonalIcon ? "transparent" : root.compact ? root.marked ? Material.colors.primary : root.toggle ? Material.colors.surface_container : Material.colors.secondary_container : root.marked ? Material.colors.secondary_container : "transparent"
             opacity: root.enabled ? 1 : Material.state.disabledContainer
             SpringValue {
                 id: corner

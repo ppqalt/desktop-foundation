@@ -37,6 +37,7 @@ ColumnLayout {
         rowSpacing: 0
         ControlChoice {
             id: audioChoice
+            split: true
             flat: true
             objectName: "recordingAudioMode"
             Layout.fillWidth: true

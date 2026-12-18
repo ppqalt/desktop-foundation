@@ -218,7 +218,7 @@ ShellRoot {
             width: 720,
             padding: 12,
             radius: 14,
-            opacity: Theme.surfaceOpacity,
+            opacity: Math.max(0.74, Theme.surfaceOpacity),
             openingMs: 240,
             closingMs: 180
         })

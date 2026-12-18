@@ -39,6 +39,7 @@ ColumnLayout {
             id: mute
             objectName: root.muteName
             visible: root.showMute
+            roundIcon: root.split
             Layout.preferredWidth: Material.control.target
             text: root.muted ? "Unmute" : "Mute"
             Accessible.name: root.muteAccessibleLabel + " mute"
