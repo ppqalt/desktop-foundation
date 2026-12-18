@@ -231,6 +231,7 @@ PanelWindow {
             progress: motion.position,
             animationState: motion.phase,
             blurWidth: sidebarBlur.width,
+            backgroundOpacity: card.color.a,
             inputWidth: sidebarInput.width,
             contentReady: contentReady,
             parked: parked,
@@ -526,7 +527,8 @@ PanelWindow {
         }
         // Tint the existing glass without stacking a second opaque surface.
         property color baseColor: Material.colors.surface ?? "#141218"
-        color: Qt.alpha(baseColor, root.sidebarStyle.opacity)
+        // Settings and IPC replace the initial style with the shared monitor style.
+        color: Qt.alpha(baseColor, Math.max(0.94, root.sidebarStyle.opacity ?? Theme.surfaceOpacity))
         gradient: Gradient {
             GradientStop {
                 position: 0
