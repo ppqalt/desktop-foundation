@@ -27,6 +27,6 @@ Popup {
     background: SurfaceCard {
         radius: root.split ? Material.shape.large : Material.shape.small
         border.color: Qt.alpha(Material.colors.primary, root.split ? 0.17 : 0.65)
-        color: root.split ? Qt.alpha(Material.colors.surface_container, 0.88) : Theme.surface(Material.colors.surface_container)
+        color: root.split ? Qt.alpha(Material.colors.surface_container, 0.80) : Theme.surface(Material.colors.surface_container)
     }
 }

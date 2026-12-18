@@ -71,7 +71,7 @@ verify measurements through Google's official implementation rather than guessin
 - Outer QML cards/readouts use a quiet 1px
   `primary` border at 65% opacity, with a faint tonal halo. It follows the
   wallpaper palette; selection and keyboard focus remain separate, stronger states.
-- The Control Center uses split audio tiles and quieter tonal groups with a 7.5% on-surface hairline. Network and mixer navigation sit directly on the glass. The gradient preserves the panel alpha with a 65% floor.
+- The Control Center uses split audio tiles and quieter tonal groups with a 7.5% on-surface hairline. Network and mixer navigation sit directly on the glass. The gradient preserves the panel alpha with a 55% floor.
 - Google Sans Flex is UI type; Google Sans Code is for code/tabular diagnostic text.
 - Keep the graphite base with wallpaper-derived Material roles; never substitute
   an arbitrary blue or pink for a generated semantic role.
