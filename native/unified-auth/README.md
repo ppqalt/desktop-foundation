@@ -119,7 +119,7 @@ df-auth deploy
 Deployment supports a directly mapped LUKS2 root, the managed DF greetd
 stack on tty1, an independent oo7 v1 Login password, and an unsealed Limine
 menu on the active EFI partition at /boot. It refuses to modify an enrolled
-configuration, a remembered boot selection or an existing trial. A single
+configuration or an existing trial. It checks menu compatibility before asking for the recovery passphrase. A single
 keyslot is detected automatically. With multiple slots use
 `df-auth deploy SLOT` with the known account slot. Never guess a slot or
 change a recovery password to make this work.
@@ -130,15 +130,21 @@ change a recovery password to make this work.
 2. DF builds a separate image for the running kernel. After the build,
    enter the existing independent oo7 password when prompted. A disposable
    daemon checks a copy of the collection. Only a short-lived encrypted
-   credential is piped to the deployment process.
+   credential crosses into the deployment process via an unlinked private runtime file. The publisher starts only after the prompt finishes.
 3. Enter the password already shared by the selected disk slot and the
    desktop account. DF checks the same input against cryptsetup and greetd
    PAM without opening a session. It creates a new encrypted envelope on
    the encrypted root. No password, keyslot or collection is reset.
 4. Publication is last. DF keeps a private copy of the old menu, installs
-   a separate kernel and initramfs under /boot/df-unified, and appends
-   **Desktop Foundation unified authentication (trial)**. The existing
-   menu remains the exact prefix. Verify the success message before testing.
+   a separate kernel and initramfs under /boot/df-unified, and creates
+   **Desktop Foundation unified authentication (trial)**. With remembered
+   selection disabled it appends the entry, keeping the old menu as the
+   exact prefix. With `remember_last_entry: yes` it leaves the menu untouched
+   and puts a separate packaged Limine loader and menu in that directory.
+   Use the firmware's **Boot from EFI file** option to open
+   `\df-unified\BOOTX64.EFI` in that case. No EFI variables are written
+   by the installer. Firmware without a file chooser may not expose the
+   separate trial. Verify the success message before testing.
 
 Select the trial manually for one boot. Confirm the shared scene appears,
 the account is correct, and `df-auth status` reports the handoff marker
@@ -150,8 +156,7 @@ working original entry. Do not select the trial after a kernel upgrade
 without rebuilding it.
 
 From a conventional boot, run `df-auth remove` before rebuilding the trial.
-Removal checks ownership, the backup, the current menu and installed file
-digests. External changes stop removal for review. The normal keyring and
+Removal checks ownership, the backup and installed file digests. It checks the current menu before restoring an appended entry. A separate trial never rewrites the main menu. External changes stop removal for review. The normal keyring and
 keyslots remain unchanged. No deployment command triggers a reboot.
 
 ## Before a bare-metal trial

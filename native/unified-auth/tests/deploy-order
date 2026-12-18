@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Drive the real terminal orchestrator against disposable stub commands.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+fixture_dir=$(mktemp -d)
+trap 'rm -rf -- "$fixture_dir"' EXIT
+export SHELL=/usr/bin/bash fixture_dir PATH="$fixture_dir/bin:$PATH"
+mkdir -p "$fixture_dir"/{bin,scripts,native/unified-auth/runtime,stage}
+cp runtime/deploy "$fixture_dir/native/unified-auth/runtime/"
+cat >"$fixture_dir/bin/sudo" <<'STUB'
+#!/usr/bin/env bash
+set -eu
+if [[ $1 == -v ]]; then exit 0; fi
+if [[ $1 == -n ]]; then shift; fi
+case $3 in
+    check) [[ ! -e $fixture_dir/reject ]] || exit 1; echo 0;;
+    install)
+        [[ -e $fixture_dir/finished ]] || exit 1
+        grep -Fxq encrypted
+        touch "$fixture_dir/published";;
+    *) exit 1;;
+esac
+STUB
+ln -s /usr/bin/true "$fixture_dir/bin/cargo"
+cat > "$fixture_dir/scripts/foundation" <<'STUB'
+#!/usr/bin/env bash
+[[ $1 == keyring ]] || exit 0
+touch "$fixture_dir/prompt"
+[[ ! -e $fixture_dir/cancel ]] || exit 130
+echo encrypted
+sleep .1
+touch "$fixture_dir/finished"
+STUB
+cat > "$fixture_dir/native/unified-auth/runtime/prepare" <<'STUB'
+#!/usr/bin/env bash
+echo "$fixture_dir/stage" > "$DF_TRIAL_RESULT"
+(cd "$fixture_dir/stage"; touch trial.img; sha256sum trial.img >SHA256SUMS)
+STUB
+chmod +x "$fixture_dir"/{scripts/foundation,bin/sudo,native/unified-auth/runtime/prepare}
+run() { timeout 5 script -qec '"$fixture_dir/native/unified-auth/runtime/deploy" auto' /dev/null </dev/null; }
+touch "$fixture_dir/reject"
+if run; then exit 1; fi
+[[ ! -e $fixture_dir/prompt && ! -e $fixture_dir/published ]]
+unlink "$fixture_dir/reject"
+touch "$fixture_dir/cancel"
+if run; then exit 1; fi
+[[ -e $fixture_dir/prompt && ! -e $fixture_dir/published ]]
+unlink "$fixture_dir/cancel"
+run
+test -e "$fixture_dir/published"
+echo 'Preflight rejection, cancelled prompt and serialized publication passed'

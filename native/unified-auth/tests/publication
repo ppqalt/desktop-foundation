@@ -33,7 +33,8 @@ STUB
 cat > "$r/check" <<'STUB'
 #!/bin/bash
 case ${1:-} in
-    --compose) cat /boot/limine.conf; echo /trial;;
+    --menu-mode) if [[ -f /remember ]]; then echo separate; else echo append; fi;;
+    --compose) if [[ -f /remember ]]; then echo 'remember_last_entry: no'; else cat /boot/limine.conf; fi; echo /trial;;
     --enroll) [[ ! -e /fail ]] || exit 1; echo encrypted > /var/lib/desktop-foundation/unified/1000/keyring.df;;
 esac
 STUB
@@ -62,4 +63,15 @@ grep -qx /external "$r/boot/limine.conf"
 cp "$r/var/lib/desktop-foundation/unified/after" "$r/boot/limine.conf"
 run remove
 [[ $(cat "$r/boot/limine.conf") == /normal && ! -e $r/boot/df-unified && ! -e $r/usr/lib/df-unified ]]
+touch "$r/remember"
+mkdir -p "$r/usr/share/limine"
+cp "$r/boot/EFI/limine/fixture.efi" "$r/usr/share/limine/BOOTX64.EFI"
+run install /check /stage 0 "${expected%% *}"
+[[ $(cat "$r/boot/limine.conf") == /normal ]]
+cmp "$r/boot/df-unified/BOOTX64.EFI" "$r/usr/share/limine/BOOTX64.EFI"
+grep -Fxq 'remember_last_entry: no' "$r/boot/df-unified/limine.conf"
+echo /external >> "$r/boot/limine.conf"
+run remove
+[[ ! -e $r/boot/df-unified ]]
+grep -Fxq /external "$r/boot/limine.conf"
 echo 'Publication failure, install, conflict and rollback fixtures passed'

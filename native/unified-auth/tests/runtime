@@ -5,6 +5,7 @@ base=$(mktemp -d)
 trap 'rm -rf -- "$base"' EXIT
 r=$base/initrd
 tests/generators
+tests/deploy-order | tail -1
 tests/publication > "$base/publication.log" 2>&1 || { cat "$base/publication.log" >&2; exit 1; }
 tail -1 "$base/publication.log"
 runtime/assemble "$base" 01010101-0101-0101-0101-010101010101 fixture 1000 0

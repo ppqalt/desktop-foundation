@@ -23,6 +23,12 @@ read -r base < "$result"
 (cd "$base"; sha256sum --quiet -c SHA256SUMS)
 export LC_ALL=C
 expected=$(sed -e '/  overlay.cpio$/d' -e 's@  system/@  /@' -e 's@  trial.img$@  /boot/df-unified/trial.img@' "$base/SHA256SUMS" | sort | sha256sum)
+# Use separate file descriptions on an unlinked, private runtime file.
+# Enrollment must finish successfully before the publisher can start.
+credential=$(mktemp "/run/user/$EUID/df-trial.XXXXXXXX")
+exec 3>"$credential" 4<"$credential"
+unlink "$credential"
+"$ctl" keyring trial-credential >&3 3>&- 4<&-
+exec 3>&-
 sudo -v
-# Only a verified, user-scoped encrypted credential crosses the sudo pipe.
-"$ctl" keyring trial-credential | sudo -n -- "$PWD/runtime/publish" install "$PWD/target/release/boot-check" "$base" "$slot" "${expected%% *}"
+sudo -n -- "$PWD/runtime/publish" install "$PWD/target/release/boot-check" "$base" "$slot" "${expected%% *}" <&4 4<&-

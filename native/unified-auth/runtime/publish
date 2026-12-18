@@ -35,7 +35,7 @@ mutex_lock df-unified >&2
 owned=("$policy" "$generator" "$importer" "$lib" "$assets" "$state")
 cleanup() {
     # These names are reserved only after the no-existing-files check.
-    for file in "$policy" "$generator" "$importer" "$lib"/{pam_df_trial.so,original-greetd,greetd,foundation-auth-ui,greet.qml} "$lib"/auth/{AuthScene,AuthDefaults,AuthWallpaper,AuthWander}.qml "$assets"/{trial.img,vmlinuz} "$state/$SUDO_UID/keyring.df" "$state"/{before,after,owner,manifest}; do
+    for file in "$policy" "$generator" "$importer" "$lib"/{pam_df_trial.so,original-greetd,greetd,foundation-auth-ui,greet.qml} "$lib"/auth/{AuthScene,AuthDefaults,AuthWallpaper,AuthWander}.qml "$assets"/{BOOTX64.EFI,limine.conf,trial.img,vmlinuz} "$state/$SUDO_UID/keyring.df" "$state"/{before,after,owner,manifest}; do
         if [[ -f $file && ! -L $file ]]; then unlink "$file"; fi
     done
     for dir in "$lib/auth" "$lib" "$assets" "$state/$SUDO_UID" "$state"; do
@@ -54,7 +54,7 @@ swap_menu() {
 if [[ $1 == remove ]]; then
     [[ -f $state/owner && $(cat "$state/owner") == "$SUDO_UID" ]] || die 'No trial owned by this account'
     sha256sum --quiet -c "$state/manifest" || die 'Managed files changed. Preserving them'
-    if ! cmp -s "$config" "$state/before"; then
+    if [[ ! -f $assets/BOOTX64.EFI ]] && ! cmp -s "$config" "$state/before"; then
         swap_menu "$state/after" "$state/before" || die 'Menu changed. Preserving all files'
     fi
     cleanup
@@ -69,6 +69,16 @@ done
 [[ ! -e /var/lib/systemd/linger/$SUDO_USER ]] || die 'An early user manager would miss the keyring credential'
 [[ $(findmnt -rn -o SOURCE --nofsroot --target /var/lib/desktop-foundation) == "$(findmnt -rn -o SOURCE --nofsroot /)" ]] || die 'Enrollment storage is outside the encrypted root'
 [[ $(dmsetup info -c --noheadings -o uuid "$(findmnt -rn -o SOURCE --nofsroot /)") == CRYPT-LUKS2-* ]] || die 'Direct LUKS2 mapping required'
+menu_mode=$("$2" --menu-mode)
+efi=/usr/share/limine/BOOTX64.EFI
+case $menu_mode in
+    separate)
+        echo 'Limine remembers the last selection. Keeping the main menu intact and using a separate EFI file for this trial.' >&2
+        grep -aEq '\+\+CONFIG_B2SUM_SIGNATURE\+\+0{128}' "$efi" || die 'Missing or enrolled packaged Limine loader'
+        ;;
+    append) ;;
+    *) die 'Invalid menu selection mode';;
+esac
 "$2" >&2
 if [[ $1 == check ]]; then
     volume=$(findmnt -rn -o SOURCE --nofsroot /)
@@ -117,12 +127,26 @@ cmp "$base/trial.img" "$assets/trial.img"
 copied=$(sha256sum "${files[@]}" "$assets/trial.img" | sort | sha256sum)
 [[ ${copied%% *} == "$5" ]] || die 'Staged inputs changed during deployment'
 "$2" --compose > "$state/after"
+if [[ $menu_mode == separate ]]; then
+    grep -Fxq 'remember_last_entry: no' "$state/after" || die 'Unsafe private menu'
+    install -m600 "$state/after" "$assets/limine.conf"
+    cmp "$state/after" "$assets/limine.conf"
+fi
 "$2" --enroll
 [[ -s $state/$SUDO_UID/keyring.df ]] || die 'No encrypted enrollment'
+if [[ $menu_mode == separate ]]; then
+    install -m600 "$efi" "$assets/BOOTX64.EFI"
+    cmp "$efi" "$assets/BOOTX64.EFI"
+fi
 sha256sum "$state"/{before,after,owner} "$state/$SUDO_UID/keyring.df" "$assets"/* "$policy" "$generator" "$importer" "$lib"/*.* "$lib"/{foundation-auth-ui,greetd,original-greetd} "$lib"/auth/*.qml > "$state/manifest"
 sync -f "$state"
 sync -f "$assets"
 sha256sum --quiet -c "$state/manifest"
-swap_menu "$state/before" "$state/after" || die 'Menu publication could not be verified'
+if [[ $menu_mode == separate ]]; then
+    cmp "$config" "$state/before" || die 'Main menu changed during deployment'
+    echo 'Choose Boot from EFI file in firmware and open \df-unified\BOOTX64.EFI. The regular menu is unchanged.'
+else
+    swap_menu "$state/before" "$state/after" || die 'Menu publication could not be verified'
+fi
 trap - EXIT
 echo 'Experimental entry installed. Default boot selection preserved. Physical testing is pending.'

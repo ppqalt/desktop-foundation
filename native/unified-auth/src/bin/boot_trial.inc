@@ -2,23 +2,55 @@ const TITLE: &str = "Desktop Foundation unified authentication (trial)";
 fn refuse(s: &str) -> io::Error {
     io::Error::other(s)
 }
-fn trial_menu(old: &str, cmd: &str, volume: &str, kernel: &str, image: &str) -> io::Result<String> {
-    if old.contains(TITLE)
-        || old.contains("df.unified=")
-        || old.contains("/df-unified/")
-        || old.contains('\0')
-        || old.trim_end().ends_with('\\')
-        || !old.lines().any(|l| l.trim_start().starts_with('/'))
-        || old.lines().filter_map(|l| l.split_once(':')).any(|(k, v)| {
-            k.trim().eq_ignore_ascii_case("remember_last_entry")
-                && !v.trim().eq_ignore_ascii_case("no")
-                || k.trim().eq_ignore_ascii_case("default_entry") && v.contains(TITLE)
-        })
-    {
-        return Err(refuse(
-            "Existing trial, ambiguous menu or remembered boot selection",
-        ));
+const PRIVATE_MENU: &str = "timeout: no\nremember_last_entry: no\n";
+fn menu_mode(old: &str) -> io::Result<&'static str> {
+    if old.contains('\0') || old.trim_end().ends_with('\\') {
+        return Err(refuse("Invalid Limine menu ending or embedded NUL"));
     }
+    let mut remember = None;
+    let mut entries = false;
+    for line in old.lines().map(str::trim).filter(|l| !l.starts_with('#')) {
+        entries |= line.starts_with('/');
+        if line.contains(TITLE) || line.contains("df.unified=") || line.contains("/df-unified/") {
+            return Err(refuse(
+                "Existing DF trial reference in limine.conf. No changes made",
+            ));
+        }
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        if key.trim().eq_ignore_ascii_case("remember_last_entry") {
+            if remember.is_some() {
+                return Err(refuse(
+                    "Duplicate remember_last_entry directives in limine.conf",
+                ));
+            }
+            remember = Some(match value.trim().to_ascii_lowercase().as_str() {
+                "yes" => true,
+                "no" => false,
+                _ => {
+                    return Err(refuse(
+                        "Unsupported remember_last_entry value in limine.conf",
+                    ));
+                }
+            });
+        }
+    }
+    if !entries {
+        return Err(refuse("No Limine menu headings found"));
+    }
+    Ok(if remember == Some(true) {
+        "separate"
+    } else {
+        "append"
+    })
+}
+fn trial_menu(old: &str, cmd: &str, volume: &str, kernel: &str, image: &str) -> io::Result<String> {
+    let old = if menu_mode(old)? == "separate" {
+        PRIVATE_MENU
+    } else {
+        old
+    };
     for digest in [kernel, image] {
         if digest.len() != 128 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(refuse("Missing BLAKE2b asset digest"));
@@ -68,6 +100,10 @@ fn action() -> io::Result<()> {
     if args.len() != 1 {
         return Err(refuse("Unexpected arguments"));
     }
+    if args[0] == "--menu-mode" {
+        println!("{}", menu_mode(&fs::read_to_string("/boot/limine.conf")?)?);
+        return Ok(());
+    }
     let t = policy()?;
     match args[0].as_str() {
         "--enroll" => {
@@ -94,7 +130,7 @@ fn action() -> io::Result<()> {
                 &digest("/boot/df-unified/vmlinuz")?,
                 &digest("/boot/df-unified/trial.img")?,
             )?;
-            let check = inspect(base, &new[old.len()..], "");
+            let check = inspect(base, new.strip_prefix(&old).unwrap_or(&new), "");
             if check.verified != 1 {
                 return Err(refuse("Trial asset verification failed"));
             }
@@ -115,7 +151,15 @@ fn append_only_trial() {
     assert!(new.starts_with(old));
     assert_eq!(new.matches("df.unified=trial").count(), 1);
     assert!(render(&new, cmd).is_err());
-    assert!(render(&format!("remember_last_entry: yes\n{old}"), cmd).is_err());
+    let remembered = format!("remember_last_entry: yes\n{old}");
+    let separate = render(&remembered, cmd).unwrap();
+    assert!(separate.starts_with(PRIVATE_MENU));
+    assert!(!separate.contains("CachyOS"));
+    assert_eq!(separate.matches(TITLE).count(), 1);
+    assert_eq!(menu_mode(&format!("# {TITLE}\n{old}")).unwrap(), "append");
+    assert!(menu_mode(&format!("remember_last_entry: no\n{remembered}")).is_err());
+    assert!(menu_mode("timeout: 5").is_err());
+    assert!(menu_mode(&format!("remember_last_entry: maybe\n{old}")).is_err());
     for bad in [
         "resume=foo",
         "single",
