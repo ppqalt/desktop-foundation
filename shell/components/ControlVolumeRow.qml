@@ -11,6 +11,7 @@ ColumnLayout {
     property string sliderName: ""
     property string muteName: ""
     property bool showMute: false
+    property bool split: false
     property bool muted: false
     property string muteSymbol: "volume_up"
     property string mutedSymbol: "volume_off"
@@ -38,6 +39,7 @@ ColumnLayout {
             id: mute
             objectName: root.muteName
             visible: root.showMute
+            roundIcon: root.split
             Layout.preferredWidth: Material.control.target
             text: root.muted ? "Unmute" : "Mute"
             Accessible.name: root.muteAccessibleLabel + " mute"
@@ -50,6 +52,8 @@ ColumnLayout {
         }
         ControlVolume {
             id: slider
+            slimTrack: root.split
+            mutedTrack: root.split && root.muted
             objectName: root.sliderName
             Layout.fillWidth: true
             Accessible.name: root.accessibleLabel + " volume"
