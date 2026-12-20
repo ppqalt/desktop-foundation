@@ -48,14 +48,27 @@ jobs:
         run: |
           useradd --create-home df-test
           chown -R df-test:df-test "$GITHUB_WORKSPACE"
+      - name: Match Quickshell to the container Qt version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! quickshell --private-check-compat; then
+            version=$(pacman -Q quickshell)
+            [[ $version == "quickshell 0.3.2-"* ]]
+            pacman -S --needed --noconfirm cli11 cmake ninja qt6-shadertools spirv-tools vulkan-headers wayland-protocols
+            cd patches/quickshell
+            runuser -u df-test -- env DF_QS_RELEASE="${version##*-}" makepkg --check
+          fi
       - name: Build backend and run required lock UI and private compositor tests
         env:
           DF_REQUIRE_QML_TESTS: '1'
           DF_RUN_NESTED_LOCK_TESTS: '1'
         run: |
+          qs_path="$GITHUB_WORKSPACE/patches/quickshell/src/quickshell/build/src:$PATH"
+          runuser -u df-test -- env PATH="$qs_path" quickshell --private-check-compat
           runuser -u df-test -- mkdir -p /home/df-test/.local/share/fonts
           runuser -u df-test -- ln -s "$GITHUB_WORKSPACE/fonts" /home/df-test/.local/share/fonts/desktop-foundation
           runuser -u df-test -- fc-cache -f
           runuser -u df-test -- cargo build --locked --manifest-path native/foundation/Cargo.toml --bins
-          runuser -u df-test -- env DF_REQUIRE_QML_TESTS=1 DF_RUN_NESTED_LOCK_TESTS=1 python -m unittest discover -s tests -p test_locking_qml.py -v
-          runuser -u df-test -- env DF_RUN_SCREENSAVER_GPU_TESTS=1 python -m unittest discover -s tests -p test_screensaver.py -v
+          runuser -u df-test -- env PATH="$qs_path" DF_REQUIRE_QML_TESTS=1 DF_RUN_NESTED_LOCK_TESTS=1 python -m unittest discover -s tests -p test_locking_qml.py -v
+          runuser -u df-test -- env PATH="$qs_path" DF_RUN_SCREENSAVER_GPU_TESTS=1 python -m unittest discover -s tests -p test_screensaver.py -v

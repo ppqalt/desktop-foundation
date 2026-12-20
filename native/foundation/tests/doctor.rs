@@ -180,7 +180,7 @@ fn startup_timeline_uses_current_login_and_filters_stale_shell_logs() {
     let row = |time: u64, unit: &str, msg: &str| {
         json!({"__MONOTONIC_TIMESTAMP":(time*1000000).to_string(),"_SYSTEMD_USER_UNIT":unit,"MESSAGE":msg}).to_string()
     };
-    r.replies.insert("journalctl --user -b -o json --no-pager --grep Reload requested from client|Reloading finished in|listening on Wayland socket:|Configuration Loaded|DF_FRAME_SUBMITTED surface=".into(),[
+    r.replies.insert("journalctl --user -b -o json --no-pager --grep Reload requested from client|Reloading finished in|listening on Wayland socket:|Launching config:|Saving logs to|Configuration Loaded|DF_FRAME_SUBMITTED surface=".into(),[
  row(2,"desktop-foundation-shell.service","Configuration Loaded"),row(11,"niri.service","listening on Wayland socket: wayland-1"),row(14,"desktop-foundation-shell.service","Configuration Loaded"),row(15,"desktop-foundation-shell.service","DF_FRAME_SUBMITTED surface=clock")].join("\n"));
     r.replies.insert(
         "journalctl -b -o json --no-pager -u greetd.service -u sddm.service --grep session opened for user ".into(),
@@ -196,7 +196,7 @@ fn startup_timeline_uses_current_login_and_filters_stale_shell_logs() {
     );
     // The initial configuration predates instrumentation. A much later source
     // reload cannot retrospectively supply its cold-login frame timestamp.
-    r.replies.insert("journalctl --user -b -o json --no-pager --grep Reload requested from client|Reloading finished in|listening on Wayland socket:|Configuration Loaded|DF_FRAME_SUBMITTED surface=".into(), [
+    r.replies.insert("journalctl --user -b -o json --no-pager --grep Reload requested from client|Reloading finished in|listening on Wayland socket:|Launching config:|Saving logs to|Configuration Loaded|DF_FRAME_SUBMITTED surface=".into(), [
         row(14, "desktop-foundation-shell.service", "Configuration Loaded"),
         row(20, "desktop-foundation-shell.service", "Configuration Loaded"),
         row(21, "desktop-foundation-shell.service", "DF_FRAME_SUBMITTED surface=clock"),

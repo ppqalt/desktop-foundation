@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
 import sys
 import tempfile
@@ -79,7 +80,7 @@ class Backend(unittest.TestCase):
         self.assertEqual(self.calls(), [])
 
     def test_registry_is_typed_and_power_plans_never_execute(self):
-        self.fake('wpctl'); self.fake('systemctl')
+        self.audio_listener(); self.fake('systemctl')
         catalog = json.loads(self.invoke('actions', 'list').stdout)
         self.assertEqual(len(catalog), 9)
         self.assertTrue(all(action['available'] for action in catalog))
@@ -91,30 +92,34 @@ class Backend(unittest.TestCase):
         self.assertNotEqual(self.invoke('actions', 'invoke', 'power.reboot;touch', check=False).returncode, 0)
         self.assertEqual(self.calls(), [])
 
-    def test_volume_native_osd_and_fallback_keep_existing_arguments(self):
-        self.fake('wpctl', 'if sys.argv[1] == "get-volume": print("Volume: 0.325 [MUTED]")')
+    def audio_listener(self):
+        listener = socket.socket(socket.AF_UNIX)
+        self.addCleanup(listener.close)
+        listener.bind(str(self.runtime / 'desktop-foundation-audio.sock'))
+        listener.listen()
+        listener.settimeout(2)
+        return listener
+
+    def test_volume_keys_enqueue_one_native_step_without_shell_calls(self):
+        listener = self.audio_listener()
         self.fake('quickshell')
         self.fake('notify-send')
-        self.invoke('volume', 'up')
-        calls = self.calls()
-        self.assertEqual(calls[0][1:], ['set-volume', '-l', '1', '@DEFAULT_AUDIO_SINK@', '3%+'])
-        self.assertEqual(calls[1][1:], ['get-volume', '@DEFAULT_AUDIO_SINK@'])
-        self.assertEqual(calls[2][1:], ['ipc', '--path', str(self.root / 'shell'), 'call', 'foundation', 'showVolume', '32', 'true'])
-        self.fake('quickshell', 'sys.exit(1)')
-        self.invoke('volume', 'down')
-        calls = self.calls()
-        self.assertEqual(calls[-4][1:], ['set-volume', '-l', '1', '@DEFAULT_AUDIO_SINK@', '3%-'])
-        self.assertEqual(calls[-1][1:], ['--app-name', 'desktop-foundation-volume', '--hint',
-                                     'string:x-canonical-private-synchronous:desktop-foundation-volume',
-                                     '--expire-time', '1500', 'Muted · 32%'])
+        for direction, delta in [('up', 3), ('down', -3)]:
+            self.invoke('volume', direction)
+            with listener.accept()[0] as stream:
+                stream.settimeout(2)
+                with stream.makefile('rb') as messages:
+                    self.assertEqual([json.loads(line) for line in messages],
+                                     [{'op': 'step', 'delta': delta}])
+        self.assertEqual(self.calls(), [])
 
     def test_volume_failure_does_not_show_stale_osd(self):
-        self.fake('wpctl', 'print("sink unavailable", file=sys.stderr); sys.exit(1)')
-        self.fake('quickshell'); self.fake('notify-send')
+        self.fake('quickshell')
+        self.fake('notify-send')
         result = self.invoke('volume', 'up', check=False)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('sink unavailable', result.stderr)
-        self.assertEqual(len(self.calls()), 1)
+        self.assertTrue(result.stderr)
+        self.assertEqual(self.calls(), [])
 
     def test_browser_launch_uses_native_new_window_without_an_explicit_url(self):
         self.invoke('apps', 'launch', 'browser')

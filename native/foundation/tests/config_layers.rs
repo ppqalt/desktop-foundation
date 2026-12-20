@@ -165,8 +165,12 @@ fn appearance_and_desktop_commands_validate_preferences_and_stock_recovery() {
             .replace(normal_border, border)
             .replacen("animations {", "animations {\n    off;", 1)
             .replace(
-                "overview { workspace-corner-radius",
-                "overview { backdrop-color \"#000000\"; workspace-corner-radius"
+                "// DF live overview backdrop enabled\nlayer-rule { match namespace=\"^mpvpaper$\"; overview-backdrop true; }",
+                "// DF live overview backdrop disabled for OLED",
+            )
+            .replace(
+                "workspace-corner-radius 20;",
+                "backdrop-color \"#000000\"; workspace-corner-radius 20;"
             )
     );
     fs::remove_file(&desktop).unwrap();

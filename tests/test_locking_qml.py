@@ -248,7 +248,12 @@ class NestedLock(unittest.TestCase):
                 wait_until(lambda: notify.exists() and notify.read_text().count('ready')>=1 or supervisor.poll() is not None)
                 self.assertIsNone(supervisor.poll(),supervisor_log.read_text())
                 ids=(Path('/proc')/str(supervisor.pid)/'task'/str(supervisor.pid)/'children').read_text().split()
-                quickshell=next(int(pid) for pid in ids if (Path('/proc')/pid/'comm').read_text().strip()=='quickshell')
+                # Arch may exec a versioned Quickshell binary. Identify the
+                # supervised lock instance by its exact configuration argument.
+                lockers = [int(pid) for pid in ids if os.fsencode(ROOT/'shell/lock.qml')
+                           in (Path('/proc')/pid/'cmdline').read_bytes().split(b'\0')]
+                self.assertEqual(len(lockers), 1, supervisor_log.read_text())
+                quickshell = lockers[0]
                 os.kill(quickshell,signal.SIGKILL)
                 wait_until(lambda: notify.read_text().count('ready')>=2 or supervisor.poll() is not None)
                 self.assertIsNone(supervisor.poll(),supervisor_log.read_text())
