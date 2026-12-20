@@ -60,6 +60,10 @@ component tokens. The right btop sidebar shares the palette-derived outline trea
 
 ## Split overview
 
+The display edges of the glass darken over tiled desktop gaps. This shading
+turns off on empty and floating-only workspaces, over fullscreen windows and
+in Niri overview. The sidebar itself stays available in overview.
+
 The network row opens connection details. Its trailing switch controls networking.
 Output and microphone have separate mute buttons beside their device names.
 Select a name or Application volumes to open Audio. Below 600 logical pixels

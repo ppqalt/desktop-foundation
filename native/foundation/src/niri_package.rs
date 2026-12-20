@@ -202,6 +202,7 @@ fn recipe(root: &Path) -> Result<String> {
         "shortcut-dispatch.patch",
         "startup-timing.patch",
         "startup-wallpaper-fade.patch",
+        "overview-strip.patch",
     ] {
         let patch = root.join("patches/niri").join(name);
         if patch.try_exists()? {

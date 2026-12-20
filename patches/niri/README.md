@@ -13,6 +13,14 @@ or extra process is involved. Package 26.04-10 includes this policy; an older
 running compositor needs a new session after package installation.
 
 
+## Wide overview previews
+
+Starting with 26.04-15, `overview-strip.patch` extends the preview background
+and rounded mask to cover visible tiles beyond the normal viewport. The
+wallpaper scales uniformly and crops vertically to fill the strip. Windows,
+input coordinates and scrolling keep their original layout. Empty workspaces
+keep their original preview size. The patch adds no offscreen render pass.
+
 ## Rounded workspace previews and fullscreen feather
 
 `overview-feather.patch` is applied after the input and shadow-stacking patches

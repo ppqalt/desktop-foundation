@@ -1,0 +1,183 @@
+diff --git a/src/layout/tests/animations.rs b/src/layout/tests/animations.rs
+index 4c53575f..74167341 100644
+--- a/src/layout/tests/animations.rs
++++ b/src/layout/tests/animations.rs
+@@ -1320,3 +1320,52 @@ fn overview_floating_drop_keeps_the_entire_window_reachable() {
+         assert!(pos.x + tile.tile_size().w <= area.loc.x + area.size.w);
+     }
+ }
++
++#[test]
++fn overview_strip_covers_overflow_without_moving_the_workspace() {
++    let mut config = Config::default();
++    config.animations.off = true;
++    config.overview.zoom = 0.25;
++    let mut layout: Layout<TestWindow> = Layout::new(Clock::with_time(Duration::ZERO), &config);
++    check_ops_on_layout(&mut layout, [Op::AddOutput(1)]);
++    for id in 1..=4 {
++        let mut params = TestWindowParams::new(id);
++        params.bbox = Rectangle::from_size((650, 600).into());
++        params.min_max_size.0.w = 650;
++        check_ops_on_layout(
++            &mut layout,
++            [
++                Op::AddWindow { params },
++                Op::Communicate(id),
++                Op::CompleteAnimations,
++            ],
++        );
++    }
++    layout.open_overview();
++    Op::CompleteAnimations.apply(&mut layout);
++    let mon = layout.active_monitor_ref().unwrap();
++    let zoom = mon.overview_zoom();
++    let mut previews = mon.workspaces_with_render_geo();
++    let (ws, geo) = previews.next().unwrap();
++    let strip = ws.overview_strip(geo, zoom);
++    assert!(
++        strip.size.w > geo.size.w,
++        "{strip:?} {geo:?} {zoom} {}",
++        format_tiles(&layout)
++    );
++    assert_eq!(strip.loc.y, geo.loc.y);
++    assert_eq!(strip.size.h, geo.size.h);
++    assert_eq!(ws.overview_strip(geo, 1.), geo);
++    for (tile, pos, visible) in ws.tiles_with_render_positions() {
++        if visible {
++            let x = geo.loc.x + pos.x * zoom;
++            assert!(strip.loc.x <= x.max(0.));
++            assert!(
++                strip.loc.x + strip.size.w
++                    >= (x + tile.animated_tile_size().w * zoom).min(ws.view_size().w)
++            );
++        }
++    }
++    let (empty, bounds) = previews.next().unwrap();
++    assert_eq!(empty.overview_strip(bounds, zoom), bounds);
++}
+diff --git a/src/layout/workspace.rs b/src/layout/workspace.rs
+index 14cc9801..a8ad01ac 100644
+--- a/src/layout/workspace.rs
++++ b/src/layout/workspace.rs
+@@ -1683,6 +1683,41 @@ impl<W: LayoutElement> Workspace<W> {
+         self.scrolling.is_active_fullscreen()
+     }
+ 
++    // Only the wallpaper and its edge mask use these bounds. Keep the
++    // scrolling origin, hit testing and workspace navigation output-sized.
++    pub fn overview_strip(
++        &self,
++        mut geo: Rectangle<f64, Logical>,
++        zoom: f64,
++    ) -> Rectangle<f64, Logical> {
++        if zoom >= 1. || zoom <= 0. {
++            return geo;
++        }
++        let mut left = geo.loc.x;
++        let mut right = left + geo.size.w;
++        let pad = self.options.layout.gaps + self.working_area.loc.x.max(0.);
++        for (tile, pos, visible) in self.tiles_with_render_positions() {
++            if !visible {
++                continue;
++            }
++            let x = geo.loc.x + pos.x * zoom;
++            let end = x + tile.animated_tile_size().w * zoom;
++            if x < geo.loc.x {
++                left = left.min(x - pad * zoom);
++            }
++            if end > geo.loc.x + geo.size.w {
++                right = right.max(end + pad * zoom);
++            }
++        }
++        if left == geo.loc.x && right == geo.loc.x + geo.size.w {
++            return geo;
++        }
++        let scale = self.scale.fractional_scale();
++        geo.loc.x = (left.max(0.) * scale).floor() / scale;
++        geo.size.w = (right.min(self.view_size.w) * scale).ceil() / scale - geo.loc.x;
++        geo
++    }
++
+     pub fn overview_feather_id(&self) -> Id {
+         self.overview_feather_id.clone()
+     }
+diff --git a/src/niri.rs b/src/niri.rs
+index 3063c49a..f22d0122 100644
+--- a/src/niri.rs
++++ b/src/niri.rs
+@@ -5253,7 +5253,7 @@ impl Niri {
+                             ctx.r(),
+                             xray,
+                             ws.overview_feather_id(),
+-                            geo,
++                            ws.overview_strip(geo, zoom),
+                             radius,
+                             if ws.overview_has_fullscreen_content() {
+                                 width
+@@ -5270,7 +5270,8 @@ impl Niri {
+             macro_rules! process {
+                 ($geo:expr) => {{
+                     &mut |elem| {
+-                        if let Some(elem) = scale_relocate_crop(elem, output_scale, zoom, $geo) {
++                        if let Some(elem) = scale_relocate_crop(elem, output_scale, zoom, $geo, 0.)
++                        {
+                             push(elem.into());
+                         }
+                     }
+@@ -5298,9 +5299,39 @@ impl Niri {
+                 let ns = Some(ws.id().get() as usize);
+                 let xray_pos = XrayPos::new(geo.loc, zoom);
+                 push_normal_from_layer!(Layer::Bottom, ns, xray_pos, process!(geo));
+-                push_normal_from_layer!(Layer::Background, ns, xray_pos, process!(geo));
++                let strip = ws.overview_strip(geo, zoom);
++                if strip == geo {
++                    push_normal_from_layer!(Layer::Background, ns, xray_pos, process!(geo));
++                    process!(geo)(ws.render_background());
++                    continue;
++                }
+ 
+-                process!(geo)(ws.render_background());
++                // Cover the complete strip with one aspect-preserving sample.
++                // Only output-sized background layers follow the wallpaper;
++                // panels, popups and other anchored surfaces keep their coordinates.
++                let cover = strip.size.w / ws.view_size().w;
++                let dy = (strip.size.h - ws.view_size().h * cover) / 2.;
++                for (mapped, bounds) in
++                    self.layers_in_render_order(&layer_map, Layer::Background, false)
++                {
++                    let loc = bounds.loc.to_f64();
++                    if bounds == Rectangle::from_size(ws.view_size().to_i32_round()) {
++                        mapped.render_normal(ctx.r(), ns, loc, xray_pos, &mut |elem| {
++                            if let Some(elem) =
++                                scale_relocate_crop(elem, output_scale, cover, strip, dy)
++                            {
++                                push(elem.into());
++                            }
++                        });
++                    } else {
++                        mapped.render_normal(ctx.r(), ns, loc, xray_pos.offset(loc), process!(geo));
++                    }
++                }
++                if let Some(elem) =
++                    scale_relocate_crop(ws.render_background(), output_scale, cover, strip, dy)
++                {
++                    push(elem.into());
++                }
+             }
+         }
+ 
+@@ -8061,10 +8092,13 @@ fn scale_relocate_crop<E: Element>(
+     output_scale: Scale<f64>,
+     zoom: f64,
+     ws_geo: Rectangle<f64, Logical>,
++    dy: f64,
+ ) -> Option<CropRenderElement<RelocateRenderElement<RescaleRenderElement<E>>>> {
+     let ws_geo = ws_geo.to_physical_precise_round(output_scale);
+     let elem = RescaleRenderElement::from_element(elem, Point::from((0, 0)), zoom);
+-    let elem = RelocateRenderElement::from_element(elem, ws_geo.loc, Relocate::Relative);
++    let mut origin = ws_geo.loc;
++    origin.y += (dy * output_scale.y).round() as i32;
++    let elem = RelocateRenderElement::from_element(elem, origin, Relocate::Relative);
+     CropRenderElement::from_element(elem, output_scale, ws_geo)
+ }
+ 

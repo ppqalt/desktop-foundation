@@ -287,6 +287,14 @@ ShellRoot {
                 fixture.check(!panel.hasTileGaps(output, [Object.assign({}, tile, {workspaceId: "2"})]), "ignore other workspaces");
                 fixture.check(!panel.hasTileGaps(output, [Object.assign({}, tile, {state: {floating: true}})]), "floating window alone leaves glass clear");
                 fixture.check(!panel.hasTileGaps(output, [tile, Object.assign({}, tile, {geometry: output.geometry})]), "fullscreen covers the gaps");
+                panel.targetScreen = {name: "DP-1"};
+                const desktop = {outputs: [Object.assign({name: "DP-1"}, output)], windows: [tile], overviewOpen: false};
+                panel.compositor = desktop;
+                fixture.check(panel.shadeGaps, "tile shading follows the active output");
+                panel.compositor = Object.assign({}, desktop, {overviewOpen: true});
+                fixture.check(!panel.shadeGaps && panel.visible && panel.snapshot().edgeShade === 0, "overview keeps Control Center without black edge shading");
+                panel.compositor = null;
+                panel.targetScreen = null;
                 const glass = panel.contentItem.children.find(c => c.topRightRadius === 14);
                 fixture.check(glass.gradient.stops.length === 3 && Array.from(glass.gradient.stops).every(stop => Math.abs(stop.color.a - .55) < 0.01), "gradient must preserve configured glass opacity");
                 details.forceActiveFocus();

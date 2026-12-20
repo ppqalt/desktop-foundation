@@ -37,7 +37,7 @@ PanelWindow {
         }
         return tiled;
     }
-    readonly property bool shadeGaps: !parked && hasTileGaps(compositor?.outputs?.find(o => o.name === root.targetScreen?.name), compositor?.windows ?? [])
+    readonly property bool shadeGaps: !parked && !compositor?.overviewOpen && hasTileGaps(compositor?.outputs?.find(o => o.name === root.targetScreen?.name), compositor?.windows ?? [])
     property bool handoff: false
     property bool superseded: false
     property bool closeReported: false
@@ -536,7 +536,7 @@ PanelWindow {
         // three display edges, keeping the inner glass and window edge clear.
         property real edgeStrength: root.shadeGaps ? 1 : 0
         Behavior on edgeStrength {
-            enabled: motion.position === 1 && !root.closing
+            enabled: motion.position === 1 && !root.closing && !root.compositor?.overviewOpen
             SurfaceAnimation {}
         }
         readonly property color edgeShadeColor: Qt.alpha(Qt.darker(baseColor, 1.65), edgeStrength * 0.78 * (1 - color.a) / 0.45)
