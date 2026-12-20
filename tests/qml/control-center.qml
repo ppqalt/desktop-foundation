@@ -280,6 +280,13 @@ ShellRoot {
                 fixture.check(pos(mic).x > pos(details).x && Math.abs(pos(mic).y - pos(details).y) < 1, "wide overview must split the devices");
                 fixture.check(pos(panel.outputVolume).y > pos(mute).y && panel.outputVolume.mapToItem(panel.contentItem, 0, 0).x < pos(mute).x && panel.outputVolume.width > 200, "slider spans the row below mute");
                 fixture.check(pos(find(panel.contentItem, "networkToggle")).x > pos(find(panel.contentItem, "networkDetails")).x, "network switch belongs at the trailing edge");
+                const output = {id: "DP-1", workspaceId: "1", geometry: {width: 2560, height: 1440}};
+                const tile = {outputId: "DP-1", workspaceId: "1", state: {floating: false}, geometry: {width: 825, height: 1380}};
+                fixture.check(!panel.hasTileGaps(output, []), "empty desktop keeps uniform glass");
+                fixture.check(panel.hasTileGaps(output, [tile]), "tiled workspace shades exposed gaps");
+                fixture.check(!panel.hasTileGaps(output, [Object.assign({}, tile, {workspaceId: "2"})]), "ignore other workspaces");
+                fixture.check(!panel.hasTileGaps(output, [Object.assign({}, tile, {state: {floating: true}})]), "floating window alone leaves glass clear");
+                fixture.check(!panel.hasTileGaps(output, [tile, Object.assign({}, tile, {geometry: output.geometry})]), "fullscreen covers the gaps");
                 const glass = panel.contentItem.children.find(c => c.topRightRadius === 14);
                 fixture.check(glass.gradient.stops.length === 3 && Array.from(glass.gradient.stops).every(stop => Math.abs(stop.color.a - .55) < 0.01), "gradient must preserve configured glass opacity");
                 details.forceActiveFocus();

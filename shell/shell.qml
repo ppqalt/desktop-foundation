@@ -226,6 +226,7 @@ ShellRoot {
         id: controlCenterLoader
         active: root.controlCenterEnabled || (root.controlCenterWarmed && !root.widgetPerformance)
         ControlCenter {
+            compositor: root.compositorBackend
             autoPresent: root.controlCenterEnabled
             retainWhileHidden: true
             wallpaperOnly: desktopSettings.settings.widgets?.wallpaper_only === true

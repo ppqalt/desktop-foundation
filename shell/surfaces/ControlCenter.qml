@@ -21,6 +21,23 @@ PanelWindow {
     property bool recordingEnabled: true
     property var recording: null
     property var targetScreen: null
+    property var compositor: null
+    // Niri reports logical window sizes but no explicit fullscreen flag.
+    function hasTileGaps(output, windows): bool {
+        if (!output?.workspaceId || !output.geometry)
+            return false;
+        let tiled = false;
+        for (const w of windows) {
+            if (w.outputId !== output.id || w.workspaceId !== output.workspaceId)
+                continue;
+            if (w.state?.fullscreen || (w.geometry?.width >= output.geometry.width && w.geometry?.height >= output.geometry.height))
+                return false;
+            if (w.state?.floating === false)
+                tiled = true;
+        }
+        return tiled;
+    }
+    readonly property bool shadeGaps: !parked && hasTileGaps(compositor?.outputs?.find(o => o.name === root.targetScreen?.name), compositor?.windows ?? [])
     property bool handoff: false
     property bool superseded: false
     property bool closeReported: false
@@ -231,6 +248,7 @@ PanelWindow {
             progress: motion.position,
             animationState: motion.phase,
             blurWidth: sidebarBlur.width,
+            edgeShade: card.edgeStrength,
             backgroundOpacity: card.color.a,
             inputWidth: sidebarInput.width,
             contentReady: contentReady,
@@ -516,7 +534,12 @@ PanelWindow {
         border.color: Qt.alpha(Material.colors.primary, 0.24)
         // Wallpaper is exposed in the compositor gaps. Feather only the
         // three display edges, keeping the inner glass and window edge clear.
-        readonly property color edgeShadeColor: Qt.alpha(Qt.darker(baseColor, 1.65), 0.78 * (1 - color.a) / 0.45)
+        property real edgeStrength: root.shadeGaps ? 1 : 0
+        Behavior on edgeStrength {
+            enabled: motion.position === 1 && !root.closing
+            SurfaceAnimation {}
+        }
+        readonly property color edgeShadeColor: Qt.alpha(Qt.darker(baseColor, 1.65), edgeStrength * 0.78 * (1 - color.a) / 0.45)
         ControlEdgeShade {
             shade: card.edgeShadeColor
             horizontal: true
