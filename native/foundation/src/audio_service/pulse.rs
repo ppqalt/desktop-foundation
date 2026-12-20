@@ -83,7 +83,7 @@ impl Pulse {
                         ListResult::Item(info) => event.push(Event::Record(
                             Kind::Output,
                             generation,
-                            Device::endpoint(
+                            Box::new(Device::endpoint(
                                 info.index,
                                 info.name.as_deref(),
                                 info.description.as_deref(),
@@ -92,7 +92,7 @@ impl Pulse {
                                     .and_then(|p| p.description.as_deref()),
                                 info.volume,
                                 info.mute,
-                            ),
+                            )),
                         )),
                         ListResult::End if complete => event.push(Event::Complete(Kind::Output)),
                         ListResult::Error => event.push(Event::QueryFailed(Kind::Output)),
@@ -111,7 +111,7 @@ impl Pulse {
                     ListResult::Item(info) => event.push(Event::Record(
                         Kind::Input,
                         generation,
-                        Device::endpoint(
+                        Box::new(Device::endpoint(
                             info.index,
                             info.name.as_deref(),
                             info.description.as_deref(),
@@ -120,7 +120,7 @@ impl Pulse {
                                 .and_then(|p| p.description.as_deref()),
                             info.volume,
                             info.mute,
-                        ),
+                        )),
                     )),
                     ListResult::End if complete => event.push(Event::Complete(Kind::Input)),
                     ListResult::Error => event.push(Event::QueryFailed(Kind::Input)),
@@ -169,7 +169,11 @@ impl Pulse {
                                 info.mute,
                             );
                             device.serial = serial;
-                            event.push(Event::Record(Kind::Application, generation, device));
+                            event.push(Event::Record(
+                                Kind::Application,
+                                generation,
+                                Box::new(device),
+                            ));
                         } else {
                             event.push(Event::Removed(Kind::Application, info.index));
                         }

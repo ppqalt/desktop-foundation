@@ -102,11 +102,13 @@ impl Device {
             && self.serial == other.serial
     }
 }
+type ResolvedRequest = (Kind, u32, Option<ChannelVolumes>, Option<bool>, bool);
+
 pub(super) enum Event {
     StateChanged,
     Changed(Facility, Operation, u32),
     Server(String, String),
-    Record(Kind, u64, Device),
+    Record(Kind, u64, Box<Device>),
     Complete(Kind),
     QueryFailed(Kind),
     Removed(Kind, u32),
@@ -410,10 +412,7 @@ impl Model {
             break;
         }
     }
-    fn resolve(
-        &self,
-        request: &Request,
-    ) -> Result<(Kind, u32, Option<ChannelVolumes>, Option<bool>, bool)> {
+    fn resolve(&self, request: &Request) -> Result<ResolvedRequest> {
         let (kind, device, percent, muted, show) = match request {
             Request::Step { delta } | Request::StepConfirmed { delta }
                 if [-3, 3].contains(delta) =>
@@ -739,7 +738,7 @@ pub fn run() -> Result<()> {
                         model.topology();
                     }
                 }
-                Event::Record(kind, generation, device) => model.record(kind, generation, device),
+                Event::Record(kind, generation, device) => model.record(kind, generation, *device),
                 Event::Complete(kind) => {
                     let ready = model.ready();
                     model.initialized |= kind.bit();

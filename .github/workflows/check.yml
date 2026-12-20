@@ -43,7 +43,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install actual compositor and QML test dependencies
-        run: pacman -Syu --needed --noconfirm python python-pillow nodejs quickshell niri weston swaylock mesa libglvnd fontconfig rust sqlite dav1d wayland dbus ttf-dejavu
+        run: pacman -Syu --needed --noconfirm python python-pillow nodejs quickshell niri weston swaylock mesa libglvnd fontconfig rust sqlite libpulse dav1d wayland dbus ttf-dejavu
       - name: Prepare unprivileged isolated test account
         run: |
           useradd --create-home df-test
