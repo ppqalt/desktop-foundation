@@ -514,6 +514,35 @@ PanelWindow {
         bottomRightRadius: root.sidebarStyle.radius
         border.width: 1
         border.color: Qt.alpha(Material.colors.primary, 0.24)
+        // Wallpaper is exposed in the compositor gaps. Feather only the
+        // three display edges, keeping the inner glass and window edge clear.
+        readonly property color edgeShadeColor: Qt.alpha(Qt.darker(baseColor, 1.65), 0.78 * (1 - color.a) / 0.45)
+        ControlEdgeShade {
+            shade: card.edgeShadeColor
+            horizontal: true
+            width: Math.min(60, parent.width)
+            height: parent.height
+            topLeftRadius: root.edgeRadius
+            bottomLeftRadius: root.edgeRadius
+        }
+        ControlEdgeShade {
+            shade: card.edgeShadeColor
+            horizontal: false
+            width: parent.width
+            height: Math.min(60, parent.height / 2)
+            topLeftRadius: root.edgeRadius
+            topRightRadius: root.sidebarStyle.radius
+        }
+        ControlEdgeShade {
+            shade: card.edgeShadeColor
+            horizontal: false
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: Math.min(60, parent.height / 2)
+            rotation: 180
+            topRightRadius: root.edgeRadius
+            topLeftRadius: root.sidebarStyle.radius
+        }
         Rectangle {
             anchors.fill: parent
             anchors.margins: -1
