@@ -101,8 +101,9 @@ ShellRoot {
             verify(details.includes("repo-one · 1 → 2"));
             verify(details.includes("repo-two · installed 2"));
             verify(details.includes("Orphans removed · unused-lib"));
-            verify(details.includes("Cache archives removed · 1.0 MiB"));
-            verify(details.includes("Snapshot 91 · Boot archive verified"));
+            verify(!details.includes("Cache archives removed"));
+            verify(!details.includes("Snapshot") && !details.includes("Boot archive"));
+            verify(row.details({recovery: {snapshot: "root:973", verified: true, boot_tested: false}}) === "");
             verify(details.includes("Reboot recommended"));
             verify(!details.includes("Services restarted"), "older reports remain readable");
             const serviceDetails = row.details(Object.assign({}, transaction, {

@@ -790,7 +790,7 @@ ShellRoot {
                 exampleCapture.actionButton.clicked();
                 const captureStopped = recordingExample.state.phase === "idle";
                 exampleMaintenance.historyButton.clicked();
-                const historyOpened = exampleMaintenance.expanded && exampleMaintenance.transactions.length === 1 && exampleMaintenance.details(exampleMaintenance.transactions[0]).includes("Boot recovery untested");
+                const historyOpened = exampleMaintenance.expanded && exampleMaintenance.transactions.length === 1 && exampleMaintenance.details(exampleMaintenance.transactions[0]).includes("niri-foundation · 26.04-12 → 26.04-13");
                 exampleMaintenance.historyButton.clicked();
                 const historyClosed = !exampleMaintenance.expanded;
                 exampleReplay.setEnabled(true);
