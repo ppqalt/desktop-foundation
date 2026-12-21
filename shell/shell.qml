@@ -162,6 +162,11 @@ ShellRoot {
     }
     readonly property ControlCenter controlCenter: controlCenterLoader.item as ControlCenter
     property bool controlCenterEnabled: false
+    readonly property bool overviewOpen: compositorBackend?.overviewOpen ?? false
+    onOverviewOpenChanged: {
+        if (overviewOpen && controlCenterEnabled)
+            controlCenter?.dismiss();
+    }
     property bool controlCenterWarmed: false
     Timer {
         interval: 250
@@ -474,10 +479,12 @@ ShellRoot {
         }
         function toggleControlCenter(style: string): void {
             root.controlCenterStyle = JSON.parse(style);
-            surfaceRouter.request("controlCenter");
+            if (!root.overviewOpen)
+                surfaceRouter.request("controlCenter");
         }
         function toggleControlCenterFast(): void {
-            surfaceRouter.request("controlCenter");
+            if (!root.overviewOpen)
+                surfaceRouter.request("controlCenter");
         }
         function toggleMonitor(): void {
             surfaceRouter.request("monitor");
