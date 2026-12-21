@@ -14,6 +14,45 @@ loader.exec_module(module)
 
 
 class BootOptimizationTests(unittest.TestCase):
+    def test_hidden_limine_menu_preserves_entries_and_defaults(self):
+        entries = '/+CachyOS\r\n//Linux\r\n    cmdline: quiet rw\r\n//Snapshots\r\n'
+        before = '# boot\r\nTIMEOUT: 5\r\nquiet: no\r\nremember_last_entry: yes\r\n'
+        old, new, rest = module.limine_header(before + entries)
+        self.assertEqual((old, rest), (before, entries))
+        self.assertEqual(new, 'timeout: 1\r\nquiet: yes\r\n# boot\r\nremember_last_entry: yes\r\n')
+        self.assertEqual(module.limine_header(new + rest), (new, new, entries))
+
+    def test_hidden_limine_menu_refuses_ambiguous_config(self):
+        for menu in ('timeout: 5', 'quiet: no\nquiet: yes\n/Linux',
+                     '/Linux\n timeout: 0', '/Linux\n path: boot():/df-unified/image'):
+            with self.assertRaises(ValueError):
+                module.limine_header(menu)
+
+    def test_quiet_restore_keeps_new_snapshots(self):
+        with patch.object(sys, 'path', [str(ROOT / 'scripts'), *sys.path]):
+            import apparmor_limine as boot
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            menu = base / 'limine.conf'
+            original = 'timeout: 4\nremember_last_entry: yes\n/Linux\n'
+            menu.write_text(original)
+            with (patch.object(module, 'STATE', base / 'state'),
+                  patch.object(boot, 'BOOT_LOCK', base / 'lock'),
+                  patch.object(boot, 'DEFAULTS', base / 'defaults'),
+                  patch.object(boot, 'discover', return_value=(menu, 'uuid', False)),
+                  patch.object(boot, 'machine_id', return_value='machine'),
+                  patch.object(boot, 'running_loader', return_value='Limine 12.11.1'),
+                  patch.object(boot, 'safe_parents'),
+                  patch.object(boot, 'protected', side_effect=lambda path: path.stat()),
+                  patch.object(boot, 'atomic', side_effect=lambda path, text, *args: path.write_text(text))):
+                module.quiet_limine('limine-quiet')
+                module.quiet_limine('limine-quiet')
+                self.assertTrue(menu.read_text().startswith('timeout: 1\nquiet: yes\n'))
+                menu.write_text(menu.read_text() + '/Snapshots\n//New\n')
+                module.quiet_limine('limine-restore')
+                self.assertEqual(menu.read_text(), original + '/Snapshots\n//New\n')
+                self.assertFalse((base / 'limine-quiet.json').exists())
+
     def test_full_timer_override_preserves_calendar_and_persistence(self):
         before = '[Unit]\nWants=network-online.target\nAfter=network-online.target\n[Timer]\nOnCalendar=daily\nRandomizedOffsetSec=10d\nPersistent=true\n[Install]\nWantedBy=timers.target\n'
         after = module.mirror_timer(before)

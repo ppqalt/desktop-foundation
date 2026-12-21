@@ -156,9 +156,59 @@ def verify_timer():
             raise ValueError('Mirror timer still waits for networking')
 
 
+def limine_header(menu):
+    entry = re.search(r'(?m)^[ \t]*/', menu)
+    if not entry or 'df-unified' in menu:
+        raise ValueError('Expected an ordinary Limine menu without a DF trial')
+    header, entries = menu[:entry.start()], menu[entry.start():]
+    directive = r'(?im)^[ \t]*(timeout|quiet)[ \t]*:[^\n]*(?:\n|$)'
+    keys = [name.lower() for name in re.findall(directive, header)]
+    if len(set(keys)) != len(keys) or re.search(directive, entries):
+        raise ValueError('Ambiguous Limine timeout or quiet directives')
+    newline = '\r\n' if '\r\n' in header else '\n'
+    updated = f'timeout: 1{newline}quiet: yes{newline}' + re.sub(directive, '', header)
+    return header, updated, entries
+
+
+def quiet_limine(action):
+    import fcntl
+    import apparmor_limine as boot
+
+    journal = STATE.parent / 'limine-quiet.json'
+    with os.fdopen(os.open(boot.BOOT_LOCK, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600), 'r+') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        path, uuid, enroll = boot.discover()
+        identity = [str(path), boot.machine_id(), uuid]
+        saved = boot.read_journal(journal, identity)
+        menu = boot.read_config(path)
+        header, updated, entries = limine_header(menu)
+        if saved and header not in (saved['original'], saved['updated']):
+            raise ValueError('Limine global settings changed externally. Review before continuing.')
+        if action == 'limine-restore':
+            if not saved:
+                return
+            updated = saved['original']
+        else:
+            version = re.match(r'(?i)^Limine (\d+)\.(\d+)', boot.running_loader())
+            if not version or tuple(map(int, version.groups())) < (12, 11):
+                raise ValueError('Cannot confirm quiet menu support in the running Limine loader')
+            if not saved and header != updated:
+                boot.atomic(journal, json.dumps(dict(version=1, identity=identity,
+                                                     original=header, updated=updated)))
+        if header != updated:
+            defaults = boot.read_config(boot.DEFAULTS, absent=True)
+            boot.finish(journal, dict(before=[defaults, menu], after=[defaults, updated + entries],
+                                      verify={}, keep=None if action == 'limine-restore' else
+                                      boot.read_journal(journal, identity)), path, enroll)
+        elif action == 'limine-restore':
+            journal.unlink()
+        print('Original Limine settings restored.' if action == 'limine-restore' else
+              'Limine quiet countdown enabled. Press any key within one second for recovery.')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['plan', 'install', 'restore', 'status', 'repair-timer'])
+    parser.add_argument('action', choices=['plan', 'install', 'restore', 'status', 'repair-timer', 'limine-quiet', 'limine-restore'])
     args = parser.parse_args()
     if args.action == 'plan':
         for path, content in plan().items():
@@ -166,6 +216,8 @@ def main():
         return
     if os.geteuid() != 0:
         parser.error('Run with sudo; authentication is required for system files')
+    if args.action.startswith('limine-'):
+        return quiet_limine(args.action)
     entry = json.loads(JOURNAL.read_text()) if JOURNAL.exists() else None
     if args.action == 'repair-timer':
         repair_timer(entry)

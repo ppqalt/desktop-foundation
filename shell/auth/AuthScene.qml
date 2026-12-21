@@ -118,9 +118,21 @@ Item {
         else restartSleep();
     }
     Component.onCompleted: {
-        entered = true;
         if (revealed) password.forceActiveFocus(Qt.OtherFocusReason);
         restartSleep();
+    }
+    // Let Qt upload the texture and render the effects behind black first.
+    // Latch once so wallpaper changes never blank an active prompt.
+    FrameAnimation {
+        running: !root.entered && root.active && root.presentationReady
+            && (!root.showBackground || background.ready)
+        onTriggered: if (currentFrame >= 3) root.entered = true;
+    }
+    Timer {
+        id: entryDeadline
+        running: root.active && root.presentationReady && !root.entered
+        interval: 1800
+        onTriggered: root.entered = true
     }
     NumberAnimation {
         id: sceneFade

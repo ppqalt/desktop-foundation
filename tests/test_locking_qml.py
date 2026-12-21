@@ -95,6 +95,7 @@ import "auth"
 ShellRoot {
  Window { id: window; visible:true; width:640; height:480
   property int step:0
+  AuthScene { id: delayed; anchors.fill:parent; presentationReady:false; enabled:false }
   AuthScene { id: login; anchors.fill:parent; authenticationVisible:true; perimeterFeedback:true; userSelection:true; accountName:"Test account" }
   LockContent { id: content; anchors.fill:parent; accountName:"Test account"
    onSubmitted: { takeResponse(); errorText="Incorrect password"; }
@@ -106,6 +107,9 @@ ShellRoot {
     if (!field) throw new Error("Missing password field");
     function check(value, message) { if (!value) throw new Error(message); }
     if (window.step===0) {
+     check(!delayed.entered && delayed.renderedPresence===0,"Presentation appeared before settings");
+     delayed.presentationReady=true;
+     check(!delayed.entered,"No warmup before fade");
      login.focusPassword(); keyboard.keyClick(Qt.Key_A);
      const loginField=keyboard.findChild(login,"lockPassword");
      check(loginField.parent.opacity===0 && loginField.parent.parent.parent.opacity===1 && keyboard.findChild(login,"lockPerimeter").visible,"Login outline or account visibility failed");
@@ -148,6 +152,7 @@ ShellRoot {
     if (window.step===6) check(keyboard.findChild(content,"authenticationFade").opacity<1,"Fade ended too early");
     if (window.step===8) {
      check(keyboard.findChild(content,"authenticationFade").opacity===1,"Fade did not finish");
+     check(delayed.entered && delayed.renderedPresence===1,"Delayed presentation stayed black");
      console.log("DF_LOCK_UI_PASS"); Qt.quit(); }
     window.step++;
    }
