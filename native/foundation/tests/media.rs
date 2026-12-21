@@ -234,3 +234,52 @@ fn video_wallpaper_frame_and_lazy_preview_decode_real_video() {
             .any(|entry| entry["video"] == true && entry["selected"] == true)
     );
 }
+
+#[test]
+fn missing_video_player_shows_a_still_instead_of_gray() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let f = Fixture::new();
+    let current = f.0.join("desktop-foundation/theme/current");
+    fs::create_dir_all(&current).unwrap();
+    let source = current.join("wallpaper.mp4");
+    ffmpeg(
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=green:s=64x36:r=10:d=1",
+            "-c:v",
+            "mpeg4",
+        ],
+        &source,
+    );
+    fs::write(
+        current.join("wallpaper.toml"),
+        format!("image = '{}'\nmode = 'fill'\n", source.display()),
+    )
+    .unwrap();
+    for tool in ["ffmpeg", "ffprobe"] {
+        symlink(format!("/usr/bin/{tool}"), f.0.join(tool)).unwrap();
+    }
+    let bg = f.0.join("swaybg");
+    fs::write(&bg, "#!/bin/sh\nprintf '%s' \"$2\" > \"$HOME/rendered\"\n").unwrap();
+    fs::set_permissions(bg, fs::Permissions::from_mode(0o700)).unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_desktop-foundationctl"))
+        .arg("--root")
+        .arg(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .args(["wallpaper", "start"])
+        .env("NIRI_SOCKET", "/tmp/fake-niri")
+        .env("HOME", &f.0)
+        .env("PATH", &f.0)
+        .env("XDG_STATE_HOME", &f.0)
+        .env("XDG_CACHE_HOME", &f.0)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let frame = fs::read_to_string(f.0.join("rendered")).unwrap();
+    assert_eq!(image::open(frame).unwrap().width(), 1280);
+}

@@ -195,14 +195,15 @@ pub fn wallpaper(root: &Path) -> Result<()> {
     }
     let image = image_path(root, &config, runtime)?;
     if crate::media::is_video(&image) {
-        let executable = env::var_os("PATH")
-            .into_iter()
-            .flat_map(|p| env::split_paths(&p).collect::<Vec<_>>())
-            .map(|p| p.join("mpvpaper"))
-            .find(|p| executable(p))
-            .ok_or_else(|| {
-                invalid("Video wallpaper requires mpvpaper; install the wallpaper dependencies")
-            })?;
+        let player = env::split_paths(&env::var_os("PATH").unwrap_or_default())
+            .map(|dir| dir.join("mpvpaper"))
+            .chain(std::iter::once(state.join("bin/mpvpaper")))
+            .find(|path| executable(path));
+        let Some(executable) = player else {
+            eprintln!("mpvpaper unavailable, displaying a still frame of the video wallpaper");
+            let frame = crate::media::video_frame(&image)?;
+            return still_wallpaper(&state, &frame, config.mode, !current.exists());
+        };
         let runtime =
             crate::state::xdg("XDG_RUNTIME_DIR", ".runtime")?.join("desktop-foundation-wallpaper");
         crate::state::private_directory(&runtime)?;
@@ -220,17 +221,21 @@ pub fn wallpaper(root: &Path) -> Result<()> {
             text_path(&image)?,
         ]);
     }
-    let executable = swaybg(&state)?;
-    if !current.exists() {
-        crate::backdrop::prepare_legacy(&image, &config.mode)?;
+    still_wallpaper(&state, &image, config.mode, !current.exists())
+}
+
+fn still_wallpaper(state: &Path, image: &Path, mode: String, legacy: bool) -> Result<()> {
+    let executable = swaybg(state)?;
+    if legacy {
+        crate::backdrop::prepare_legacy(image, &mode)?;
     }
-    let image = crate::backdrop::compatible_image(&image)?;
+    let image = crate::backdrop::compatible_image(image)?;
     process::replace(&[
         text_path(&executable)?,
         "--image".into(),
         text_path(&image)?,
         "--mode".into(),
-        config.mode,
+        mode,
     ])
 }
 
