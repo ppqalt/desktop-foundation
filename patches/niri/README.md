@@ -1,5 +1,14 @@
 # Niri-spicy for Desktop Foundation
 
+## Display library compatibility
+
+The pinned Rust bindings require libdisplay-info 0.3. The package links that
+version statically so a system upgrade to 0.4 cannot break startup. Review
+the pinned source and checksum for security updates until the bindings can
+use the distribution version again. DF checks cached binaries with the
+dynamic loader and runs the installed compositor with `--version` before
+reporting it current.
+
 ## Automatic refresh rate
 
 `highest-refresh.patch` selects the highest non-interlaced refresh rate at the

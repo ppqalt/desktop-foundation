@@ -63,6 +63,9 @@ for archive in "$package_state"/package.*/*.pkg.tar.*; do
 	grep -Fxq "pkgbuild_sha256sum = $recipe_hash" <<<"$build_info" || continue
 	identity=$(pacman -Qp "$archive" 2>/dev/null) || continue
 	[[ $identity == "niri-foundation $expected_version" ]] || continue
+	# Recipe identity alone cannot detect runtime library upgrades.
+	bsdtar -xOf "$archive" usr/bin/niri >"$work/probe" || continue
+	/usr/lib/ld-linux-x86-64.so.2 --list "$work/probe" >/dev/null 2>&1 || continue
 	printf 'Reusing completed Niri build: %s\n' "$archive" >&2
 	if $print_path; then printf '%s\n' "$archive"; else printf 'Niri package verified: %s\n' "$archive"; fi
 	exit 0

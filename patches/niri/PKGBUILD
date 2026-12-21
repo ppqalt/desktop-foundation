@@ -3,7 +3,7 @@
 # replace the compositor with a build that rejects the Foundation config.
 pkgname=niri-foundation
 pkgver=26.04
-pkgrel=14
+pkgrel=15
 pkgdesc='Niri-spicy with Desktop Foundation overview input, workspace edges and shadow fixes'
 arch=('x86_64' 'x86_64_v3')
 url='https://github.com/losnoco/niri'
@@ -13,11 +13,11 @@ license=('GPL-3.0-or-later')
 options=('!lto' '!debug')
 provides=("niri=$pkgver" 'wayland-compositor')
 conflicts=('niri')
-depends=('cairo' 'glib2' 'glibc' 'libdisplay-info>=0.3.0' 'libdrm' 'libgcc' 'libglvnd' 'libinput'
+depends=('cairo' 'glib2' 'glibc' 'libdrm' 'libgcc' 'libglvnd' 'libinput'
          'libpipewire' 'libxkbcommon' 'mesa' 'pango' 'pixman' 'seatd'
          'shaderc' 'systemd-libs' 'vulkan-icd-loader' 'wayland' 'xdg-desktop-portal-impl')
 optdepends=('vulkan-driver: Vulkan renderer (use the ICD for your GPU)')
-makedepends=('git' 'rustup' 'pkgconf' 'clang')
+makedepends=('meson' 'hwdata' 'git' 'rustup' 'pkgconf' 'clang')
 # Niri-spicy's checked-in Cargo.lock resolves both Smithay crates through
 # the sibling path patch in Cargo.toml. Pin both source trees in makepkg.
 _nirirev=1bfaa833dce073d53d9db72c2c12a77f452864eb
@@ -44,6 +44,21 @@ sha256sums=('SKIP' 'SKIP'
             '4616a878ba12718005ce73623ccff38bea2056571f602ee8411d0d3c71c29870'
             'aab09dfeb4ed5d92dc9931d49143206e7ec60d4a45adff9e6112aef0e1e0e27f')
 
+# Smithay uses libdisplay-info-sys 0.3, which excludes the 0.4 ABI.
+source+=('https://gitlab.freedesktop.org/emersion/libdisplay-info/-/archive/0.3.0/libdisplay-info-0.3.0.tar.gz')
+sha256sums+=('2b467e3336aec63819d6aca28d7310d3dc7415b2b3a3c3a5aec9d3727053c078')
+
+_build_display_info() {
+  meson setup "$srcdir/di-build" "$srcdir/libdisplay-info-0.3.0" \
+    --prefix="$srcdir/di" --libdir=lib --default-library=static --buildtype=release
+  meson install -C "$srcdir/di-build"
+}
+
+_display_env() {
+  export PKG_CONFIG_PATH="$srcdir/di/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+  export SYSTEM_DEPS_LIBDISPLAY_INFO_LINK=static
+}
+
 prepare() {
   if [[ $(git -C "$srcdir/niri" rev-parse --verify HEAD) != "$_nirirev" ||
         $(git -C "$srcdir/smithay" rev-parse --verify HEAD) != "$_smithayrev" ]]; then
@@ -67,10 +82,12 @@ prepare() {
   git apply "$srcdir/live-overview.patch"
   git apply "$srcdir/startup-timing.patch"
   git apply "$srcdir/startup-wallpaper-fade.patch"
+  _build_display_info
   cargo +1.98.1 fetch --locked
 }
 
 build() {
+  _display_env
   cd "$srcdir/niri"
   # Smithay is a sibling path dependency. Rust includes its source paths in
   # release diagnostics, even after stripping. Keep those paths independent
@@ -91,6 +108,7 @@ build() {
 }
 
 check() {
+  _display_env
   cd "$srcdir/niri"
   cargo +1.98.1 test --frozen -p niri-config --lib
   # The entire library suite includes overview lifecycle/fullscreen policy,
@@ -118,6 +136,11 @@ KDL
 }
 
 package() {
+  if readelf -d "$srcdir/niri/target/release/niri" | grep -F 'libdisplay-info.so'; then
+    echo 'Unexpected dynamic display-info dependency' >&2
+    return 1
+  fi
+  install -Dm644 "$srcdir/libdisplay-info-0.3.0/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/libdisplay-info"
   cd "$srcdir/niri"
   install -Dm755 target/release/niri "$pkgdir/usr/bin/niri"
   install -Dm755 resources/niri-session "$pkgdir/usr/bin/niri-session"

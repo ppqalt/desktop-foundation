@@ -614,6 +614,7 @@ fn install_inner(
         Duration::from_secs(5),
     )?;
     let wanted = recipe(root)?;
+    let mut runtime_failed = false;
     let mut old = read(paths)?;
     if let Some(j) = &mut old {
         verified(paths, &j.original, e)?;
@@ -636,6 +637,9 @@ fn install_inner(
                 ));
             }
             if j.recipe == wanted && provided.is_none() {
+                runtime_failed = e.capture(&args(&[text(&paths.binary)?, "--version"])).is_err();
+            }
+            if j.recipe == wanted && provided.is_none() && !runtime_failed {
                 if announce_current {
                     println!("Patched Niri is current; the active session was not restarted.");
                 }
@@ -666,7 +670,7 @@ fn install_inner(
     };
     let candidate = if let Some(path) = provided {
         retain(paths, path, false, e)?
-    } else if let Some(cached) = old.as_ref().filter(|j| j.recipe == wanted) {
+    } else if let Some(cached) = old.as_ref().filter(|j| j.recipe == wanted && !runtime_failed) {
         verified(paths, &cached.candidate, e)?;
         cached.candidate.clone()
     } else {
