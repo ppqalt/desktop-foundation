@@ -464,47 +464,6 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         )),
     }
 }
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn recovery_entries_reject_missing_originals_and_unsafe_modes() {
-        let mut entry = Entry {
-            original: None,
-            managed: hash(b"managed"),
-            backup: None,
-            original_mode: 0o644,
-            pending: None,
-        };
-        assert!(validate_entry(POLICY, &entry).is_ok());
-        entry.original_mode = 0o4777;
-        assert!(validate_entry(POLICY, &entry).is_err());
-        entry.original_mode = 0o644;
-        entry.backup = Some(PathBuf::from("/etc/shadow"));
-        assert!(validate_entry(POLICY, &entry).is_err());
-    }
-    #[test]
-    fn sleep_requires_active_locker_and_positive_readback() {
-        assert!(!secure_locker_status(
-            b"ActiveState=inactive\nStatusText=Session securely locked\n"
-        ));
-        assert!(!secure_locker_status(b"ActiveState=active\nStatusText=\n"));
-        assert!(secure_locker_status(
-            b"ActiveState=active\nStatusText=Session securely locked\n"
-        ));
-        assert!(secure_locker_status(
-            b"ActiveState=active\nStatusText=Fallback locker securely locked\n"
-        ));
-    }
-    #[test]
-    fn managed_login_preserves_the_password_greeter_and_rejects_autologin() {
-        let conventional = b"[default_session]\nuser='greeter'\ncommand='tuigreet'\n";
-        assert!(conventional_login_config(conventional).is_ok());
-        let mut automatic = conventional.to_vec();
-        automatic.extend_from_slice(b"[initial_session]\nuser='account'\ncommand='niri-session'\n");
-        assert!(conventional_login_config(&automatic).is_err());
-    }
-}
 
 /// Diagnostic entry point only. Never invoke fixture builds with administrator privileges.
 pub fn unified(root: &Path, args: &[String]) -> Result<()> {
@@ -636,4 +595,45 @@ fn trial_operation(dir: &Path, op: &str) -> Result<()> {
         return Err(invalid(format!("Unified boot operation failed ({status})")));
     }
     Ok(())
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn recovery_entries_reject_missing_originals_and_unsafe_modes() {
+        let mut entry = Entry {
+            original: None,
+            managed: hash(b"managed"),
+            backup: None,
+            original_mode: 0o644,
+            pending: None,
+        };
+        assert!(validate_entry(POLICY, &entry).is_ok());
+        entry.original_mode = 0o4777;
+        assert!(validate_entry(POLICY, &entry).is_err());
+        entry.original_mode = 0o644;
+        entry.backup = Some(PathBuf::from("/etc/shadow"));
+        assert!(validate_entry(POLICY, &entry).is_err());
+    }
+    #[test]
+    fn sleep_requires_active_locker_and_positive_readback() {
+        assert!(!secure_locker_status(
+            b"ActiveState=inactive\nStatusText=Session securely locked\n"
+        ));
+        assert!(!secure_locker_status(b"ActiveState=active\nStatusText=\n"));
+        assert!(secure_locker_status(
+            b"ActiveState=active\nStatusText=Session securely locked\n"
+        ));
+        assert!(secure_locker_status(
+            b"ActiveState=active\nStatusText=Fallback locker securely locked\n"
+        ));
+    }
+    #[test]
+    fn managed_login_preserves_the_password_greeter_and_rejects_autologin() {
+        let conventional = b"[default_session]\nuser='greeter'\ncommand='tuigreet'\n";
+        assert!(conventional_login_config(conventional).is_ok());
+        let mut automatic = conventional.to_vec();
+        automatic.extend_from_slice(b"[initial_session]\nuser='account'\ncommand='niri-session'\n");
+        assert!(conventional_login_config(&automatic).is_err());
+    }
 }

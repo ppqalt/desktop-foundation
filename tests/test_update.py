@@ -37,6 +37,8 @@ class Update(unittest.TestCase):
         self.git('config', '--global', 'url.' + self.remote.as_uri() + '.insteadOf', OFFICIAL)
         (self.root / '.gitignore').write_text('/native/*/target/\n/native/auth-wallpaper/build/\n')
         (self.root / 'profiles/default').mkdir(parents=True)
+        (self.root / "config").mkdir()
+        shutil.copy(ROOT / "config/authentication-ui.toml", self.root / "config")
         (self.root / 'profiles/default/niri.kdl').write_text('// fixture\n')
         for name in ['build-backend', 'build-nothing', 'preflight', 'deploy', 'niri', 'shell-reload', 'monitor']:
             self.script(name)
@@ -146,6 +148,13 @@ with open(os.environ['DF_UPDATE_TEST_LOG'], 'a') as f:
         return subprocess.run([str(BINARY), '--root', str(self.root), 'update', *args],
                               env={**self.env, **env}, text=True, capture_output=True, timeout=30)
 
+    def progress(self, result):
+        # Installed hosts also refresh the public greeter export.
+        lines = result.stdout.splitlines()
+        if 'Prepared public authentication wallpaper and settings' in lines:
+            lines.remove('Prepared public authentication wallpaper and settings')
+        return lines
+
     def calls(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
 
@@ -172,7 +181,7 @@ with open(os.environ['DF_UPDATE_TEST_LOG'], 'a') as f:
         before_index = self.git('diff', '--cached')
         result = self.invoke('--local')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.splitlines(), [
+        self.assertEqual(self.progress(result), [
             "Rebuilding local Desktop Foundation…",
             f"Updated main to {self.before[:12]}; local work preserved.",
         ])
@@ -222,7 +231,7 @@ with open(os.environ['DF_UPDATE_TEST_LOG'], 'a') as f:
         self.assertEqual(untracked.read_text(), 'private')
         self.assertIn('new backend', (self.root / 'native/foundation/target/release/desktop-foundationctl').read_text())
         self.assertFalse((self.state / 'update.json').exists())
-        self.assertEqual(len(result.stdout.splitlines()), 2)
+        self.assertEqual(len(self.progress(result)), 2)
         self.assertNotIn('fixture build/deploy output',result.stdout+result.stderr)
         self.assertIn('fixture build/deploy output: build-backend',(self.state/'update.log').read_text())
         self.assertEqual((self.state/'update.log').stat().st_mode & 0o777,0o600)

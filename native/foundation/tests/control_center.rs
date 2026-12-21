@@ -1,5 +1,27 @@
 //! Inert audio and network fixtures; never calls the desktop services.
-use serde_json::Value;
+use serde_json::{Value, json};
+use std::{
+    io::{BufRead, BufReader, Write},
+    os::unix::net::{UnixListener, UnixStream},
+    time::Duration,
+};
+
+fn audio_snapshot(volume: u32) -> Value {
+    json!({"audio":{"available":true,"output":"speakers","input":"mic",
+        "outputs":[{"name":"speakers","volume":volume,"muted":false}],
+        "inputs":[{"name":"mic","volume":50,"muted":false}],
+        "applications":[{"id":42,"name":"Music","serial":"100","volume":50,"muted":false},
+        {"id":43,"name":"Music","label":"Music · Game","serial":"101","volume":25,"muted":false}]}})
+}
+fn request(stream: &UnixStream) -> Value {
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(stream).read_line(&mut line).unwrap();
+    serde_json::from_str(&line).unwrap()
+}
+
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
@@ -54,7 +76,56 @@ impl Fixture {
         }
     }
     fn call(&self, args: &[&str], failure: Option<&str>) -> Output {
-        self.command(args, failure).output().unwrap()
+        let socket = self.runtime.join("desktop-foundation-audio.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let mut child = self
+            .command(args, failure)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while child.try_wait().unwrap().is_none() {
+            if std::time::Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("Control request timed out: {args:?}");
+            }
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    let message = request(&stream);
+                    let response = if failure == Some("audio")
+                        || message["percent"].as_u64().is_some_and(|p| p > 100)
+                        || (message["op"] == "stream-volume"
+                            && message["id"] == 42
+                            && message["serial"] != "100")
+                    {
+                        json!({"error":"Rejected audio request"})
+                    } else if message["op"] == "snapshot" {
+                        audio_snapshot(50)
+                    } else {
+                        writeln!(
+                            fs::OpenOptions::new()
+                                .create(true)
+                                .append(true)
+                                .open(self.base.join("requests"))
+                                .unwrap(),
+                            "{message}"
+                        )
+                        .unwrap();
+                        json!({"success":true})
+                    };
+                    writeln!(stream, "{response}").unwrap();
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(2))
+                }
+                Err(e) => panic!("{e}"),
+            }
+        }
+        fs::remove_file(socket).unwrap();
+        child.wait_with_output().unwrap()
     }
     fn command(&self, args: &[&str], failure: Option<&str>) -> Command {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -234,7 +305,7 @@ fn snapshot_handles_escaped_names_and_isolates_service_failures() {
     assert_eq!(value["network"]["devices"][0]["connection"], "Office:LAN");
     assert!(!f.calls().iter().flatten().any(|s| s.contains("password")));
     for (failed, available, unavailable) in
-        [("pactl", "network", "audio"), ("nmcli", "audio", "network")]
+        [("audio", "network", "audio"), ("nmcli", "audio", "network")]
     {
         let output = f.call(&["snapshot"], Some(failed));
         assert!(output.status.success());
@@ -247,19 +318,10 @@ fn snapshot_handles_escaped_names_and_isolates_service_failures() {
 #[test]
 fn audio_controls_route_streams_and_reject_invalid_values() {
     let f = Fixture::new();
+    f.ok(&["volume", "output", "72"]);
+    f.ok(&["volume", "input", "22"]);
+    f.ok(&["mute", "input", "on"]);
     for (args, expected) in [
-        (
-            vec!["volume", "output", "72"],
-            vec!["pactl", "set-sink-volume", "@DEFAULT_SINK@", "72%"],
-        ),
-        (
-            vec!["volume", "input", "22"],
-            vec!["pactl", "set-source-volume", "@DEFAULT_SOURCE@", "22%"],
-        ),
-        (
-            vec!["mute", "input", "on"],
-            vec!["pactl", "set-source-mute", "@DEFAULT_SOURCE@", "1"],
-        ),
         (
             vec!["select", "output", "speakers"],
             vec!["pactl", "move-sink-input", "42", "speakers"],
@@ -283,15 +345,26 @@ fn audio_controls_route_streams_and_reject_invalid_values() {
     }
     f.ok(&["stream-volume", "42", "100", "37"]);
     f.ok(&["stream-volume", "43", "101", "70"]);
-    assert!(
-        f.calls()
-            .iter()
-            .any(|v| v == &["pactl", "set-sink-input-volume", "43", "70%"])
-    );
-    assert!(
-        f.calls()
-            .iter()
-            .any(|v| v == &["pactl", "set-sink-input-volume", "42", "37%"])
+    let requests = || {
+        fs::read_to_string(f.base.join("requests"))
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .collect::<Vec<_>>()
+    };
+    let accepted = requests();
+    assert_eq!(
+        accepted,
+        json!([
+            {"op":"volume","kind":"output","percent":72},
+            {"op":"volume","kind":"input","percent":22},
+            {"op":"mute","kind":"input","enabled":true},
+            {"op":"stream-volume","id":42,"serial":"100","percent":37},
+            {"op":"stream-volume","id":43,"serial":"101","percent":70}
+        ])
+        .as_array()
+        .unwrap()
+        .clone()
     );
     assert!(
         !f.call(&["stream-volume", "42", "101", "37"], None)
@@ -307,6 +380,7 @@ fn audio_controls_route_streams_and_reject_invalid_values() {
     ] {
         assert!(!f.call(&args, None).status.success());
     }
+    assert_eq!(requests(), accepted);
     assert_eq!(f.calls(), before);
     let before = f.calls().len();
     assert!(
@@ -368,20 +442,10 @@ fn toggle_dispatches_once_without_style_or_preference_discovery() {
 }
 
 #[test]
-fn update_check_only_queries_availability_and_reports_errors() {
+fn retired_update_check_cannot_launch_legacy_package_tools() {
     let f = Fixture::new();
-    let output = f.call(&["check-updates"], None);
-    assert!(output.status.success());
-    assert!(
-        fs::read_to_string(&f.log)
-            .unwrap()
-            .contains("arch-update\t--check")
-    );
-    assert!(
-        !f.call(&["check-updates"], Some("arch-update"))
-            .status
-            .success()
-    );
+    assert!(!f.call(&["check-updates"], None).status.success());
+    assert!(f.calls().is_empty());
 }
 
 #[test]
@@ -430,28 +494,17 @@ name = pathlib.Path(sys.argv[0]).name
 args = sys.argv[1:]
 with open(base / 'calls', 'a') as log:
     log.write(name + '\t' + '\t'.join(args) + '\n')
-if args == (['subscribe'] if name == 'pactl' else ['monitor']):
+if args == ['monitor']:
     (base / (name + '.pid')).write_text(str(os.getpid()))
     with os.fdopen(os.open(base / (name + '.events'), os.O_RDWR)) as events:
         for event in events:
             if event.strip() == 'EXIT': sys.exit(0)
             print(event, end='', flush=True)
     sys.exit(0)
-if name == 'pactl' and (base / 'query-failed').exists(): sys.exit(8)
 state = json.loads((base / 'live.json').read_text())
-if name == 'pactl':
-    if args[-1] == 'info': print(json.dumps({'default_sink_name':'speakers','default_source_name':'mic'}))
-    elif args[-1] == 'sinks':
-        if (base / 'slow').exists():
-            (base / 'entered').touch()
-            time.sleep(.6)
-        print(json.dumps([{'index':1,'name':'speakers','description':'Speakers','mute':False,'volume':{'mono':{'value':state['volume'] * 65536 // 100}}}]))
-    elif args[-1] == 'sources': print('[]')
-    elif args[-1] == 'sink-inputs': print('[]')
-else:
-    if args[-1] == 'general': print(('enabled' if state['network'] else 'disabled') + ':enabled:connected:full')
-    elif args[-1] == 'status': print('enp4s0:ethernet:connected:Office')
-    elif args[-1] == 'show': print('')
+if args[-1] == 'general': print(('enabled' if state['network'] else 'disabled') + ':enabled:connected:full')
+elif args[-1] == 'status': print('enp4s0:ethernet:connected:Office')
+elif args[-1] == 'show': print('')
 "#;
 
 #[test]
@@ -476,7 +529,8 @@ fn live_state_updates_while_views_are_closed_without_idle_polling_and_recovers()
         }
     }
     let f = Fixture::new();
-    for name in ["pactl", "nmcli"] {
+    {
+        let name = "nmcli";
         fs::write(f.bin.join(name), WATCH_FAKE).unwrap();
         let path = std::ffi::CString::new(
             f.base
@@ -497,6 +551,18 @@ fn live_state_updates_while_views_are_closed_without_idle_polling_and_recovers()
         fs::rename(pending, f.base.join("live.json")).unwrap();
     };
     state(27, false);
+    let listener = UnixListener::bind(f.runtime.join("desktop-foundation-audio.sock")).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let subscribe = || {
+        let mut connection = None;
+        wait_for(|| {
+            connection = listener.accept().ok();
+            connection.is_some()
+        });
+        let stream = connection.unwrap().0;
+        assert_eq!(request(&stream), json!({"op":"subscribe"}));
+        stream
+    };
     let mut child = Watch(
         f.command(&["watch"], None)
             .env("DF_CONTROL_WATCH", &f.base)
@@ -523,6 +589,8 @@ fn live_state_updates_while_views_are_closed_without_idle_polling_and_recovers()
         rx.recv_timeout(Duration::from_secs(4))
             .expect("missing state event")
     };
+    let mut stream = subscribe();
+    writeln!(stream, "{}", audio_snapshot(27)).unwrap();
     let first = receive();
     let second = receive();
     let audio = if first.get("audio").is_some() {
@@ -537,9 +605,7 @@ fn live_state_updates_while_views_are_closed_without_idle_polling_and_recovers()
     };
     assert_eq!(audio["audio"]["outputs"][0]["volume"], 27);
     assert_eq!(network["network"]["enabled"], false);
-    for name in ["pactl", "nmcli"] {
-        wait_for(|| f.base.join(format!("{name}.pid")).exists());
-    }
+    wait_for(|| f.base.join("nmcli.pid").exists());
     let event = |name: &str, text: &str| {
         fs::OpenOptions::new()
             .read(true)
@@ -551,75 +617,35 @@ fn live_state_updates_while_views_are_closed_without_idle_polling_and_recovers()
     };
     std::thread::sleep(Duration::from_millis(80));
     let calls = f.calls();
-    event(
-        "pactl",
-        "Event 'new' on client #1\nEvent 'change' on source-output #2\n",
-    );
     std::thread::sleep(Duration::from_millis(180));
-    assert_eq!(
-        f.calls(),
-        calls,
-        "idle/client events must not query devices"
-    );
+    assert_eq!(f.calls(), calls, "idle watch must not query devices");
     state(63, true);
-    let before_volume = f.calls().len();
-    event("pactl", "Event 'change' on sink #1\n");
-    assert_eq!(receive()["audio"]["outputs"][0]["volume"], 63);
-    assert_eq!(
-        &f.calls()[before_volume..],
-        &[vec!["pactl", "--format=json", "list", "sinks"]],
-        "volume changes must not enumerate microphones or application streams"
-    );
+    let volume =
+        json!({"audioVolume":{"kind":"output","id":1,"level":63,"muted":false,"show":true}});
+    writeln!(stream, "{volume}").unwrap();
+    assert_eq!(receive()["audioVolume"], volume["audioVolume"]);
+    assert_eq!(f.calls(), calls);
     event("nmcli", "enp4s0: connected\n");
     assert_eq!(receive()["network"]["enabled"], true);
-    // A command arriving during a slow read invalidates the obsolete result.
-    fs::write(f.base.join("slow"), "").unwrap();
-    event("pactl", "Event 'change' on sink #1\n");
-    wait_for(|| f.base.join("entered").exists());
-    // A slow device query must never block the volume readout acknowledgement.
-    use std::{io::Read, os::unix::net::UnixStream};
-    let mut feedback =
-        UnixStream::connect(f.runtime.join("desktop-foundation-volume-feedback.sock")).unwrap();
-    feedback
-        .set_read_timeout(Some(Duration::from_millis(200)))
-        .unwrap();
-    feedback
-        .write_all(b"{\"version\":1,\"level\":63,\"muted\":false}\n")
-        .unwrap();
-    let mut acknowledgement = [0; 12];
-    feedback.read_exact(&mut acknowledgement).unwrap();
-    assert_eq!(&acknowledgement, b"{\"ok\":true}\n");
-    assert_eq!(receive()["volumeFeedback"]["level"], 63);
-    state(81, true);
     input.write_all(b"{\"audio_epoch\":1}\n").unwrap();
-    fs::remove_file(f.base.join("slow")).unwrap();
+    drop(stream);
+    assert_eq!(receive()["audio"]["available"], false);
+    let mut replacement = subscribe();
+    writeln!(replacement, "{}", audio_snapshot(81)).unwrap();
     let fresh = receive();
     assert_eq!(fresh["audio_epoch"], 1);
     assert_eq!(fresh["audio"]["outputs"][0]["volume"], 81);
-    // A failed read can recover even if the surviving event stream stays quiet.
-    fs::write(f.base.join("query-failed"), "").unwrap();
-    event("pactl", "Event 'change' on sink #1\n");
-    assert_eq!(receive()["audio"]["available"], false);
-    fs::remove_file(f.base.join("query-failed")).unwrap();
-    assert_eq!(receive()["audio"]["available"], true);
-    // Only the failed service goes unavailable, then its owned monitor reconnects.
-    event("pactl", "EXIT\n");
-    assert_eq!(receive()["audio"]["available"], false);
-    assert_eq!(receive()["audio"]["available"], true);
-    let pids: Vec<i32> = ["pactl", "nmcli"]
-        .iter()
-        .map(|name| {
-            fs::read_to_string(f.base.join(format!("{name}.pid")))
-                .unwrap()
-                .parse()
-                .unwrap()
-        })
-        .collect();
+    let pid: i32 = fs::read_to_string(f.base.join("nmcli.pid"))
+        .unwrap()
+        .parse()
+        .unwrap();
     drop(input); // Shell teardown, no detached subscriptions left behind.
     wait_for(|| child.0.try_wait().unwrap().is_some());
     assert!(child.0.wait().unwrap().success());
     reader.join().unwrap();
-    for pid in pids {
-        assert_eq!(unsafe { libc::kill(pid, 0) }, -1, "monitor child leaked");
-    }
+    assert_eq!(unsafe { libc::kill(pid, 0) }, -1, "monitor child leaked");
+    replacement
+        .set_read_timeout(Some(Duration::from_secs(1)))
+        .unwrap();
+    assert_eq!(std::io::Read::read(&mut replacement, &mut [0]).unwrap(), 0);
 }

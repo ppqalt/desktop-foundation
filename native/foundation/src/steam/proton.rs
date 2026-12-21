@@ -18,7 +18,7 @@ fn arch() -> Result<&'static str> {
     #[cfg(target_arch = "x86_64")]
     {
         // glibc's ISA level accounts for both CPU flags and OS-enabled vector state.
-        let out = Command::new("/usr/lib/ld-linux-x86-64.so.2")
+        let out = Command::new("/lib64/ld-linux-x86-64.so.2")
             .arg("--help")
             .env_remove("LD_PRELOAD")
             .env("LC_ALL", "C")

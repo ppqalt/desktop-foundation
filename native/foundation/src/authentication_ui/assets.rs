@@ -682,10 +682,10 @@ fn restore_activation() -> Result<()> {
     let original: Activation = serde_json::from_slice(&read_owned(&record, 0, 65536)?)?;
     let current = selector()?;
     if current.as_deref() == Some(Path::new(GREETD_UNIT)) {
-        if let Some(target) = &original.previous {
-            if target.to_string_lossy().contains('\n') {
-                return Err(invalid("Invalid saved login selector"));
-            }
+        if let Some(target) = &original.previous
+            && target.to_string_lossy().contains('\n')
+        {
+            return Err(invalid("Invalid saved login selector"));
         }
         select(original.previous.as_deref())?;
     } else if current != original.previous {
@@ -734,12 +734,11 @@ pub(super) fn restore() -> Result<()> {
         } {
             return Err(invalid("Authentication asset changed outside DF; retained"));
         }
-        if let Some(p) = &e.backup {
-            if p.parent() != Some(Path::new(DIRECTORY))
-                || Some(digest(&read_owned(p, 0, MAX_MEDIA)?)) != e.original
-            {
-                return Err(invalid("Authentication backup changed"));
-            }
+        if let Some(p) = &e.backup
+            && (p.parent() != Some(Path::new(DIRECTORY))
+                || Some(digest(&read_owned(p, 0, MAX_MEDIA)?)) != e.original)
+        {
+            return Err(invalid("Authentication backup changed"));
         }
     }
     crate::process::checked(

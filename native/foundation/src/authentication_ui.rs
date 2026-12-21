@@ -436,16 +436,15 @@ pub fn snapshot(root: &Path, stage: Stage, output: &str) -> View {
     if settings.information.username {
         information.insert("username".into(), std::env::var("USER").unwrap_or_default());
     }
-    if settings.information.maintenance || settings.information.reboot {
-        if let Ok(b) = fs::read(crate::maintenance::REPORT) {
-            if let Ok(report) = serde_json::from_slice::<crate::maintenance::Report>(&b) {
-                if settings.information.maintenance {
-                    information.insert("maintenance".into(), report.message);
-                }
-                if settings.information.reboot && report.reboot_recommended {
-                    information.insert("reboot".into(), "Reboot recommended".into());
-                }
-            }
+    if (settings.information.maintenance || settings.information.reboot)
+        && let Ok(b) = fs::read(crate::maintenance::REPORT)
+        && let Ok(report) = serde_json::from_slice::<crate::maintenance::Report>(&b)
+    {
+        if settings.information.maintenance {
+            information.insert("maintenance".into(), report.message);
+        }
+        if settings.information.reboot && report.reboot_recommended {
+            information.insert("reboot".into(), "Reboot recommended".into());
         }
     }
     View {
@@ -708,8 +707,10 @@ mod tests {
             json!({"execute":"anything"}),
             json!({"wallpaper":{"brightness":9}}),
         ] {
-            let mut d = Document::default();
-            d.lock = serde_json::from_value(patch).unwrap();
+            let d = Document {
+                lock: serde_json::from_value(patch).unwrap(),
+                ..Document::default()
+            };
             assert!(resolve(d, Stage::Lock, "").is_err());
         }
     }

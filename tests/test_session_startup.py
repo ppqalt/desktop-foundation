@@ -117,11 +117,10 @@ if 'stop' in sys.argv:
             calls = [json.loads(line) for line in log.read_text().splitlines()]
             self.assertEqual(calls[-1], ['--user', 'start', 'desktop-foundation-clipboard.service'])
 
-    def test_tray_override_keeps_other_desktops(self):
+    def test_legacy_update_tray_is_retired(self):
         text = (ROOT / 'session/autostart/arch-update-tray.desktop').read_text()
-        self.assertIn('NotShowIn=niri;', text)
-        self.assertNotIn('Hidden=true', text)
-        self.assertIn('arch-update --tray', text)
+        self.assertIn('Hidden=true', text)
+        self.assertNotIn('Exec=', text)
 
     def test_early_shortcut_waits_and_toggles_only_once(self):
         import os

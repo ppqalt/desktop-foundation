@@ -95,6 +95,7 @@ fn appearance_and_desktop_commands_validate_preferences_and_stock_recovery() {
             .arg("--root")
             .arg(&root)
             .args(args)
+            .env_remove("NIRI_SOCKET")
             .env("HOME", dir.path())
             .env("PATH", format!("{}:/usr/bin", dir.path().display()))
             .env("XDG_CONFIG_HOME", dir.path().join("config"))
@@ -147,6 +148,8 @@ fn appearance_and_desktop_commands_validate_preferences_and_stock_recovery() {
     assert_eq!(value["reducedMotion"], true);
     assert_eq!(value["oled"], true);
     let oled_render = render();
+    assert!(oled_render.contains("// DF live overview backdrop disabled for OLED\n"));
+    assert!(!oled_render.contains("overview-backdrop true;"));
     let border = oled_render
         .lines()
         .find(|line| line.trim_start().starts_with("border {"))
@@ -160,13 +163,13 @@ fn appearance_and_desktop_commands_validate_preferences_and_stock_recovery() {
         .find(|line| line.trim_start().starts_with("border {"))
         .unwrap();
     assert_eq!(
-        oled_render,
+        oled_render.replacen("// DF live overview backdrop disabled for OLED\n", "", 1),
         rendered
             .replace(normal_border, border)
             .replacen("animations {", "animations {\n    off;", 1)
             .replace(
-                "overview { workspace-corner-radius",
-                "overview { backdrop-color \"#000000\"; workspace-corner-radius"
+                "workspace-corner-radius 20;",
+                "backdrop-color \"#000000\"; workspace-corner-radius 20;"
             )
     );
     fs::remove_file(&desktop).unwrap();
