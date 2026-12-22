@@ -50,7 +50,8 @@ The covering lock surface remains opaque until the protocol unlock.
 
 The default `desktop_reveal = true` in `[lock.animation]` stages a black
 layer behind the lock after PAM succeeds. On unlock it holds black for 150 ms
-and reveals the desktop from the horizontal centerline toward the top and bottom over 800 ms. Slow frames extend the fade. The desktop receives input during this visual
+and opens a narrow horizontal band from the middle, accelerating toward the edges
+over 650 ms. Slow frames extend the fade. The desktop receives input during this visual
 transition. Reduced motion skips the reveal. Set the option to false to
 return directly to the desktop. This setting does not affect greetd.
 

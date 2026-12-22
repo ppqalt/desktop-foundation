@@ -11,6 +11,10 @@ Scope {
     signal revealFinished()
     property bool prepared: false
     property real cover: 1
+    readonly property int blackHoldMs: 150
+    readonly property int revealMs: 650
+    readonly property real initialSpread: 0.16
+    readonly property real acceleration: 1.45
     readonly property real centerCover: Math.max(0, (cover - 0.3) / 0.7)
     readonly property real rimCover: Math.min(1, cover / 0.7)
     readonly property bool running: expiry.running || prepared
@@ -35,8 +39,8 @@ Scope {
             // Let the desktop resume behind black. A delayed frame should
             // lengthen the transition instead of skipping part of the fade.
             elapsedMs += Math.min(frameTime * 1000, 20);
-            const progress = Math.max(0, Math.min(1, (elapsedMs - 150) / 800));
-            root.cover = (1 + Math.cos(Math.PI * progress)) / 2;
+            const progress = Math.max(0, Math.min(1, (elapsedMs - root.blackHoldMs) / root.revealMs));
+            root.cover = (1 + Math.cos(Math.PI * Math.pow(progress, root.acceleration))) / 2;
             if (progress >= 1) {
                 stop();
                 root.prepared = false;
@@ -65,7 +69,7 @@ Scope {
                 anchors.fill: parent
                 visible: root.prepared
                 opacity: root.rimCover
-                readonly property real spread: 0.24 + 0.76 * (1 - root.cover)
+                readonly property real spread: 1 - (1 - root.initialSpread) * root.cover
                 id: revealMask
                 gradient: Gradient {
                     GradientStop { position: 0; color: "black" }
