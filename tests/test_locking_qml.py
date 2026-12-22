@@ -65,7 +65,7 @@ ShellRoot {
     Timer { interval: 1100; running: true; onTriggered: {
         if (!(fade.cover > 0 && fade.cover < 1)) Qt.exit(6);
     } }
-    Timer { interval: 1390; running: true; onTriggered: {
+    Timer { interval: 1200; running: true; onTriggered: {
         if (!fade.running || fade.cover <= 0 || fade.completions) Qt.exit(9);
     } }
     Timer { interval: 2350; running: true; onTriggered: {
