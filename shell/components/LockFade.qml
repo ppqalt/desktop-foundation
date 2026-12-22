@@ -65,13 +65,17 @@ Scope {
                 anchors.fill: parent
                 visible: root.prepared
                 opacity: root.rimCover
+                readonly property real spread: 0.24 + 0.76 * (1 - root.cover)
+                id: revealMask
                 gradient: Gradient {
                     GradientStop { position: 0; color: "black" }
-                    GradientStop { position: 0.125; color: "#da000000" }
-                    GradientStop { position: 0.375; color: "#20000000" }
+                    GradientStop { position: 0.5 - 0.5 * revealMask.spread; color: "black" }
+                    GradientStop { position: 0.5 - 0.375 * revealMask.spread; color: "#da000000" }
+                    GradientStop { position: 0.5 - 0.125 * revealMask.spread; color: "#20000000" }
                     GradientStop { position: 0.5; color: "transparent" }
-                    GradientStop { position: 0.625; color: "#20000000" }
-                    GradientStop { position: 0.875; color: "#da000000" }
+                    GradientStop { position: 0.5 + 0.125 * revealMask.spread; color: "#20000000" }
+                    GradientStop { position: 0.5 + 0.375 * revealMask.spread; color: "#da000000" }
+                    GradientStop { position: 0.5 + 0.5 * revealMask.spread; color: "black" }
                     GradientStop { position: 1; color: "black" }
                 }
             }
