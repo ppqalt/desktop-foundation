@@ -70,6 +70,32 @@ fn wallpaper_directory(home: &Path, config: &Path) -> Result<PathBuf> {
     Ok(preferred)
 }
 
+/// Seed the picker on first install without replacing a user's same-named file.
+pub(crate) fn install_default(source: &Path) -> Result<PathBuf> {
+    let directory =
+        wallpaper_directory(&state::home()?, &state::xdg("XDG_CONFIG_HOME", ".config")?)?;
+    fs::create_dir_all(&directory)?;
+    let target = directory.join(
+        source
+            .file_name()
+            .ok_or_else(|| crate::invalid("Missing wallpaper name"))?,
+    );
+    let mut input = fs::File::open(source)?;
+    match fs::File::create_new(&target) {
+        Ok(mut output) => {
+            if let Err(error) =
+                std::io::copy(&mut input, &mut output).and_then(|_| output.sync_all())
+            {
+                let _ = fs::remove_file(&target);
+                return Err(error.into());
+            }
+            Ok(target)
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(source.to_owned()),
+        Err(error) => Err(error.into()),
+    }
+}
+
 fn preview(path: &Path, cache: &Path) -> Result<PathBuf> {
     let meta = fs::metadata(path)?;
     let mut digest = Sha256::new();

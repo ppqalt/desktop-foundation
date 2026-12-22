@@ -1,6 +1,6 @@
 # AppArmor
 
-Conventional-kernel installation installs AppArmor and enables `apparmor.service`. Kernel
+DF installs AppArmor and enables `apparmor.service`. Kernel
 activation and profile loading are separate requirements. Check both after reboot:
 
 ```sh
@@ -12,13 +12,6 @@ scripts/doctor
 
 The kernel activation file must report `Y`.
 
-## EAC policy
-
-The EAC kernel intentionally excludes AppArmor from its required LSM list.
-Installation preserves that upstream policy and does not enable AppArmor for it.
-Doctor checks this distinction without claiming full EAC readiness; use
-[boot integration verification](secure-boot.md) for that. Do not append AppArmor
-to EAC entries or apply legacy GRUB cleanup while running EAC.
 
 ## Automatic setup
 

@@ -77,11 +77,11 @@ ColumnLayout {
         const lines = (transaction.packages ?? []).map(item => item.old_version == null ? item.name + " · installed " + item.new_version : item.new_version == null ? item.name + " · removed " + item.old_version : item.name + " · " + item.old_version + " → " + item.new_version);
         if (transaction.removed_orphans?.length)
             lines.push("Orphans removed · " + transaction.removed_orphans.join(", "));
-        if (transaction.service_restarts?.restarted?.length)
-            lines.push("Services restarted · " + transaction.service_restarts.restarted.join(", "));
         const failures = transaction.service_restarts?.failed ?? {};
         for (const service of Object.keys(failures).sort())
             lines.push("Restart failed · " + service + " · " + failures[service]);
+        if (transaction.recovery?.verified === false)
+            lines.push("Recovery unverified");
         if (transaction.reboot_recommended)
             lines.push("Reboot recommended");
         if (transaction.error)

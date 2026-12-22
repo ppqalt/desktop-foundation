@@ -1,16 +1,8 @@
 # Desktop Foundation
 
-A barless CachyOS and Niri desktop with Material-inspired widgets, wallpaper colors and Rust backends.
+A barless, Rust-based desktop for CachyOS built around Niri.
 
 ## Install
-
-Fresh Standard installs prepare the EAC kernel with independent Limine/LTS snapshot recovery.
-Focused keeps the existing boot stack by default.
-CachyOS installations use [host defaults](docs/installation.md#cachyos-host-defaults)
-for gaming, performance and networking.
-Saved installation choices preserve their boot setup. Firmware steps may require a
-manual reboot and rerunning the same command. Desktop deployment can finish
-with boot verification pending; see [Secure Boot and recovery](docs/secure-boot.md).
 
 ```sh
 git clone https://github.com/ppqalt/desktop-foundation.git "$HOME/desktop-foundation"
@@ -18,14 +10,32 @@ cd "$HOME/desktop-foundation"
 ./scripts/install --standard
 ```
 
-Standard installs paru, stable Brave Origin, ChatGPT, Vesktop, GNOME utilities,
-recording/replay, firmware and patched Niri after sudo authentication. Packages
-and declared conflicts are resolved automatically. Use `./scripts/install-core`
-for Minimal or `./scripts/install-all` for the Personal/Everything profile.
-Existing login managers are preserved
-automatically. Every profile builds and installs patched Niri; your running
-session stays open and the patch activates at the next login. Stock recovery is
-retained. See [installation](docs/installation.md) for requirements and options.
+Choose one profile by replacing `--standard` in the command above.
+
+| Profile | Flag | Includes |
+| --- | --- | --- |
+| Minimal | `--minimal` or `--core` | Core desktop and terminal |
+| Focused | `--focused` | Desktop apps and a simplified interface, without Steam or recording by default |
+| Standard | `--standard` | Desktop apps, Steam, recording and firmware |
+| Everything | `--everything` or `--personal` | Personal app selection and add-ons |
+
+With no profile flag, DF uses Minimal on first install and reuses your last selection afterward.
+
+<details>
+<summary>Extras and installer options</summary>
+
+- **Extras** — Repeat `--extra NAME` for `steam`, `spicetify`, `geode`, `recording` or `brave-nightly`. Everything has its own add-ons and does not accept extras.
+- **Hardware** — `--profile NAME` or `--hardware-profile NAME`
+- **Performance** — `--performance-profile NAME` or `--performance-profile off`
+- **Niri** — `--patched-niri` or `--stock-niri`
+- **Login** — `--greeter` or `--no-greeter`
+- **Host settings** — `--host-defaults` or `--no-host-defaults`
+- **Packages** — `--no-packages` skips package operations but still builds and deploys DF.
+- **Boot** — `--clean-boot` enables optional GRUB cleanup.
+- **Preview** — `--dry-run` or `--plan` previews changes. `--check` checks prerequisites.
+- **Help** — `--help` or `-h`
+
+</details>
 
 ## Shortcuts
 
@@ -51,12 +61,3 @@ df-update
 ```
 
 [All shortcuts](docs/input-bindings.md) · [Configuration](docs/configuration.md) · [Theme](theme/README.md) · [Updates](docs/updating.md) · [Recovery](docs/recovery.md)
-
-### Automatic Lucky38 performance policy
-
-General clipboard/cache/readiness improvements ship with normal DF updates.
-The normal installer automatically selects reversible binfmt startup policy
-only for the matching Lucky38 motherboard/CPU/GPU combination. No extra command
-is required. `--performance-profile off` disables it persistently; updates preserve
-and reconcile the choice. Other hardware stays unchanged. See
-[performance policy, trade-offs and rollback](docs/lucky38-performance.md).

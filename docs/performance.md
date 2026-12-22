@@ -124,4 +124,4 @@ animation activity. See [tooling](tooling.md) for dependencies and
 [startup](startup.md) for the session service layout.
 
 The opt-in [Lucky38 performance profile](lucky38-performance.md) covers the
-EAC-compatible binfmt policy, clipboard generations, cache coalescing and readiness instrumentation.
+binfmt policy, clipboard generations, cache coalescing and readiness instrumentation.

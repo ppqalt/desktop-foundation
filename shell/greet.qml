@@ -8,6 +8,7 @@ import "auth"
 ShellRoot {
     id: root
     property var presentation: ({})
+    Timer { id: settingsDeadline; interval: 1200; running: true }
     property var accountList: []
     property int accountIndex: 0
     property string phase: "idle"
@@ -144,6 +145,7 @@ ShellRoot {
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
             AuthScene {
                 id: scene
+                presentationReady: root.presentation.schema === 1 || !settingsDeadline.running
                 anchors.fill: parent
                 settings: output.effectiveView.settings ?? ({})
                 authPalette: output.effectiveView.palette ?? defaults.palette

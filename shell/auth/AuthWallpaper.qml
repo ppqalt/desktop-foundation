@@ -9,6 +9,10 @@ Item {
     property bool sleeping: false
     property real brightnessLimit: 0.8
     readonly property bool video: wallpaper.kind === "video" && (wallpaper.url ?? "").length > 0
+    readonly property bool ready: video
+        ? (videoLoader.item?.ready ?? false) || still.status === Image.Ready
+            || videoLoader.status === Loader.Error || (videoLoader.item?.error ?? "").length > 0
+        : still.status !== Image.Loading
     readonly property bool playing: active && !sleeping && video
     Rectangle { anchors.fill: parent; color: root.wallpaper.color ?? "#000000" }
     Item {
@@ -29,6 +33,7 @@ Item {
             }
         }
         Image {
+            id: still
             anchors.fill: parent
             source: root.video ? (root.wallpaper.fallback_url ?? "") : (root.wallpaper.url ?? "")
             visible: !root.video || !videoLoader.item || !videoLoader.item.ready || videoLoader.item.error.length > 0

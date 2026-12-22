@@ -98,11 +98,6 @@ class PerformanceProfileTests(unittest.TestCase):
                 self.assertFalse(m.CONDITION.exists())
                 self.assertFalse(m.WINE.is_symlink())
 
-    def test_eac_verification_delegates_only_to_authoritative_read_only_tool(self):
-        with patch.object(m, 'hardware', return_value={}), patch.object(m, 'run', return_value='verified\n') as command:
-            m.transaction('verify-eac')
-            command.assert_called_once_with('/usr/bin/eac-status')
-
     def test_condition_keeps_other_formats_and_fails_open_on_query_errors(self):
         import subprocess
         text = m.CONDITION_TEXT.split("/bin/sh -c '", 1)[1].rsplit("'", 1)[0].replace('$$', '$').replace('%%', '%')

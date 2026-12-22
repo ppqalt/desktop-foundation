@@ -1,6 +1,8 @@
 packages = [
     "base-devel",
     "clang",
+    "meson",
+    "hwdata",
     "git",
     "rustup",
     "pkgconf",

@@ -113,6 +113,7 @@ impl Effects for Fake {
                     Ok(vec![])
                 }
             }
+            [_, "--version"] if !self.bad_validation => Ok(vec![]),
             ["niri", "msg", "action", "load-config-file"] => Ok(vec![]),
             _ => Err(invalid(format!("Unexpected fixture query: {parts:?}"))),
         }
@@ -887,4 +888,15 @@ fn vulkan_fallback_participates_in_recipe_identity_and_preserves_signed_recovery
         after.original.signature_sha256,
         before.original.signature_sha256
     );
+}
+
+
+#[test]
+fn broken_loader_invalidates_matching_installed_recipe() {
+    let mut f = Fixture::new();
+    f.install().unwrap();
+    f.e.bad_validation = true;
+    assert!(f.install().is_err());
+    assert_eq!(f.e.builds, 2);
+    assert_eq!(f.e.mutations(), 1);
 }

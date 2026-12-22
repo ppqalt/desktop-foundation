@@ -73,9 +73,6 @@ uses `sudo scripts/system-setup restore`. Changes to kernel arguments take effec
 after reboot. See [AppArmor](APPARMOR.md), [console routing](greeter-console.md) and
 [boot setup](boot-optimization.md) for each helper's requirements.
 
-For the EAC/systemd-boot profile, use the separate
-[Secure Boot and recovery workflow](secure-boot.md). Legacy GRUB restore commands
-are not an EAC conversion or certificate-recovery mechanism.
 
 ### Plymouth cleanup recovery
 

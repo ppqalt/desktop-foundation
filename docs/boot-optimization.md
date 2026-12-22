@@ -1,5 +1,21 @@
 # Boot setup and optimization
 
+## Quiet Limine startup
+
+On CachyOS with the Limine entry tool and an active Limine 12.11 or newer,
+`df-update` (including `--local`) enables quiet startup during deployment. Press any key during the hidden one-second
+countdown to reveal kernels and recovery snapshots. Try this on the first
+reboot. Firmware graphics, urgent messages and disk unlock prompts may appear.
+
+To undo it, run `sudo scripts/boot-optimize limine-restore` from the checkout. This also opts out of automatic setup until you run `sudo scripts/boot-optimize limine-quiet`. DF saves the
+original global settings and preserves current entries, including newer
+snapshots. It stops if other global settings changed since installation.
+
+The shared login and lock scene waits for the background to load and warm up
+before fading from black. A timeout keeps the prompt usable if media stalls.
+
+## GRUB
+
 The optional clean-boot path combines three helpers: `boot-setup`,
 `greeter-console-setup` when greetd is selected, and `boot-optimize`.
 
@@ -88,5 +104,5 @@ Kernel source timestamps and journal receipt timestamps are separate timelines.
 GRUB menu interaction affects loader duration; greetd's service-start timestamp
 measures service launch. See [performance](performance.md) for measurement tools.
 
-For EAC-compatible Lucky38 binfmt policy, use the independent opt-in
-[performance profile](lucky38-performance.md). Do not run the GRUB plan on EAC.
+For Lucky38 binfmt policy, use the independent opt-in
+[performance profile](lucky38-performance.md).

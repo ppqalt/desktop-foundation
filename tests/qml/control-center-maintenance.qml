@@ -102,8 +102,9 @@ ShellRoot {
             verify(details.includes("repo-two · installed 2"));
             verify(details.includes("Orphans removed · unused-lib"));
             verify(!details.includes("Cache archives removed"));
-            verify(!details.includes("Snapshot") && !details.includes("Boot archive"));
-            verify(row.details({recovery: {snapshot: "root:973", verified: true, boot_tested: false}}) === "");
+            verify(!details.includes("Snapshot"));
+            verify(!details.includes("Boot recovery untested"));
+            verify(row.details({ recovery: { verified: false } }).includes("Recovery unverified"));
             verify(details.includes("Reboot recommended"));
             verify(!details.includes("Services restarted"), "older reports remain readable");
             const serviceDetails = row.details(Object.assign({}, transaction, {
@@ -112,7 +113,7 @@ ShellRoot {
                     failed: { "failed.service": "Restart rejected" }
                 }
             }));
-            verify(serviceDetails.includes("Services restarted · example.service"));
+            verify(!serviceDetails.includes("Services restarted"));
             verify(serviceDetails.includes("Restart failed · failed.service · Restart rejected"));
             const liveReport = Object.assign({}, maintenance.report, { reboot_recommended: false });
             maintenance.accept(JSON.stringify(Object.assign({}, liveReport, { reboot_recommended: true })));

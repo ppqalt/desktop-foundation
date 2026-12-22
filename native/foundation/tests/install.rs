@@ -169,11 +169,9 @@ struct Fake {
     no_pacman: bool,
     root: bool,
     no_apparmor: bool,
-    eac: bool,
     lucky38: bool,
     bad_boot: bool,
     failure: Option<String>,
-    boot_pending: bool,
     cachyos: bool,
     dmem: bool,
     remote: bool,
@@ -190,10 +188,6 @@ impl Fake {
     }
 }
 impl Runtime for Fake {
-    fn checkpoint_command(&mut self, args: &[String]) -> Result<bool> {
-        self.command(args)?;
-        Ok(!self.boot_pending)
-    }
     fn display_manager(&self) -> Result<Option<String>> {
         Ok(self.manager.clone())
     }
@@ -256,9 +250,6 @@ impl Runtime for Fake {
     }
     fn lucky38_hardware(&self) -> bool {
         self.lucky38
-    }
-    fn eac_kernel(&self) -> bool {
-        self.eac
     }
     fn apparmor_enabled(&self) -> bool {
         !self.no_apparmor
@@ -328,7 +319,7 @@ fn cachyos_host_defaults_are_applied_without_restarting_docker_or_replacing_fire
         ],
         ..Fake::default()
     };
-    let options = f.options(&["--boot-profile", "existing", "--no-greeter"]);
+    let options = f.options(&["--no-greeter"]);
     install::execute(&f.root, &f.paths, &options, &mut r).unwrap();
     for provisioned in [
         "--cachyos-host",
@@ -400,7 +391,7 @@ fn cachyos_host_profile_can_be_omitted_and_remote_install_defers_network_policy(
         remote: true,
         ..Fake::default()
     };
-    let args = ["--boot-profile", "existing", "--no-greeter"];
+    let args = ["--no-greeter"];
     install::execute(&f.root, &f.paths, &f.options(&args), &mut r).unwrap();
     assert!(!r.named("ufw"));
     assert!(!r.named("dns"));
@@ -422,7 +413,7 @@ fn cachyos_host_defaults_enable_package_firewall_and_retry_failed_mirror_ranking
         failure: Some("cachyos-rate-mirrors.service".into()),
         ..Fake::default()
     };
-    let options = f.options(&["--boot-profile", "existing", "--no-greeter"]);
+    let options = f.options(&["--no-greeter"]);
     install::execute(&f.root, &f.paths, &options, &mut r).unwrap();
     assert!(
         r.commands
@@ -1124,83 +1115,6 @@ fn apparmor_activation_is_detected_before_any_mutation_and_rechecked_by_writer()
 }
 
 #[test]
-fn eac_install_preserves_lsm_policy_and_stops_at_firmware_checkpoint() {
-    let f = Fixture::new();
-    let mut active = Fake {
-        eac: true,
-        no_apparmor: true,
-        ..Default::default()
-    };
-    install::execute(&f.root, &f.paths, &f.options(&[]), &mut active).unwrap();
-    assert!(!active.named("apparmor-setup"));
-    assert!(active.named("plymouth-setup"));
-    assert!(
-        !active
-            .commands
-            .iter()
-            .any(|c| c.iter().any(|s| s == "apparmor.service"))
-    );
-    let mut blocked = Fake {
-        failure: Some("boot-integrate".into()),
-        ..Default::default()
-    };
-    assert!(
-        install::execute(
-            &f.root,
-            &f.paths,
-            &f.options(&["--boot-profile", "eac"]),
-            &mut blocked
-        )
-        .is_err()
-    );
-    assert!(blocked.named("boot-integrate"));
-    assert!(blocked.named("deploy"));
-    assert!(blocked.named("bootstrap"));
-    assert!(!blocked.named("apparmor-setup"));
-    assert!(
-        Options::parse(
-            &f.root,
-            &["--boot-profile".into(), "eac".into(), "--clean-boot".into()]
-        )
-        .is_err()
-    );
-}
-
-#[test]
-fn firmware_pending_keeps_desktop_installed_without_claiming_finalization() {
-    let f = Fixture::new();
-    let mut r = Fake {
-        boot_pending: true,
-        ..Default::default()
-    };
-    install::execute(
-        &f.root,
-        &f.paths,
-        &f.options(&["--boot-profile", "eac"]),
-        &mut r,
-    )
-    .unwrap();
-    let deploy = r
-        .commands
-        .iter()
-        .position(|c| c.iter().any(|arg| arg.ends_with("/deploy")))
-        .unwrap();
-    let boot = r
-        .commands
-        .iter()
-        .position(|c| c.iter().any(|arg| arg.ends_with("/boot-integrate")))
-        .unwrap();
-    assert!(deploy < boot);
-    assert!(r.commands[boot].iter().any(|arg| arg == "--desktop"));
-    assert!(
-        !r.commands
-            .iter()
-            .any(|c| c.iter().any(|arg| arg == "finalize"))
-    );
-    assert!(r.named("doctor"));
-}
-
-#[test]
 fn everything_alias_preserves_personal_compatibility_and_standard_keeps_extras_out_of_minimal() {
     let f = Fixture::new();
     assert!(f.options(&["--everything"]).personal);
@@ -1366,7 +1280,6 @@ fn focused_preserves_plymouth_and_validates_the_focused_profile() {
     )
     .unwrap();
     assert!(!r.named("plymouth-setup"));
-    assert!(!r.named("boot-integrate"));
     assert!(r.commands.iter().any(|command| {
         command[0].ends_with("/doctor") && command.iter().any(|arg| arg == "--focused")
     }));

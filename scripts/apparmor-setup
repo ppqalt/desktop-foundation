@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import shlex
 import apparmor_limine
-from boot_policy import eac_running, installed_lsms, limine_lsms
+from boot_policy import installed_lsms, limine_lsms
 
 ROOT = Path(__file__).resolve().parent.parent
 TARGET = Path('/etc/default/grub.d/60-desktop-foundation.cfg')
@@ -47,9 +47,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['check', 'install', 'restore'])
     args = parser.parse_args()
-    if args.action in ('check', 'install') and eac_running(Path('/')):
-        print('EAC kernel: preserving upstream LSM policy; AppArmor is intentionally excluded.')
-        return
     if args.action == 'check':
         enabled = Path('/sys/module/apparmor/parameters/enabled')
         if enabled.is_file() and enabled.read_text().strip() == 'Y':

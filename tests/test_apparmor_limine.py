@@ -17,7 +17,7 @@ ROOT = 'rw rootflags=subvol=/@ rd.luks.uuid=111 luks.options=discard root=/dev/m
 NORMAL = 'quiet ' + ROOT + ' acpi_osi="Windows 2020"'
 LTS = ROOT + ' lsm=landlock,lockdown,yama,bpf quiet'
 FALLBACK = ROOT + ' loglevel=5'
-EAC = ROOT + ' lsm=landlock,lockdown,yama,bpf'
+CUSTOM = ROOT + ' lsm=landlock,lockdown,yama,bpf'
 SNAPSHOT = 'ro rootflags=subvol=/@/.snapshots/42/snapshot rd.luks.uuid=111 root=/dev/mapper/encrypted'
 
 
@@ -29,7 +29,7 @@ def entry(name, options, depth='//'):
 
 MENU = ('timeout: 5\n/CachyOS\n  comment: machine-id=' + MACHINE + ' order-priority=50\n'
         + entry('linux-cachyos', NORMAL) + entry('linux-cachyos-lts', LTS)
-        + entry('linux-cachyos-lts-fallback', FALLBACK) + entry('linux-cachyos-eac', EAC)
+        + entry('linux-cachyos-lts-fallback', FALLBACK) + entry('linux-custom', CUSTOM)
         + '//Snapshots\n' + entry('linux-cachyos', SNAPSHOT, '///')
         + '/Other OS\n' + entry('linux-cachyos', 'root=UUID=foreign', '//'))
 
@@ -57,7 +57,7 @@ class LimineAppArmor(unittest.TestCase):
 
     def test_updates_only_apparmor_options_in_owned_regular_and_fallback_entries(self):
         updated, block, originals, replacements, overrides = self.plan()
-        self.assertIn(entry('linux-cachyos-eac', EAC), updated)
+        self.assertIn(entry('linux-custom', CUSTOM), updated)
         self.assertIn(entry('linux-cachyos', SNAPSHOT, '///'), updated)
         self.assertIn('/Other OS\n' + entry('linux-cachyos', 'root=UUID=foreign', '//'), updated)
         self.assertEqual(MENU.count('module_path:'), updated.count('module_path:'))

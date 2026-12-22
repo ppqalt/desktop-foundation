@@ -274,7 +274,9 @@ fn ensure_has_no_python_dependency_or_live_reloads() {
     );
     assert_eq!(
         render::read(&revision.join("metadata.json")).unwrap()["input"],
-        owner.join("wallpapers/test.png").to_string_lossy().as_ref()
+        f.path("Pictures/wallpapers/test.png")
+            .to_string_lossy()
+            .as_ref()
     );
     // A bad personal preference must fail before touching the active bundle or
     // invoking any live reload adapter (including unrelated applications).

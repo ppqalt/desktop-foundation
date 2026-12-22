@@ -10,10 +10,11 @@ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 	[[ $_nirirev =~ ^[0-9a-f]{40}$ && $_smithayrev =~ ^[0-9a-f]{40}$ ]]
 	[[ ${source[0]} == "niri::git+https://github.com/losnoco/niri.git#commit=$_nirirev" ]]
 	[[ ${source[1]} == "smithay::git+https://github.com/losnoco/smithay.git#commit=$_smithayrev" ]]
-	for ((i = 2; i < ${#source[@]}; i++)); do
+	for ((i = 2; i < ${#source[@]} - 1; i++)); do
 		patch_hash=$(sha256sum "$root/patches/niri/${source[i]}")
 		[[ ${patch_hash%% *} == "${sha256sums[i]}" ]]
 	done
+	[[ ${source[-1]} == https://gitlab.freedesktop.org/emersion/libdisplay-info/* && ${sha256sums[-1]} =~ ^[a-f0-9]{64}$ ]]
 	srcdir=/not-used
 	git() {
 		case $2 in
@@ -40,6 +41,7 @@ trap 'rm -r -- "$base"' EXIT
 	export CARGO_HOME="$base/cargo cache"
 	mkdir -p "$srcdir/niri" "$CARGO_HOME"
 	cargo() {
+		[[ $SYSTEM_DEPS_LIBDISPLAY_INFO_LINK == static && $PKG_CONFIG_PATH == "$srcdir/di/lib/pkgconfig"* ]]
 		[[ "$*" == '+1.98.1 build --frozen --release --bin niri' ]]
 		IFS=$'\x1f' read -r -a flags <<< "$CARGO_ENCODED_RUSTFLAGS"
 		[[ ${#flags[@]} == 4 ]]
@@ -80,6 +82,7 @@ mapfile -d '' builds < <(find "$base/state/desktop-foundation/niri-builds" -maxd
 # Simulate a previously completed makepkg archive with exact recipe provenance.
 cat >"$base/bin/bsdtar" <<'SH'
 #!/bin/sh
+if [ "$3" = usr/bin/niri ]; then [ "${BAD_LOADER:-}" != 1 ] || exit 0; cat /usr/bin/true; exit; fi
 printf 'pkgbuild_sha256sum = %s\n' "$RECIPE_HASH"
 SH
 chmod 700 "$base/bin/bsdtar"
@@ -87,6 +90,7 @@ RECIPE_HASH=$(sha256sum "$root/patches/niri/PKGBUILD")
 export RECIPE_HASH=${RECIPE_HASH%% *}
 reused=$(FAIL_BUILD=1 "$root/scripts/build-niri-package" --print-path)
 [[ -f $reused && $(cat "$reused") == 'fixture package' ]]
+if BAD_LOADER=1 FAIL_BUILD=1 "$root/scripts/build-niri-package" --print-path >/dev/null 2>&1; then exit 1; fi
 if BAD_IDENTITY=1 FAIL_BUILD=1 "$root/scripts/build-niri-package" --print-path >/dev/null 2>&1; then exit 1; fi
 export RECIPE_HASH=wrong-recipe
 if FAIL_BUILD=1 "$root/scripts/build-niri-package" --print-path >/dev/null 2>&1; then exit 1; fi

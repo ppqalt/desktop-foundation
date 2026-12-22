@@ -8,7 +8,7 @@ requirement to port working code or delete regression coverage.
 | Entry point | Python implementation / caller |
 | --- | --- |
 | `scripts/apparmor-setup`, `boot-optimize`, `boot-setup`, `browser-policy-setup`, `greeter-console-setup`, `plymouth-setup` | Extensionless Python policy writers; boot helpers use `boot_policy.py` |
-| `scripts/boot-integrate` | `scripts/boot_integration.py`; protected standalone boot planner/writer |
+| `scripts/boot_files.py` | Protected file operations and bounded commands for Limine configuration |
 | `scripts/performance-profile` | `scripts/performance_profile.py`; reversible privileged profile writer |
 | `scripts/brave-config` | `browser/brave/config.py`; browser provisioning, not profile resets |
 | `scripts/spotify-setup` | `scripts/spotify_setup.py`; native `check` route remains separate |
