@@ -11,6 +11,7 @@ const THEME: &str = super::greeter::ASSETS;
 const HELPER: &str = "/usr/local/libexec/desktop-foundation-auth-ui";
 const CONFIG: &str = "/etc/greetd/desktop-foundation-ui.toml";
 const SERVICE: &str = "/etc/systemd/system/greetd.service.d/40-desktop-foundation-ui.conf";
+const SERVICE_CONTENT: &[u8] = b"[Service]\nExecStart=\nExecStart=/usr/bin/greetd --config /etc/greetd/desktop-foundation-ui.toml\n";
 const SELECTOR: &str = "/etc/systemd/system/display-manager.service";
 const MAX_MEDIA: u64 = 512 * 1024 * 1024;
 const CODE: &[(&str, &str)] = &[
@@ -451,7 +452,16 @@ pub(super) fn installation_status() -> (bool, bool) {
         ]
         .iter()
         .any(|path| path.is_file()),
-        journal().is_file(),
+        // The journal lives under a root-only directory. Only the exact DF
+        // greetd drop-in may stand in for an unreadable journal during discovery.
+        // The privileged installer still verifies asset ownership and hashes.
+        match fs::metadata(journal()) {
+            Ok(meta) => meta.is_file(),
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                fs::read(SERVICE).is_ok_and(|bytes| bytes == SERVICE_CONTENT)
+            }
+            Err(_) => false,
+        },
     )
 }
 
@@ -539,7 +549,7 @@ pub(super) fn install(root: &Path) -> Result<()> {
         &fs::read(root.join("session/authentication/greeter/config.toml"))?,
         0o644,
     )?;
-    install_file(&mut entries, Path::new(SERVICE), b"[Service]\nExecStart=\nExecStart=/usr/bin/greetd --config /etc/greetd/desktop-foundation-ui.toml\n", 0o644)?;
+    install_file(&mut entries, Path::new(SERVICE), SERVICE_CONTENT, 0o644)?;
     crate::process::checked(
         &["systemctl".into(), "daemon-reload".into()],
         None,

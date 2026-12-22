@@ -119,7 +119,7 @@ ShellRoot {
      login.perimeterFeedback=false;
      check(loginField.parent.opacity===1,"Additional prompt hidden");
      login.active=false;
-     content.authenticationVisible=false; content.focusPassword();
+     check(content.authenticationVisible && field.parent.opacity===1,"Lock field hidden at idle"); content.focusPassword();
      keyboard.keyClick(Qt.Key_Backspace); keyboard.keyClick(Qt.Key_Backspace);
      check(!keyboard.findChild(content,"lockPerimeter").visible,"Empty Backspace triggered feedback");
      keyboard.keyClick(Qt.Key_A); }
@@ -127,7 +127,7 @@ ShellRoot {
      check(field.text.length===1,"Keyboard input was not delivered");
      check(field.echoMode===TextInput.Password && field.passwordMaskDelay===0,"Unmasked password");
      const pulse=keyboard.findChild(content,"lockPerimeter");
-     check(field.parent.opacity===0 && pulse.visible && pulse.role==="on_surface","Expected outline only");
+     check(field.parent.opacity===1 && pulse.visible && pulse.role==="on_surface","Expected lock bar and outline");
      keyboard.keyClick(Qt.Key_Backspace);
      check(!content.hasResponse && pulse.role==="delete" && pulse.ink.r>0.95 && pulse.ink.g<0.4 && pulse.fraction===0.125,"Delete feedback failed");
      keyboard.keyClick(Qt.Key_A);
@@ -142,7 +142,7 @@ ShellRoot {
     if (window.step===4) { check(!content.hasResponse,"Global clear failed");
      content.errorText=""; content.authenticationVisible=true; content.focusPassword();
      keyboard.keyClick(Qt.Key_A);
-     check(!content.perimeterFeedback && field.parent.opacity===1,"Login field missing");
+     check(content.perimeterFeedback && field.parent.opacity===1,"Login field missing");
      content.busy=true;
      check(!keyboard.findChild(content,"authenticationError").visible,"Unexpected busy label");
      content.finishingDuration=420; content.finishing=true;

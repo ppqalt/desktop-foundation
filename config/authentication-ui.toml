@@ -90,6 +90,6 @@ show_authentication = true
 # Fade through black into the desktop after authentication.
 desktop_reveal = true
 [lock.behaviour]
-# Set true to show the masked field instead of outline feedback.
-show_authentication = false
+# Show the same masked bar and perimeter feedback as login.
+show_authentication = true
 [monitors]

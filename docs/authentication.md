@@ -35,10 +35,9 @@ PAM uses `/etc/pam.d/desktop-foundation-lock` and the distribution's `system-aut
 policy. Passwords stay masked, are cleared after submission/cancellation/result,
 and are never sent through command lines, IPC, environment variables or logs.
 
-Login shows the masked password bar and outline feedback together. Set
-`show_authentication = false` in `[login.behaviour]` for outline-only login.
-Lock defaults to outline only. Set `show_authentication = true` in
-`[lock.behaviour]` to use the masked field instead.
+Login and lock both show the masked password bar and outline feedback. Set
+`show_authentication = false` under `[login.behaviour]` or `[lock.behaviour]`
+to use only the outline on that screen.
 Typing lights a short random stretch of the clock
 outline. Deletion flashes a wider, brighter red segment and failure flashes the entire outline.
 In outline-only mode, the masked input stays focused without showing a box or character count.
