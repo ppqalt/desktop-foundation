@@ -33,7 +33,7 @@ Scope {
             // Let the desktop resume behind black. A delayed frame should
             // lengthen the transition instead of skipping part of the fade.
             elapsedMs += Math.min(frameTime * 1000, 20);
-            const progress = Math.max(0, Math.min(1, (elapsedMs - 150) / 650));
+            const progress = Math.max(0, Math.min(1, (elapsedMs - 100) / 650));
             root.cover = (1 + Math.cos(Math.PI * progress)) / 2;
             if (progress >= 1) {
                 stop();
