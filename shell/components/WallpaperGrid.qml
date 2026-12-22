@@ -9,7 +9,12 @@ ColumnLayout {
     id: root
     required property string backend
     property bool active: true
-    property bool retainPreviews: false
+    property bool collapsible: false
+    property bool expanded: false
+    readonly property bool opened: !collapsible || expanded
+    readonly property bool ready: active && opened
+    property int firstVisible: 0
+    property int lastVisible: 0
     property var entries: []
     property string currentPath: ""
     property string requestedPath: ""
@@ -19,6 +24,7 @@ ColumnLayout {
     property bool initialized: false
     property var viewport: null
     readonly property int columnCount: 4
+    property var pendingUrls: ({})
     property var previewUrls: ({})
     property var previewFailures: ({})
     property string previewPath: ""
@@ -31,9 +37,13 @@ ColumnLayout {
         refresh();
     }
     onActiveChanged: {
+        if (!active)
+            expanded = false;
+    }
+    onReadyChanged: {
         if (!initialized)
             return;
-        if (active)
+        if (ready)
             refresh();
         else {
             inventory.running = false;
@@ -46,21 +56,23 @@ ColumnLayout {
     }
 
     function refresh(): void {
-        if (active && !inventory.running && !busy)
+        if (ready && !inventory.running && !busy)
             inventory.running = true;
     }
     function schedulePreviews(): void {
-        if (active)
+        if (ready)
             previewTimer.restart();
     }
     function loadVisiblePreview(): void {
-        if (!active || previewRequest.running || !entries.length)
+        if (!ready || previewRequest.running || !entries.length)
             return;
         const tileHeight = ((grid.width - grid.spacing * (root.columnCount - 1)) / root.columnCount) * 0.6;
         const rowHeight = tileHeight + grid.spacing;
         const offset = viewport ? grid.mapToItem(viewport, 0, 0).y : 0;
         const first = viewport ? Math.max(0, Math.floor((-offset) / rowHeight) - 1) * root.columnCount : 0;
         const last = viewport ? Math.min(entries.length, (Math.ceil((viewport.height - offset) / rowHeight) + 1) * root.columnCount) : entries.length;
+        firstVisible = first;
+        lastVisible = last;
         for (let i = first; i < last; ++i) {
             const path = entries[i].path;
             if (!previewUrls[path] && !previewFailures[path]) {
@@ -88,7 +100,7 @@ ColumnLayout {
     ControlRequest {
         id: previewRequest
         onFinished: code => {
-            if (!root.active)
+            if (!root.ready)
                 return;
             const values = Object.assign({}, code === 0 && response.url ? root.previewUrls : root.previewFailures);
             values[root.previewPath] = code === 0 && response.url ? response.url : true;
@@ -100,7 +112,7 @@ ColumnLayout {
         }
     }
     function choose(entry): void {
-        if (!active || busy)
+        if (!ready || busy)
             return;
         requestedPath = entry.path;
         clearing = entry.path === currentPath;
@@ -113,11 +125,19 @@ ColumnLayout {
         id: inventory
         command: [root.backend, "--root", Quickshell.env("DF_FOUNDATION_ROOT"), "wallpapers", "list"]
         onFinished: code => {
-            if (!root.active)
+            if (!root.ready)
                 return;
             if (code === 0 && Array.isArray(response.images)) {
                 root.entries = response.images;
                 root.currentPath = response.current || "";
+                // Keep warm previews visible while the backend checks its file cache.
+                const warm = {};
+                for (const entry of root.entries) {
+                    const url = root.previewUrls[entry.path] || root.pendingUrls[entry.path];
+                    if (url)
+                        warm[entry.path] = url;
+                }
+                root.pendingUrls = warm;
                 root.previewUrls = ({});
                 root.previewFailures = ({});
                 root.schedulePreviews();
@@ -137,151 +157,192 @@ ColumnLayout {
             root.settled();
         }
     }
-    Text {
-        text: "Wallpapers"
-        font.weight: Font.DemiBold
-        color: Material.colors.on_surface
-        font.family: Theme.typography.family
-        font.pixelSize: Material.type.titleMedium
-    }
-    Grid {
-        id: grid
+    ControlButton {
+        id: header
+        objectName: "wallpaper-disclosure"
         Layout.fillWidth: true
-        columns: root.columnCount
-        spacing: 12
-        Repeater {
-            id: tiles
-            model: root.entries
-            delegate: ControlButton {
-                id: tile
-                required property var modelData
-                required property int index
-                objectName: "wallpaper-" + index
-                width: (grid.width - grid.spacing * (root.columnCount - 1)) / root.columnCount
-                height: width * 0.6
-                enabled: root.active && !root.busy
-                readonly property bool selected: root.currentPath === modelData.path
-                readonly property bool nearViewport: {
-                    if (!root.viewport)
-                        return true;
-                    const scrollY = root.viewport.contentY;
-                    const top = tile.mapToItem(root.viewport.contentItem, 0, 0).y - scrollY;
-                    return top + height >= -height && top <= root.viewport.height + height;
-                }
-                Accessible.name: modelData.name
-                Accessible.role: Accessible.CheckBox
-                Accessible.checkable: true
-                Accessible.checked: selected
-                onClicked: root.choose(modelData)
-                Keys.onPressed: event => {
-                    if (tile.activateKey(event))
-                        return;
-                    if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
-                        return;
-                    const direction = Material.direction(event.key);
-                    if (direction) {
-                        const next = index + direction[0] + direction[1] * root.columnCount;
-                        if (next >= 0 && next < tiles.count && (!direction[0] || Math.floor(next / root.columnCount) === Math.floor(index / root.columnCount)))
-                            tiles.itemAt(next).forceActiveFocus(Qt.TabFocusReason);
-                        else if (direction[1] < 0 && index < root.columnCount)
-                            Material.moveFocus(tile, 0, -1);
-                        event.accepted = true;
+        implicitHeight: root.collapsible ? 40 : label.implicitHeight
+        enabled: root.collapsible
+        Accessible.name: "Wallpapers"
+        Accessible.expandable: root.collapsible
+        Accessible.expanded: root.opened
+        onClicked: root.expanded = !root.expanded
+        background: Rectangle {
+            radius: Material.shape.medium
+            color: "transparent"
+            border.width: header.visualFocus ? 2 : 0
+            border.color: Material.colors.primary
+        }
+        contentItem: Item {
+            Text {
+                id: label
+                anchors.verticalCenter: parent.verticalCenter
+                text: "Wallpapers"
+                font.weight: Font.DemiBold
+                color: Material.colors.on_surface
+                font.family: Theme.typography.family
+                font.pixelSize: Material.type.titleMedium
+            }
+            Text {
+                visible: root.collapsible
+                anchors.right: parent.right
+                anchors.rightMargin: 12
+                anchors.verticalCenter: parent.verticalCenter
+                text: "›"
+                font.pixelSize: 22
+                color: Material.colors.on_surface
+                rotation: root.opened ? 90 : 0
+                Behavior on rotation { NumberAnimation { duration: Material.motion.fastEffects } }
+            }
+        }
+    }
+    Item {
+        id: reveal
+        Layout.fillWidth: true
+        property real progress: root.opened ? 1 : 0
+        Behavior on progress { NumberAnimation { duration: Material.motion.fastEffects; easing.type: Easing.OutCubic } }
+        implicitHeight: grid.implicitHeight * progress
+        visible: progress > 0
+        clip: progress < 1
+        opacity: progress
+        Grid {
+            id: grid
+            width: parent.width
+            onWidthChanged: root.schedulePreviews()
+            onYChanged: root.schedulePreviews()
+            columns: root.columnCount
+            spacing: 12
+            Repeater {
+                id: tiles
+                model: reveal.visible ? root.entries : []
+                delegate: ControlButton {
+                    id: tile
+                    required property var modelData
+                    required property int index
+                    objectName: "wallpaper-" + index
+                    width: (grid.width - grid.spacing * (root.columnCount - 1)) / root.columnCount
+                    height: width * 0.6
+                    enabled: root.ready && !root.busy
+                    readonly property bool selected: root.currentPath === modelData.path
+                    readonly property bool nearViewport: index >= root.firstVisible && index < root.lastVisible
+                    Accessible.name: modelData.name
+                    Accessible.role: Accessible.CheckBox
+                    Accessible.checkable: true
+                    Accessible.checked: selected
+                    onClicked: root.choose(modelData)
+                    Keys.onPressed: event => {
+                        if (tile.activateKey(event))
+                            return;
+                        if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
+                            return;
+                        const direction = Material.direction(event.key);
+                        if (direction) {
+                            const next = index + direction[0] + direction[1] * root.columnCount;
+                            if (next >= 0 && next < tiles.count && (!direction[0] || Math.floor(next / root.columnCount) === Math.floor(index / root.columnCount)))
+                                tiles.itemAt(next).forceActiveFocus(Qt.TabFocusReason);
+                            else if (direction[1] < 0 && index < root.columnCount)
+                                Material.moveFocus(tile, 0, -1);
+                            event.accepted = true;
+                        }
                     }
-                }
-                background: Rectangle {
-                    radius: Material.shape.medium
-                    color: Material.colors.surface_container_high
-                }
-                contentItem: Item {
-                    id: preview
-                    Image {
-                        id: image
+                    background: Rectangle {
+                        radius: Material.shape.medium
+                        color: Material.colors.surface_container_high
+                    }
+                    contentItem: Item {
+                        id: preview
+                        Image {
+                            id: image
+                            anchors.fill: parent
+                            source: tile.nearViewport && !root.previewFailures[tile.modelData.path] ? root.previewUrls[tile.modelData.path] || root.pendingUrls[tile.modelData.path] || "" : ""
+                            cache: true
+                            opacity: status === Image.Ready ? 1 : 0
+                            Behavior on opacity { NumberAnimation { duration: Material.motion.fastEffects } }
+                            sourceSize.width: Math.ceil(tile.width * (Screen.devicePixelRatio || 1))
+                            sourceSize.height: Math.ceil(tile.height * (Screen.devicePixelRatio || 1))
+                            fillMode: Image.PreserveAspectCrop
+                            asynchronous: true
+                        }
+                        Text {
+                            anchors.centerIn: parent
+                            width: parent.width - 24
+                            visible: image.status === Image.Error || !!root.previewFailures[tile.modelData.path]
+                            text: tile.modelData.name
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                            color: Material.colors.on_surface
+                            font.family: Theme.typography.family
+                            font.pixelSize: Material.type.bodyMedium
+                        }
+                        StateLayer {
+                            color: Material.colors.primary
+                            pressed: tile.down
+                            hovered: tile.hovered
+                        }
+                    }
+                    Rectangle {
                         anchors.fill: parent
-                        source: (root.active || root.retainPreviews) && tile.nearViewport ? root.previewUrls[tile.modelData.path] || "" : ""
-                        sourceSize.width: Math.ceil(tile.width * (Screen.devicePixelRatio || 1))
-                        sourceSize.height: Math.ceil(tile.height * (Screen.devicePixelRatio || 1))
-                        fillMode: Image.PreserveAspectCrop
-                        asynchronous: true
+                        anchors.margins: tile.visualFocus ? -3 : 0
+                        radius: Material.shape.medium + (tile.visualFocus ? 3 : 0)
+                        color: "transparent"
+                        border.width: tile.visualFocus ? 3 : tile.selected ? 2 : 0
+                        border.color: Material.colors.primary
+                    }
+                    Rectangle {
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.margins: 8
+                        width: 28
+                        height: 28
+                        radius: 14
+                        visible: tile.selected
+                        color: Material.colors.primary
+                        ControlIcon {
+                            anchors.centerIn: parent
+                            width: 20
+                            height: 20
+                            name: "check"
+                            color: Material.colors.on_primary
+                        }
                     }
                     Text {
                         anchors.centerIn: parent
-                        width: parent.width - 24
-                        visible: image.status === Image.Error || !!root.previewFailures[tile.modelData.path]
-                        text: tile.modelData.name
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
-                        color: Material.colors.on_surface
+                        visible: root.busy && root.requestedPath === tile.modelData.path
+                        text: root.clearing ? "Clearing…" : "Applying…"
+                        color: Material.colors.on_primary_container
                         font.family: Theme.typography.family
-                        font.pixelSize: Material.type.bodyMedium
+                        font.pixelSize: Material.type.labelLarge
+                        Rectangle {
+                            anchors.fill: parent
+                            anchors.margins: -8
+                            z: -1
+                            radius: 12
+                            color: Material.colors.primary_container
+                        }
                     }
-                    StateLayer {
-                        color: Material.colors.primary
-                        pressed: tile.down
-                        hovered: tile.hovered
-                    }
-                }
-                Rectangle {
-                    anchors.fill: parent
-                    anchors.margins: tile.visualFocus ? -3 : 0
-                    radius: Material.shape.medium + (tile.visualFocus ? 3 : 0)
-                    color: "transparent"
-                    border.width: tile.visualFocus ? 3 : tile.selected ? 2 : 0
-                    border.color: Material.colors.primary
-                }
-                Rectangle {
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.margins: 8
-                    width: 28
-                    height: 28
-                    radius: 14
-                    visible: tile.selected
-                    color: Material.colors.primary
-                    ControlIcon {
-                        anchors.centerIn: parent
-                        width: 20
-                        height: 20
-                        name: "check"
-                        color: Material.colors.on_primary
-                    }
-                }
-                Text {
-                    anchors.centerIn: parent
-                    visible: root.busy && root.requestedPath === tile.modelData.path
-                    text: root.clearing ? "Clearing…" : "Applying…"
-                    color: Material.colors.on_primary_container
-                    font.family: Theme.typography.family
-                    font.pixelSize: Material.type.labelLarge
-                    Rectangle {
-                        anchors.fill: parent
-                        anchors.margins: -8
-                        z: -1
-                        radius: 12
-                        color: Material.colors.primary_container
-                    }
-                }
-                ToolTip {
-                    visible: tile.hovered
-                    delay: 600
-                    text: tile.modelData.name
-                    padding: 8
-                    background: Rectangle {
-                        radius: Material.shape.small
-                        color: Material.colors.surface_container_high
-                    }
-                    contentItem: Text {
+                    ToolTip {
+                        visible: tile.hovered
+                        delay: 600
                         text: tile.modelData.name
-                        textFormat: Text.PlainText
-                        color: Material.colors.on_surface
-                        font.family: Theme.typography.family
-                        font.pixelSize: Material.type.bodyMedium
+                        padding: 8
+                        background: Rectangle {
+                            radius: Material.shape.small
+                            color: Material.colors.surface_container_high
+                        }
+                        contentItem: Text {
+                            text: tile.modelData.name
+                            textFormat: Text.PlainText
+                            color: Material.colors.on_surface
+                            font.family: Theme.typography.family
+                            font.pixelSize: Material.type.bodyMedium
+                        }
                     }
                 }
             }
         }
     }
     Text {
-        visible: !root.loading && root.entries.length === 0
+        visible: root.ready && !root.loading && root.entries.length === 0
         text: "No wallpapers"
         color: Material.colors.on_surface_variant
         font.family: Theme.typography.family

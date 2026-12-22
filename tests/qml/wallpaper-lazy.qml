@@ -16,6 +16,7 @@ ShellRoot {
             clip: true
             WallpaperGrid {
                 id: picker
+                collapsible: true
                 width: scroll.width
                 viewport: scroll
                 backend: Quickshell.env("DF_WALLPAPER_BACKEND")
@@ -29,6 +30,14 @@ ShellRoot {
             running: true
             repeat: true
             onTriggered: {
+                if (!picker.expanded) {
+                    if (picker.loading || picker.entries.length || picker.firstTile()) {
+                        Qt.exit(1);
+                        return;
+                    }
+                    picker.expanded = true;
+                    return;
+                }
                 if (!scrolled) {
                     // This 620x200 viewport intersects two four-tile rows.
                     if (picker.entries.length !== 36 || !picker.previewUrls[picker.entries[7].path])
@@ -41,6 +50,11 @@ ShellRoot {
                     scroll.contentY = scroll.contentHeight - scroll.height;
                     scrolled = true;
                 } else if (picker.previewUrls[picker.entries[35].path]) {
+                    picker.active = false;
+                    if (picker.expanded || picker.ready) {
+                        Qt.exit(1);
+                        return;
+                    }
                     console.log("LAZY_WALLPAPER_CHECKS_PASSED");
                     Qt.quit();
                 }

@@ -252,6 +252,8 @@ PanelWindow {
             backgroundOpacity: card.color.a,
             inputWidth: sidebarInput.width,
             contentReady: contentReady,
+            wallpapersExpanded: wallpapers.opened,
+            wallpaperCount: wallpapers.entries.length,
             parked: parked,
             moving: motion.running,
             audioFresh: audioFresh,
@@ -988,7 +990,7 @@ PanelWindow {
                                 visible: root.page === "overview"
                                 WallpaperGrid {
                                     id: wallpapers
-                                    retainPreviews: root.retainWhileHidden
+                                    collapsible: !root.wallpaperOnly
                                     Layout.fillWidth: true
                                     active: !root.closing && root.contentReady && !motion.running && visible
                                     backend: root.backend
