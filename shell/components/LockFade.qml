@@ -15,8 +15,8 @@ Scope {
     readonly property int revealMs: 650
     readonly property real initialSpread: 0.16
     readonly property real acceleration: 1.45
-    readonly property real centerCover: Math.max(0, (cover - 0.3) / 0.7)
-    readonly property real rimCover: Math.min(1, cover / 0.7)
+    readonly property real centerCover: cover * cover
+    readonly property real rimCover: cover * (2 - cover)
     readonly property bool running: expiry.running || prepared
     function prepareReveal(): void {
         if (Theme.reducedMotion) return;
@@ -64,22 +64,30 @@ Scope {
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
             mask: Region {}
             color: "transparent"
-            // Keep each horizontal row uniform as the center clears first.
+            // The opaque ends extend past the output. Scale a fixed feathered
+            // gradient about the midline so the stops never move within it.
             Rectangle {
-                anchors.fill: parent
+                id: revealMask
+                anchors.centerIn: parent
+                width: parent.width
+                height: parent.height / root.initialSpread
                 visible: root.prepared
                 opacity: root.rimCover
-                readonly property real spread: 1 - (1 - root.initialSpread) * root.cover
-                id: revealMask
+                transform: Scale {
+                    origin.y: revealMask.height / 2
+                    yScale: 1 - (1 - root.initialSpread) * root.cover
+                }
                 gradient: Gradient {
                     GradientStop { position: 0; color: "black" }
-                    GradientStop { position: 0.5 - 0.5 * revealMask.spread; color: "black" }
-                    GradientStop { position: 0.5 - 0.375 * revealMask.spread; color: "#da000000" }
-                    GradientStop { position: 0.5 - 0.125 * revealMask.spread; color: "#20000000" }
+                    GradientStop { position: 0.5 - 0.5 * root.initialSpread; color: "black" }
+                    GradientStop { position: 0.5 - 0.375 * root.initialSpread; color: "#da000000" }
+                    GradientStop { position: 0.5 - 0.25 * root.initialSpread; color: "#80000000" }
+                    GradientStop { position: 0.5 - 0.125 * root.initialSpread; color: "#25000000" }
                     GradientStop { position: 0.5; color: "transparent" }
-                    GradientStop { position: 0.5 + 0.125 * revealMask.spread; color: "#20000000" }
-                    GradientStop { position: 0.5 + 0.375 * revealMask.spread; color: "#da000000" }
-                    GradientStop { position: 0.5 + 0.5 * revealMask.spread; color: "black" }
+                    GradientStop { position: 0.5 + 0.125 * root.initialSpread; color: "#25000000" }
+                    GradientStop { position: 0.5 + 0.25 * root.initialSpread; color: "#80000000" }
+                    GradientStop { position: 0.5 + 0.375 * root.initialSpread; color: "#da000000" }
+                    GradientStop { position: 0.5 + 0.5 * root.initialSpread; color: "black" }
                     GradientStop { position: 1; color: "black" }
                 }
             }
