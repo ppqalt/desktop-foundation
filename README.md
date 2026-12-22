@@ -14,15 +14,6 @@ cd "$HOME/desktop-foundation"
 ./scripts/install --standard
 ```
 
-Standard installs paru, stable Brave Origin, ChatGPT, Vesktop, GNOME utilities,
-recording/replay, firmware and patched Niri after sudo authentication. Packages
-and declared conflicts are resolved automatically. Use `./scripts/install-core`
-for Minimal or `./scripts/install-all` for the Personal/Everything profile.
-Existing login managers are preserved
-automatically. Every profile builds and installs patched Niri; your running
-session stays open and the patch activates at the next login. Stock recovery is
-retained. See [installation](docs/installation.md) for requirements and options.
-
 ## Shortcuts
 
 | Keys | Action |
