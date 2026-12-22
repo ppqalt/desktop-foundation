@@ -253,20 +253,206 @@ fn command(args: &[&str]) -> Result<()> {
     )?;
     Ok(())
 }
-fn restart_wallpaper() -> Result<()> {
-    command(&[
-        "systemctl",
-        "--user",
-        "reset-failed",
-        "desktop-foundation-wallpaper.service",
-    ])?;
-    command(&[
-        "systemctl",
-        "--user",
-        "restart",
-        "desktop-foundation-wallpaper.service",
-    ])?;
-    Ok(())
+const PRIMARY: &str = "desktop-foundation-wallpaper.service";
+const ALT: &str = "desktop-foundation-wallpaper-alt.service";
+
+fn wallpaper_layers() -> Result<std::collections::BTreeMap<String, usize>> {
+    let output = process::checked(
+        &["niri".into(), "msg".into(), "-j".into(), "layers".into()],
+        None,
+        Duration::from_secs(2),
+        true,
+    )?;
+    let layers: Vec<Value> = serde_json::from_slice(&output.stdout)?;
+    let mut counts = std::collections::BTreeMap::new();
+    for layer in layers {
+        if layer["layer"] == "Background"
+            && matches!(layer["namespace"].as_str(), Some("wallpaper" | "mpvpaper"))
+        {
+            let name = layer["output"]
+                .as_str()
+                .ok_or_else(|| invalid("Missing wallpaper output"))?;
+            *counts.entry(name.to_owned()).or_default() += 1;
+        }
+    }
+    Ok(counts)
+}
+
+fn running(unit: &str) -> Result<bool> {
+    let out = process::checked(
+        &[
+            "systemctl".into(),
+            "--user".into(),
+            "show".into(),
+            "-p".into(),
+            "ActiveState".into(),
+            "--value".into(),
+            unit.into(),
+        ],
+        None,
+        Duration::from_secs(2),
+        true,
+    )?;
+    match out.stdout.trim_ascii() {
+        b"active" => Ok(true),
+        b"inactive" | b"failed" => Ok(false),
+        _ => Err(invalid("Wallpaper service is still changing state")),
+    }
+}
+
+type Layers = std::collections::BTreeMap<String, usize>;
+
+fn covered(before: &Layers, now: &Layers) -> bool {
+    !now.is_empty()
+        && before
+            .iter()
+            .all(|(output, n)| now.get(output).is_some_and(|count| count > n))
+}
+
+fn wait_for_cover(before: &Layers, video_socket: Option<&Path>) -> Result<Layers> {
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(70));
+        if !covered(before, &wallpaper_layers()?)
+            || video_socket.is_some_and(|socket| !video_ready(socket))
+        {
+            continue;
+        }
+        // 850 ms native ease-out plus a presentation margin.
+        std::thread::sleep(Duration::from_millis(950));
+        let now = wallpaper_layers()?;
+        if covered(before, &now) && video_socket.is_none_or(video_ready) {
+            return Ok(now);
+        }
+    }
+    Err(invalid(
+        "Replacement wallpaper did not become ready on every output",
+    ))
+}
+
+fn video_ready(path: &Path) -> bool {
+    use std::io::{Read, Write};
+    let Ok(mut ipc) = std::os::unix::net::UnixStream::connect(path) else {
+        return false;
+    };
+    let timeout = Some(Duration::from_millis(150));
+    let mut buf = [0; 1024];
+    ipc.set_read_timeout(timeout).is_ok()
+        && ipc.set_write_timeout(timeout).is_ok()
+        && ipc
+            .write_all(b"{\"command\":[\"get_property\",\"video-params/w\"]}\n")
+            .is_ok()
+        && ipc
+            .read(&mut buf)
+            .ok()
+            .and_then(|n| serde_json::from_slice::<Value>(&buf[..n]).ok())
+            .is_some_and(|v| v["data"].as_u64().unwrap_or(0) > 0)
+}
+
+// mpvpaper can map a transparent surface well before decoding its first frame.
+struct Cover(std::process::Child);
+impl Drop for Cover {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn video_cover(config: &Wallpaper, dir: &Path, before: &Layers) -> Result<(Cover, Layers)> {
+    state::private_directory(dir)?;
+    let path = dir.join(format!("cover-{}.png", std::process::id()));
+    let mut file = File::create_new(&path)?;
+    let result = (|| {
+        use std::io::Write;
+        file.write_all(&crate::media::first_frame_png(&config.image)?)?;
+        let cover = Cover(
+            std::process::Command::new("swaybg")
+                .arg("-i")
+                .arg(&path)
+                .args(["-m", &config.mode])
+                .spawn()?,
+        );
+        Ok((cover, wait_for_cover(before, None)?))
+    })();
+    let _ = fs::remove_file(path);
+    result
+}
+
+// The normal login unit and a session-scoped alternate take turns. A mapped
+// layer has committed a buffer. Keep the opaque outgoing layer underneath
+// through the entire native map animation, including on slower outputs.
+fn switch_wallpaper(root: &Path, home: &Path) -> Result<()> {
+    let primary = running(PRIMARY)?;
+    let alt = running(ALT)?;
+    let selected = config(root, home)?;
+    if selected.mode == "none" {
+        if primary {
+            command(&["systemctl", "--user", "stop", PRIMARY])?;
+        }
+        if alt {
+            command(&["systemctl", "--user", "stop", ALT])?;
+        }
+        return Ok(());
+    }
+    if primary && alt {
+        return Err(invalid("Two wallpaper services already active"));
+    }
+    let before = wallpaper_layers()?;
+    let (old, new) = if primary {
+        (PRIMARY, ALT)
+    } else {
+        (ALT, PRIMARY)
+    };
+    let runtime = state::xdg("XDG_RUNTIME_DIR", ".runtime")?.join("desktop-foundation-wallpaper");
+    let (_cover, before, socket) =
+        if crate::media::is_video(&selected.image) && crate::apps::executable("mpvpaper") {
+            let (cover, mapped) = video_cover(&selected, &runtime, &before)?;
+            (
+                Some(cover),
+                mapped,
+                Some(runtime.join(if new == ALT {
+                    "mpv-alt.sock"
+                } else {
+                    "mpv.sock"
+                })),
+            )
+        } else {
+            (None, before, None)
+        };
+    if new == ALT {
+        command(&[
+            "systemd-run",
+            "--user",
+            "--collect",
+            "--unit",
+            ALT,
+            "--property=PartOf=niri.service graphical-session.target",
+            "--property=After=niri.service",
+            "--property=Restart=on-failure",
+            "--property=UMask=0077",
+            "--setenv=DF_WALLPAPER_ALT=1",
+            root.join("scripts/niri-wallpaper-start")
+                .to_str()
+                .ok_or_else(|| invalid("Invalid wallpaper launcher path"))?,
+        ])?;
+    } else {
+        command(&["systemctl", "--user", "reset-failed", PRIMARY])?;
+        command(&["systemctl", "--user", "start", PRIMARY])?;
+    }
+    let result = (|| -> Result<()> {
+        wait_for_cover(&before, socket.as_deref())?;
+        if !running(new)? {
+            return Err(invalid("Wallpaper renderer exited during fade"));
+        }
+        if primary || alt {
+            command(&["systemctl", "--user", "stop", old])?;
+        }
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = command(&["systemctl", "--user", "stop", new]);
+    }
+    result
 }
 
 fn refresh_browser_theme(root: &Path, palette: &Value) -> Result<Value> {
@@ -332,10 +518,10 @@ fn reload(root: &Path, home: &Path, wallpaper: bool, activation: Activation) -> 
         if graphical_reload_deferred(root, activation)? {
             println!("The Foundation session will load the installed theme at the next login.");
         } else {
-            if wallpaper {
-                restart_wallpaper()?;
-            }
             command(&["niri", "msg", "action", "load-config-file"])?;
+            if wallpaper {
+                switch_wallpaper(root, home)?;
+            }
             if !crate::widget_performance::suspended() {
                 shell::call(root, &["reloadTheme".into()])?;
             }
@@ -620,7 +806,8 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
             )?;
             publish_with(root, &home, &target, || {
                 if env::var_os("NIRI_SOCKET").is_some_and(|value| !value.is_empty()) {
-                    restart_wallpaper()?;
+                    command(&["niri", "msg", "action", "load-config-file"])?;
+                    switch_wallpaper(root, &home)?;
                     if !crate::widget_performance::suspended() {
                         shell::call(root, &["reloadTheme".into()])?;
                     }
@@ -700,6 +887,21 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replacement_must_cover_every_previous_output() {
+        let old = Layers::from([("A".into(), 1), ("B".into(), 1)]);
+        assert!(!covered(&old, &Layers::from([("A".into(), 3)])));
+        assert!(!covered(
+            &old,
+            &Layers::from([("A".into(), 2), ("B".into(), 1)])
+        ));
+        assert!(covered(
+            &old,
+            &Layers::from([("A".into(), 2), ("B".into(), 2)])
+        ));
+        assert!(!covered(&Layers::new(), &Layers::new()));
+    }
 
     #[test]
     fn only_a_provably_inactive_foundation_session_can_defer_install_reload() {

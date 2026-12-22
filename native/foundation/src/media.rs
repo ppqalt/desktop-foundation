@@ -41,7 +41,7 @@ pub fn probe(path: &Path) -> Result<Value> {
 }
 
 /// Decode a single frame without creating a persistent player or audio stream.
-pub fn first_frame(path: &Path) -> Result<image::DynamicImage> {
+pub(crate) fn first_frame_png(path: &Path) -> Result<Vec<u8>> {
     let file = local_file(path)?;
     let args = [
         "ffmpeg",
@@ -65,7 +65,11 @@ pub fn first_frame(path: &Path) -> Result<image::DynamicImage> {
     ]
     .map(str::to_owned);
     let output = process::checked_image(&args, Duration::from_secs(20))?;
-    image::load_from_memory_with_format(&output.stdout, image::ImageFormat::Png)
+    Ok(output.stdout)
+}
+
+pub fn first_frame(path: &Path) -> Result<image::DynamicImage> {
+    image::load_from_memory_with_format(&first_frame_png(path)?, image::ImageFormat::Png)
         .map_err(|e| invalid(format!("Media frame decode failed: {e}")))
 }
 

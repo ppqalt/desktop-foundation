@@ -436,6 +436,19 @@ pub fn session(root: &Path, paths: &deploy::Paths, r: &impl Runtime) -> Report {
             continue;
         }
         let reply = query(r, &["systemctl", "--user", "is-active", unit]);
+        let reply = if unit == "desktop-foundation-wallpaper.service" && !reply.ok() {
+            query(
+                r,
+                &[
+                    "systemctl",
+                    "--user",
+                    "is-active",
+                    "desktop-foundation-wallpaper-alt.service",
+                ],
+            )
+        } else {
+            reply
+        };
         out.check(reply.ok(), format!("{unit}: {}", reply.text), false);
     }
     let dark = query(

@@ -210,7 +210,13 @@ pub fn wallpaper(root: &Path) -> Result<()> {
         let options = format!(
             "no-config panscan={} hwdec=auto-safe loop-file=inf no-audio mute=yes input-default-bindings=no input-vo-keyboard=no stop-screensaver=no terminal=no input-ipc-server={}",
             if config.mode == "fill" { 1 } else { 0 },
-            runtime.join("mpv.sock").display()
+            runtime
+                .join(if env::var_os("DF_WALLPAPER_ALT").is_some() {
+                    "mpv-alt.sock"
+                } else {
+                    "mpv.sock"
+                })
+                .display()
         );
         return process::replace(&[
             text_path(&executable)?,
