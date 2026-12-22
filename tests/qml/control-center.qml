@@ -105,6 +105,9 @@ ShellRoot {
                 keys.keyClick(key, modifiers || Qt.NoModifier);
                 waitForPage();
             }
+            function waitForShade(value) {
+                keys.tryVerify(() => panel.snapshot().edgeShade === value, 1000);
+            }
             function waitForPage() {
                 const ticking = test.running;
                 test.stop();
@@ -293,8 +296,15 @@ ShellRoot {
                 const desktop = {outputs: [Object.assign({name: "DP-1"}, output)], windows: pair, overviewOpen: false};
                 panel.compositor = desktop;
                 fixture.check(panel.shadeGaps, "tile shading follows the active output");
+                panel.waitForShade(1);
                 panel.compositor = Object.assign({}, desktop, {overviewOpen: true});
+                fixture.check(panel.snapshot().edgeShade > 0, "overview entry must not snap the shade off");
+                panel.waitForShade(0);
                 fixture.check(!panel.shadeGaps && panel.visible && panel.snapshot().edgeShade === 0, "overview keeps Control Center without black edge shading");
+                panel.compositor = desktop;
+                fixture.check(panel.snapshot().edgeShade < 1, "overview exit must not snap the shade on");
+                panel.waitForShade(1);
+                fixture.check(panel.snapshot().edgeShade === 1, "shade returns after overview");
                 panel.compositor = null;
                 panel.targetScreen = null;
                 const glass = panel.contentItem.children.find(c => c.topRightRadius === 14);
