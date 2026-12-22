@@ -137,7 +137,7 @@ ShellRoot {
      keyboard.keyClick(Qt.Key_Return);
     }
     if (window.step===2) {
-     check(keyboard.findChild(content,"lockPerimeter").role==="error","Missing failure feedback");
+     check(!keyboard.findChild(content,"lockPerimeter").visible,"Unexpected rejection flash");
      check(content.errorText==="" && !keyboard.findChild(content,"authenticationError").visible && !content.hasResponse,"Submit/clear failed");
      keyboard.keyClick(Qt.Key_B); check(content.hasResponse,"Retry blocked"); keyboard.keyClick(Qt.Key_Escape);
     }

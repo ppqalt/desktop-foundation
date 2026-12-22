@@ -53,7 +53,7 @@ class GreetdIntegration(unittest.TestCase):
             if (root.testScene && root.account.length && root.phase === "idle" && root.testAttempts < 3) {
                 const field = driver.findChild(root.testScene, "lockPassword");
                 if (!field) throw new Error("Missing password field");
-                if (root.rejectionEpoch && (root.testScene.errorText || field.text || root.testScene.busy))
+                if (root.rejectionEpoch && (root.testScene.errorText || field.text || root.testScene.busy || driver.findChild(root.testScene, "lockPerimeter").visible))
                     throw new Error("Password retry was not silent and ready");
                 field.text = "fixture-response";
                 root.testAttempts++;

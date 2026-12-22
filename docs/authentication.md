@@ -39,7 +39,7 @@ Login and lock both show the masked password bar and outline feedback. Set
 `show_authentication = false` under `[login.behaviour]` or `[lock.behaviour]`
 to use only the outline on that screen.
 Typing lights a short random stretch of the clock
-outline. Deletion flashes a wider, brighter red segment and failure flashes the entire outline.
+outline. Deletion flashes a wider, brighter red segment. A rejected password clears silently on login and unlock.
 In outline-only mode, the masked input stays focused without showing a box or character count.
 Account selection and additional login prompts remain visible.
 

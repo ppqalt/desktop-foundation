@@ -28,7 +28,9 @@ Item {
     property int rejectionEpoch: 0
     onRejectionEpochChanged: if (rejectionEpoch > 0) {
         focusPassword();
-        pulse.flash("error");
+        hold.stop();
+        fade.stop();
+        pulse.opacity = 0;
     }
     property bool active: true
     property bool finishing: false
