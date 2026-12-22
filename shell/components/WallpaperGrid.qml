@@ -19,6 +19,7 @@ ColumnLayout {
     property string currentPath: ""
     property string requestedPath: ""
     property bool clearing: false
+    readonly property string selectedPath: requestedPath === "" ? currentPath : (clearing ? "" : requestedPath)
     readonly property bool busy: apply.running
     readonly property bool loading: inventory.running
     property bool initialized: false
@@ -114,8 +115,8 @@ ColumnLayout {
     function choose(entry): void {
         if (!ready || busy)
             return;
-        requestedPath = entry.path;
         clearing = entry.path === currentPath;
+        requestedPath = entry.path;
         root.started();
         const command = [backend, "--root", Quickshell.env("DF_FOUNDATION_ROOT"), "theme-runtime"];
         apply.command = command.concat(clearing ? ["wallpaper-clear"] : ["wallpaper", entry.path]);
@@ -223,7 +224,7 @@ ColumnLayout {
                     width: (grid.width - grid.spacing * (root.columnCount - 1)) / root.columnCount
                     height: width * 0.6
                     enabled: root.ready && !root.busy
-                    readonly property bool selected: root.currentPath === modelData.path
+                    readonly property bool selected: root.selectedPath === modelData.path
                     readonly property bool nearViewport: root.collapsible || (index >= root.firstVisible && index < root.lastVisible)
                     Accessible.name: modelData.name
                     Accessible.role: Accessible.CheckBox

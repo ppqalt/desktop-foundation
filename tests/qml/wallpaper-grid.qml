@@ -69,6 +69,7 @@ ShellRoot {
                 second.forceActiveFocus();
                 keyClick(Qt.Key_Space);
                 verify(picker.busy);
+                verify(second.selected && !first.selected);
                 picker.active = false;
                 verify(picker.busy, "closing must not cancel publication");
                 wait(180);
@@ -78,8 +79,11 @@ ShellRoot {
                 wait(40);
                 const before = picker.currentPath;
                 picker.choose(picker.entries[2]);
+                verify(find(picker, "wallpaper-2").selected);
                 wait(180);
                 compare(picker.currentPath, before);
+                compare(picker.selectedPath, before);
+                verify(!find(picker, "wallpaper-2").selected);
                 verify(window.lastError.length > 0);
                 // Empty columns stays empty when there are only two files.
                 picker.entries = picker.entries.slice(0, 2);
