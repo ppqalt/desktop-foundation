@@ -96,7 +96,7 @@ ShellRoot {
  Window { id: window; visible:true; width:640; height:480
   property int step:0
   AuthScene { id: delayed; anchors.fill:parent; presentationReady:false; enabled:false }
-  AuthScene { id: login; anchors.fill:parent; authenticationVisible:true; perimeterFeedback:true; userSelection:true; accountName:"Test account" }
+  AuthScene { id: login; anchors.fill:parent; authenticationVisible:true; perimeterFeedback:true; showPasswordField:true; userSelection:true; accountName:"Test account" }
   LockContent { id: content; anchors.fill:parent; accountName:"Test account"
    onSubmitted: { takeResponse(); errorText="Incorrect password"; }
   }
@@ -112,7 +112,10 @@ ShellRoot {
      check(!delayed.entered,"No warmup before fade");
      login.focusPassword(); keyboard.keyClick(Qt.Key_A);
      const loginField=keyboard.findChild(login,"lockPassword");
-     check(loginField.parent.opacity===0 && loginField.parent.parent.parent.opacity===1 && keyboard.findChild(login,"lockPerimeter").visible,"Login outline or account visibility failed");
+     check(loginField.parent.opacity===1 && loginField.echoMode===TextInput.Password && loginField.passwordMaskDelay===0 && loginField.parent.parent.parent.opacity===1 && keyboard.findChild(login,"lockPerimeter").visible,"Login outline or account visibility failed");
+     login.showPasswordField=false;
+     check(loginField.parent.opacity===0,"Outline-only login field visible");
+     login.showPasswordField=true;
      login.perimeterFeedback=false;
      check(loginField.parent.opacity===1,"Additional prompt hidden");
      login.active=false;

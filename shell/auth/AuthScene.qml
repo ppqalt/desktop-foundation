@@ -11,6 +11,7 @@ Item {
     property string accountName: ""
     property string errorText: ""
     property bool perimeterFeedback: false
+    property bool showPasswordField: !perimeterFeedback
     property int pulseDuration: 160
     function inputPulse(deleting: bool): void {
         pulse.flash(deleting ? "delete" : "on_surface");
@@ -321,7 +322,7 @@ Item {
                     }
                     Rectangle {
                         width: parent.width
-                        opacity: root.perimeterFeedback ? 0 : 1
+                        opacity: root.showPasswordField ? 1 : 0
                         height: root.appearance.field_height
                         radius: root.appearance.radius
                         color: Qt.alpha(root.color("surface"), root.appearance.opacity)
@@ -360,7 +361,7 @@ Item {
                             inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhHiddenText
                             maximumLength: 1024
                             HoverHandler { cursorShape: root.pointerVisible ? Qt.IBeamCursor : Qt.BlankCursor; onPointChanged: root.interacted(true) }
-                            selectByMouse: !root.perimeterFeedback
+                            selectByMouse: root.showPasswordField
                             Accessible.name: root.prompt
                             Keys.onPressed: event => {
                                 deleting = event.key === Qt.Key_Backspace || event.key === Qt.Key_Delete;

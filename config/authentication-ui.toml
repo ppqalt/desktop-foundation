@@ -85,7 +85,7 @@ muted = true
 color = "#000000"
 [boot]
 [login.behaviour]
-show_authentication = false
+show_authentication = true
 [lock.animation]
 # Fade through black into the desktop after authentication.
 desktop_reveal = true
