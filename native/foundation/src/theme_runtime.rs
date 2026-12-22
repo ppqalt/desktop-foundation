@@ -466,7 +466,14 @@ fn configure(root: &Path, selected: &str, activation: Activation) -> Result<()> 
             Duration::from_secs(120),
         )?;
         state::private_directory(&home)?;
-        let c = config(root, &home)?;
+        let mut c = config(root, &home)?;
+        if activation == Activation::FilesOnly
+            && !home.join("current/wallpaper.toml").exists()
+            && c.mode != "none"
+            && c.image.starts_with(root.join("wallpapers"))
+        {
+            c.image = crate::wallpapers::install_default(&c.image)?;
+        }
         let old = current(&home)?;
         let (p, reset) = if let Some(old) = old {
             check_owner(root, &old)?;

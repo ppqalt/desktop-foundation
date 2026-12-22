@@ -1,4 +1,2 @@
-# No renderer on fresh installations; Niri supplies its gray background.
-# The neutral swatch supplies initial palette/overview metadata only.
-image = "neutral.png"
-mode = "none"
+image = "Coastal-Cliffs-Storm-1440p140.mkv"
+mode = "fill"
