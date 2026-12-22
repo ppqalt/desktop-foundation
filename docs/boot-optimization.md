@@ -3,12 +3,11 @@
 ## Quiet Limine startup
 
 On CachyOS with the Limine entry tool and an active Limine 12.11 or newer,
-run `sudo scripts/boot-optimize limine-quiet` from the DF checkout. This
-is a separate, opt-in operation. Press any key during the hidden one-second
+`df-update` (including `--local`) enables quiet startup during deployment. Press any key during the hidden one-second
 countdown to reveal kernels and recovery snapshots. Try this on the first
 reboot. Firmware graphics, urgent messages and disk unlock prompts may appear.
 
-To undo it, run `sudo scripts/boot-optimize limine-restore`. DF saves the
+To undo it, run `sudo scripts/boot-optimize limine-restore` from the checkout. This also opts out of automatic setup until you run `sudo scripts/boot-optimize limine-quiet`. DF saves the
 original global settings and preserves current entries, including newer
 snapshots. It stops if other global settings changed since installation.
 

@@ -45,11 +45,12 @@ class BootOptimizationTests(unittest.TestCase):
                   patch.object(boot, 'safe_parents'),
                   patch.object(boot, 'protected', side_effect=lambda path: path.stat()),
                   patch.object(boot, 'atomic', side_effect=lambda path, text, *args: path.write_text(text))):
-                module.quiet_limine('limine-quiet')
-                module.quiet_limine('limine-quiet')
+                module.quiet_limine('limine-update')
+                module.quiet_limine('limine-update')
                 self.assertTrue(menu.read_text().startswith('timeout: 1\nquiet: yes\n'))
                 menu.write_text(menu.read_text() + '/Snapshots\n//New\n')
                 module.quiet_limine('limine-restore')
+                module.quiet_limine('limine-update')
                 self.assertEqual(menu.read_text(), original + '/Snapshots\n//New\n')
                 self.assertFalse((base / 'limine-quiet.json').exists())
 

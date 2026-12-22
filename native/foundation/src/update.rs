@@ -378,6 +378,20 @@ impl Drop for Staging {
         }
     }
 }
+fn reconcile_limine(root: &Path) -> Result<()> {
+    let helper = root.join("scripts/boot-optimize");
+    if !helper.is_file() || !Path::new("/usr/bin/limine-entry-tool").is_file() {
+        return Ok(());
+    }
+    let status = std::process::Command::new(helper)
+        .arg("limine-update")
+        .status()?;
+    if !status.success() {
+        return Err(invalid(format!("Limine setup exited with {status}")));
+    }
+    Ok(())
+}
+
 fn reconcile_dns(root: &Path) -> Result<()> {
     let status = std::process::Command::new(root.join(BINARIES[0]))
         .arg("--root")
@@ -1053,6 +1067,10 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         }
         crate::maintenance::update(&root, &home)?;
         crate::authentication_ui::refresh(&root, &home)?;
+        if let Err(error) = reconcile_limine(&root) {
+            eprintln!("Desktop deployed; quiet Limine setup needs attention: {error}");
+            writeln!(&log, "Quiet Limine setup needs attention: {error}")?;
+        }
         phase = "component reload";
         let compositor_after = compositor_config_digest(&home);
         let compositor_changed =

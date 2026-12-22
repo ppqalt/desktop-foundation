@@ -77,17 +77,11 @@ ColumnLayout {
         const lines = (transaction.packages ?? []).map(item => item.old_version == null ? item.name + " · installed " + item.new_version : item.new_version == null ? item.name + " · removed " + item.old_version : item.name + " · " + item.old_version + " → " + item.new_version);
         if (transaction.removed_orphans?.length)
             lines.push("Orphans removed · " + transaction.removed_orphans.join(", "));
-        if (transaction.cache_bytes_reclaimed > 0)
-            lines.push("Cache archives removed · " + (transaction.cache_bytes_reclaimed / (1024 * 1024)).toFixed(1) + " MiB");
-        if (transaction.service_restarts?.restarted?.length)
-            lines.push("Services restarted · " + transaction.service_restarts.restarted.join(", "));
         const failures = transaction.service_restarts?.failed ?? {};
         for (const service of Object.keys(failures).sort())
             lines.push("Restart failed · " + service + " · " + failures[service]);
-        if (transaction.recovery)
-            lines.push("Snapshot " + transaction.recovery.snapshot + " · " + (transaction.recovery.verified ? "Boot archive verified" : "Recovery unverified"));
-        if (transaction.recovery?.boot_tested === false)
-            lines.push("Boot recovery untested");
+        if (transaction.recovery?.verified === false)
+            lines.push("Recovery unverified");
         if (transaction.reboot_recommended)
             lines.push("Reboot recommended");
         if (transaction.error)

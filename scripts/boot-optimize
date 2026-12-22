@@ -170,13 +170,21 @@ def limine_header(menu):
     return header, updated, entries
 
 
+def supports_quiet(loader):
+    version = re.match(r'(?i)^Limine (\d+)\.(\d+)', loader)
+    return bool(version and tuple(map(int, version.groups())) >= (12, 11))
+
+
 def quiet_limine(action):
     import fcntl
     import apparmor_limine as boot
 
     journal = STATE.parent / 'limine-quiet.json'
+    disabled = STATE.parent / 'limine-quiet.disabled'
     with os.fdopen(os.open(boot.BOOT_LOCK, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600), 'r+') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if action == 'limine-update' and disabled.exists():
+            return
         path, uuid, enroll = boot.discover()
         identity = [str(path), boot.machine_id(), uuid]
         saved = boot.read_journal(journal, identity)
@@ -185,12 +193,12 @@ def quiet_limine(action):
         if saved and header not in (saved['original'], saved['updated']):
             raise ValueError('Limine global settings changed externally. Review before continuing.')
         if action == 'limine-restore':
+            boot.atomic(disabled, 'Preserve the restored boot menu during updates.\n')
             if not saved:
                 return
             updated = saved['original']
         else:
-            version = re.match(r'(?i)^Limine (\d+)\.(\d+)', boot.running_loader())
-            if not version or tuple(map(int, version.groups())) < (12, 11):
+            if not supports_quiet(boot.running_loader()):
                 raise ValueError('Cannot confirm quiet menu support in the running Limine loader')
             if not saved and header != updated:
                 boot.atomic(journal, json.dumps(dict(version=1, identity=identity,
@@ -202,14 +210,25 @@ def quiet_limine(action):
                                       boot.read_journal(journal, identity)), path, enroll)
         elif action == 'limine-restore':
             journal.unlink()
+        if action == 'limine-quiet':
+            disabled.unlink(missing_ok=True)
+        if action == 'limine-update':
+            return
         print('Original Limine settings restored.' if action == 'limine-restore' else
               'Limine quiet countdown enabled. Press any key within one second for recovery.')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['plan', 'install', 'restore', 'status', 'repair-timer', 'limine-quiet', 'limine-restore'])
+    parser.add_argument('action', choices=['plan', 'install', 'restore', 'status', 'repair-timer', 'limine-quiet', 'limine-restore', 'limine-update'])
     args = parser.parse_args()
+    if args.action == 'limine-update':
+        import apparmor_limine as boot
+        if not supports_quiet(boot.running_loader()):
+            return
+        if os.geteuid() != 0:
+            subprocess.run(['/usr/bin/sudo', str(Path(__file__).resolve()), args.action], check=True)
+            return
     if args.action == 'plan':
         for path, content in plan().items():
             print(str(path) + '\n' + (content if content is not None else 'symlink -> /dev/null\n'))
