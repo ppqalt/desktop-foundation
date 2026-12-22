@@ -50,7 +50,7 @@ The covering lock surface remains opaque until the protocol unlock.
 
 The default `desktop_reveal = true` in `[lock.animation]` stages a black
 layer behind the lock after PAM succeeds. On unlock it holds black for 150 ms
-and fades out over one second. Slow frames extend the fade. The desktop receives input during this visual
+and reveals the desktop from the center outward over 800 ms. Slow frames extend the fade. The desktop receives input during this visual
 transition. Reduced motion skips the reveal. Set the option to false to
 return directly to the desktop. This setting does not affect greetd.
 
@@ -88,7 +88,7 @@ Login and lock inherit the same 520 ms entrance and 420 ms exit from
 `[shared.animation]`. Stage and monitor overrides remain available.
 After fading to black, the greeter holds for 90 ms before launching the
 session. Compositor startup adds time to this pause. A zero exit duration
-also skips the pause. Where Niri supports it, DF sets a one-second startup fade
+also skips the pause. Where Niri supports it, DF sets an 800 ms startup fade
 for static and video wallpaper layers to match the desktop reveal on unlock.
 Login starts a new session, so applications can appear independently. To disable
 that fade for a particular layer, set `map-fade-ms 0` in a matching layer rule.

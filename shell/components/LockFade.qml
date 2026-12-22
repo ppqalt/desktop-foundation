@@ -11,6 +11,8 @@ Scope {
     signal revealFinished()
     property bool prepared: false
     property real cover: 1
+    readonly property real centerCover: Math.max(0, (cover - 0.3) / 0.7)
+    readonly property real rimCover: Math.min(1, cover / 0.7)
     readonly property bool running: expiry.running || prepared
     function prepareReveal(): void {
         if (Theme.reducedMotion) return;
@@ -33,7 +35,7 @@ Scope {
             // Let the desktop resume behind black. A delayed frame should
             // lengthen the transition instead of skipping part of the fade.
             elapsedMs += Math.min(frameTime * 1000, 20);
-            const progress = Math.max(0, Math.min(1, (elapsedMs - 150) / 1000));
+            const progress = Math.max(0, Math.min(1, (elapsedMs - 150) / 800));
             root.cover = (1 + Math.cos(Math.PI * progress)) / 2;
             if (progress >= 1) {
                 stop();
@@ -58,10 +60,30 @@ Scope {
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
             mask: Region {}
             color: "transparent"
+            // Paint once and stretch to each output. Only opacity changes per frame.
+            Canvas {
+                id: shadeMask
+                width: 512
+                height: 512
+                transform: Scale { xScale: shadeMask.parent.width / 512; yScale: shadeMask.parent.height / 512 }
+                visible: root.prepared
+                opacity: root.rimCover
+                onPaint: {
+                    const ctx = getContext("2d");
+                    ctx.clearRect(0, 0, width, height);
+                    const shade = ctx.createRadialGradient(256, 256, 0, 256, 256, 362);
+                    shade.addColorStop(0, "transparent");
+                    shade.addColorStop(0.25, "rgba(0,0,0,0.12)");
+                    shade.addColorStop(0.7, "rgba(0,0,0,0.85)");
+                    shade.addColorStop(1, "black");
+                    ctx.fillStyle = shade;
+                    ctx.fillRect(0, 0, width, height);
+                }
+            }
             Rectangle {
                 anchors.fill: parent
                 color: "black"
-                opacity: root.prepared ? root.cover : dim
+                opacity: root.prepared ? root.centerCover : dim
                 property real dim: 0
                 NumberAnimation on dim {
                     from: 0
