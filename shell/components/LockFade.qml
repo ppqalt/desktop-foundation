@@ -60,24 +60,19 @@ Scope {
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
             mask: Region {}
             color: "transparent"
-            // Paint once and stretch to each output. Only opacity changes per frame.
-            Canvas {
-                id: shadeMask
-                width: 512
-                height: 512
-                transform: Scale { xScale: shadeMask.parent.width / 512; yScale: shadeMask.parent.height / 512 }
+            // Keep each horizontal row uniform as the center clears first.
+            Rectangle {
+                anchors.fill: parent
                 visible: root.prepared
                 opacity: root.rimCover
-                onPaint: {
-                    const ctx = getContext("2d");
-                    ctx.clearRect(0, 0, width, height);
-                    const shade = ctx.createRadialGradient(256, 256, 0, 256, 256, 362);
-                    shade.addColorStop(0, "transparent");
-                    shade.addColorStop(0.25, "rgba(0,0,0,0.12)");
-                    shade.addColorStop(0.7, "rgba(0,0,0,0.85)");
-                    shade.addColorStop(1, "black");
-                    ctx.fillStyle = shade;
-                    ctx.fillRect(0, 0, width, height);
+                gradient: Gradient {
+                    GradientStop { position: 0; color: "black" }
+                    GradientStop { position: 0.125; color: "#da000000" }
+                    GradientStop { position: 0.375; color: "#20000000" }
+                    GradientStop { position: 0.5; color: "transparent" }
+                    GradientStop { position: 0.625; color: "#20000000" }
+                    GradientStop { position: 0.875; color: "#da000000" }
+                    GradientStop { position: 1; color: "black" }
                 }
             }
             Rectangle {
