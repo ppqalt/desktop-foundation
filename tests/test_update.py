@@ -67,8 +67,12 @@ class Update(unittest.TestCase):
         for name in ['sudo', 'pacman', 'paru', 'yay']:
             p = self.bin / name
             # Installed DF hosts may reconcile existing services even with
-            # isolated HOME. Accept only the two inert fixture setup calls.
-            setup = """if [ "$#" = 3 ] && [ "$1" = "$DF_FIXTURE_ROOT/scripts/foundation" ]; then
+            # isolated HOME. Allow validation and inert fixture setup calls.
+            setup = """if [ "$#" = 1 ] && [ "$1" = "-v" ]; then
+    touch "$HOME/sudo-validated"
+    exit "${DF_TEST_SUDO_STATUS:-0}"
+fi
+if [ "$#" = 3 ] && [ "$1" = "$DF_FIXTURE_ROOT/scripts/foundation" ]; then
     case "$2 $3" in
         "maintenance reconcile"|"authentication-ui install") exit 0 ;;
     esac
@@ -155,6 +159,20 @@ with open(os.environ['DF_UPDATE_TEST_LOG'], 'a') as f:
         self.assertEqual(self.git('rev-parse', 'HEAD').strip(), self.before)
         self.assertEqual((self.root / 'native/foundation/target/release/desktop-foundationctl').read_text(), 'old backend')
         self.assertNotIn('deploy', [call['name'] for call in self.calls()])
+
+    def test_sudo_failure_precedes_build_and_fetch(self):
+        for args in [('--local',), ()]:
+            result = self.invoke(*args, DF_TEST_SUDO_STATUS='1')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('Sudo authentication failed', result.stderr)
+            self.assertEqual(result.stdout, '')
+            self.assertEqual(self.calls(), [])
+            self.assertFalse((self.state / 'update.log').exists())
+
+    def test_inspection_skips_sudo(self):
+        for flag in ['--help', '--dry-run', '--check']:
+            self.invoke(flag, DF_TEST_SUDO_STATUS='1')
+            self.assertFalse((self.base / 'sudo-validated').exists())
 
     def test_update_help_describes_local_rebuild(self):
         result = self.invoke('--help')
@@ -698,6 +716,9 @@ class Bootstrap(unittest.TestCase):
         self.log = self.base / 'cargo.json'
         self.env = {**os.environ, 'HOME':str(self.base), 'XDG_CACHE_HOME':str(self.cache),
                     'PATH':str(self.bin)+os.pathsep+os.environ['PATH'], 'BOOTSTRAP_LOG':str(self.log)}
+        sudo = self.bin / 'sudo'
+        sudo.write_text('#!/bin/sh\n[ "$*" = "-v" ] && touch "$HOME/sudo-validated"\n')
+        sudo.chmod(0o700)
         cargo = self.bin / 'cargo'
         cargo.write_text('''#!/usr/bin/env python3
 import json,os,sys
@@ -720,6 +741,7 @@ p.chmod(0o700)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout.splitlines()[-1]),
                          ['--root',str(self.root),'update','--version','v0.3.2'])
+        self.assertTrue((self.base / 'sudo-validated').exists())
         args=json.loads(self.log.read_text())
         self.assertEqual(args[:4], ['+1.98.1','build','--locked','--release'])
         self.assertFalse((self.root/'native/foundation/target').exists())

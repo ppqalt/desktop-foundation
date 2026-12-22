@@ -669,6 +669,17 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     } else {
         upstream_source(&root)?
     };
+    // Validate credentials before the picker, fetch or build. Keep the
+    // updater unprivileged and let sudo own the terminal and timestamp.
+    if !options.dry
+        && !options.check
+        && !std::process::Command::new("sudo")
+            .arg("-v")
+            .status()?
+            .success()
+    {
+        return Err(invalid("Sudo authentication failed; update cancelled"));
+    }
     if options.select
         || (args.is_empty() && std::io::stdin().is_terminal() && std::io::stdout().is_terminal())
     {
