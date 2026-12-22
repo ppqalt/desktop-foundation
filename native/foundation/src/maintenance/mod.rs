@@ -255,6 +255,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         ["proton-history"] => crate::steam::run(root, &["history".into()]),
         ["proton-rollback"] => crate::steam::run(root, &["rollback".into()]),
         ["install"] => setup::install(root, false),
+        ["check-session"] => system::check_session_links(),
         ["reconcile"] => setup::install(root, true),
         ["restore"] => setup::restore(),
         ["resume"] => system::resume(),
@@ -266,7 +267,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
             Ok(())
         }
         _ => Err(invalid(
-            "Expected maintenance install|restore|status|resume|finish|migrate-legacy|legacy-restore",
+            "Expected maintenance check-session|install|restore|status|resume|finish|migrate-legacy|legacy-restore",
         )),
     }
 }

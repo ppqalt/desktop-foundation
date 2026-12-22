@@ -360,6 +360,28 @@ fn wait_for_network_retry(started: Instant) -> bool {
     }
     started.elapsed() < budget && !STOP_REQUESTED.load(std::sync::atomic::Ordering::Relaxed)
 }
+// Inspect only system-owned ELF files. Never launch a desktop session as root
+// or consult the user's environment, compositor configuration or plugins.
+pub(super) fn check_session_links() -> Result<()> {
+    for binary in [
+        "/usr/bin/niri",
+        "/usr/bin/greetd",
+        "/usr/bin/quickshell",
+        "/usr/bin/swaylock",
+        "/usr/local/libexec/desktop-foundation-auth",
+        "/usr/local/libexec/desktop-foundation-auth-ui",
+    ] {
+        let path = Path::new(binary);
+        if binary != "/usr/bin/niri" && !path.try_exists()? {
+            continue;
+        }
+        protected(path)?;
+        checked("/usr/lib/ld-linux-x86-64.so.2", &["--list", binary])
+            .map_err(|e| invalid(format!("Do not log out or restart. Repair {binary}: {e}")))?;
+    }
+    Ok(())
+}
+
 struct System;
 impl Runtime for System {
     fn now(&self) -> u64 {
@@ -503,6 +525,7 @@ impl Runtime for System {
     }
     fn validate(&mut self) -> Result<()> {
         checked("/usr/bin/pacman", &["-Dk"])?;
+        check_session_links()?;
         if Path::new("/etc/systemd/system/desktop-foundation-boot-refresh.service").exists() {
             for _ in 0..60 {
                 let text = checked(
@@ -1092,6 +1115,17 @@ pub(super) fn observe() -> Result<()> {
     report.notify_failures = p.notify_failures;
     report.notify_reboot = p.notify_reboot;
     report.import_external(external_history()?, p.history_limit);
+    if let Err(error) = check_session_links() {
+        report.reboot_recommended = false;
+        if !matches!(
+            report.phase,
+            Phase::ManualIntervention | Phase::Interrupted | Phase::Failed
+        ) {
+            report.phase = Phase::ManualIntervention;
+            report.message = error.to_string();
+        }
+        eprintln!("{error}");
+    }
     report.updated_at = now();
     publish(&report)
 }

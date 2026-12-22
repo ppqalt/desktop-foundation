@@ -6,6 +6,19 @@ removing unused dependencies or old cached archives and restarting eligible
 updated system services. It never updates AUR sources,
 Flatpak applications or DF's Git checkout, and never reboots automatically.
 
+## Checking session dependencies
+
+Run `scripts/foundation maintenance check-session` to check the installed
+Niri binary and available login, shell and lock binaries. On x86-64 the
+system loader lists dependencies without starting a desktop. The check uses
+fixed system paths and a clean environment. A successful check does not
+exercise GPU initialization, PAM, plugins or user configuration.
+
+DF checks these links after repository upgrades before cleanup and again
+after orphan removal. The external Pacman hook also checks them. On failure,
+stay logged in, repair the reported dependency and repeat the check. Review
+maintenance history before using `maintenance resume`, which validates again.
+
 ## Installation and ownership
 
 The normal package-enabled installer provisions maintenance. Installation enables

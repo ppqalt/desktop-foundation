@@ -313,18 +313,18 @@ pub(super) fn execute_mode(
                 Some(e.to_string()),
             );
         }
-        if let Err(e) = r.validate() {
-            return finish(
-                r,
-                report,
-                policy,
-                Phase::ManualIntervention,
-                "Upgrade completed but validation failed; cleanup deferred".into(),
-                Some(e.to_string()),
-            );
-        }
-    } else {
-        r.validate()?;
+    }
+    if let Err(e) = r.validate() {
+        report.reboot_recommended = false;
+        report.current.as_mut().unwrap().reboot_recommended = false;
+        return finish(
+            r,
+            report,
+            policy,
+            Phase::ManualIntervention,
+            format!("Do not restart or log out. Validation failed: {e}"),
+            Some(e.to_string()),
+        );
     }
     report.current.as_mut().unwrap().reboot_recommended |= r.reboot_recommended()?;
     report.reboot_recommended |= report.current.as_ref().unwrap().reboot_recommended;
@@ -794,6 +794,22 @@ mod tests {
             r.events,
             ["check", "validate", "orphans", "cache", "services"]
         );
+    }
+    #[test]
+    fn failed_validation_suppresses_restart_and_preserves_recovery() {
+        let mut r = Fake::ready();
+        r.failure = Some("validate");
+        let mut report = Report {
+            reboot_recommended: true,
+            boot_id: "test-boot".into(),
+            ..Report::default()
+        };
+        execute(&mut r, &Policy::default(), &mut report).unwrap();
+        assert_eq!(report.phase, Phase::ManualIntervention);
+        assert!(report.message.contains("Do not restart"));
+        assert!(!report.reboot_recommended && !report.history[0].reboot_recommended);
+        assert!(report.history[0].recovery.as_ref().unwrap().verified);
+        assert!(!r.events.contains(&"cache".into()));
     }
     #[test]
     fn failure_blocks_cleanup_and_automatic_retry() {
