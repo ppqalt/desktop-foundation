@@ -25,6 +25,11 @@ Item {
     property bool rebootRecommended: false
     property bool busy: false
     property int clearEpoch: 0
+    property int rejectionEpoch: 0
+    onRejectionEpochChanged: if (rejectionEpoch > 0) {
+        focusPassword();
+        pulse.flash("error");
+    }
     property bool active: true
     property bool finishing: false
     property int finishingDuration: animation.exit_ms

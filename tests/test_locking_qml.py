@@ -101,7 +101,7 @@ ShellRoot {
   AuthScene { id: delayed; anchors.fill:parent; presentationReady:false; enabled:false }
   AuthScene { id: login; anchors.fill:parent; authenticationVisible:true; perimeterFeedback:true; showPasswordField:true; userSelection:true; accountName:"Test account" }
   LockContent { id: content; anchors.fill:parent; accountName:"Test account"
-   onSubmitted: { takeResponse(); errorText="Incorrect password"; }
+   onSubmitted: { takeResponse(); rejectionEpoch++; }
   }
   TestCase { id: keyboard; name:"LockKeyboard"; optional:true; when:false }
   Timer { interval:150; repeat:true; running:true
@@ -138,8 +138,8 @@ ShellRoot {
     }
     if (window.step===2) {
      check(keyboard.findChild(content,"lockPerimeter").role==="error","Missing failure feedback");
-     check(content.errorText==="Incorrect password" && !content.hasResponse,"Submit/clear failed");
-     keyboard.keyClick(Qt.Key_B); keyboard.keyClick(Qt.Key_Escape);
+     check(content.errorText==="" && !keyboard.findChild(content,"authenticationError").visible && !content.hasResponse,"Submit/clear failed");
+     keyboard.keyClick(Qt.Key_B); check(content.hasResponse,"Retry blocked"); keyboard.keyClick(Qt.Key_Escape);
     }
     if (window.step===3) { check(!content.hasResponse,"Escape retained input"); keyboard.keyClick(Qt.Key_C); content.clearEpoch++; }
     if (window.step===4) { check(!content.hasResponse,"Global clear failed");

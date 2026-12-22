@@ -11,6 +11,7 @@ ShellRoot {
     property string failure: ""
     property var responseSource: null
     property int clearEpoch: 0
+    property int rejectionEpoch: 0
     property bool confirmed: false
     property bool authenticated: false
     property bool finishing: false
@@ -109,9 +110,10 @@ ShellRoot {
                 if (root.desktopReveal) desktopFade.prepareReveal();
                 root.finishing = true;
                 finish.start();
+            } else if (result === PamResult.Failed || result === PamResult.MaxTries) {
+                root.rejectionEpoch++;
             } else {
-                root.failure = result === PamResult.Failed || result === PamResult.MaxTries
-                    ? "Incorrect password" : "Authentication unavailable";
+                root.failure = "Authentication unavailable";
             }
         }
     }
@@ -180,6 +182,7 @@ ShellRoot {
                 errorText: root.failure
                 busy: root.finishing || (auth.active && !auth.responseRequired)
                 clearEpoch: root.clearEpoch
+                rejectionEpoch: root.rejectionEpoch
                 prompt: auth.responseRequired && auth.responseVisible ? "Response" : "Password"
                 onActivity: root.activity()
                 Component.onDestruction: if (root.responseSource === content) {

@@ -16,6 +16,7 @@ ShellRoot {
     property bool responseRequired: false
     property var submittingScene: null
     property int clearEpoch: 0
+    property int rejectionEpoch: 0
     property bool finishing: false
     function finishingDuration(outputName) {
         const view = presentation.outputs?.[outputName] ?? presentation;
@@ -63,12 +64,13 @@ ShellRoot {
         root.submittingScene = null;
         root.responseRequired = false;
     }
-    function fail(): void {
+    function fail(rejected = false) {
         launchDelay.stop();
         root.finishing = false;
         root.clear();
         root.phase = "idle";
-        root.failure = "Authentication failed";
+        root.failure = rejected ? "" : "Login service unavailable";
+        if (rejected) root.rejectionEpoch++;
         Greetd.cancelSession();
     }
     function submit(scene): void {
@@ -90,7 +92,6 @@ ShellRoot {
         target: Greetd
         function onAuthMessage(message, error, required, echoResponse) {
             if (root.phase !== "authenticating") return;
-            if (error) root.failure = "Authentication failed";
             if (required) {
                 // Every PAM response remains masked, including multi-factor prompts.
                 root.responseRequired = true;
@@ -102,7 +103,7 @@ ShellRoot {
                 }
             }
         }
-        function onAuthFailure(message) { root.fail(); }
+        function onAuthFailure(message) { root.fail(true); }
         function onError(error) {
             if (error === "Login service disconnected") { Qt.exit(1); return; }
             root.fail();
@@ -160,6 +161,7 @@ ShellRoot {
                 errorText: !Greetd.available ? "Login service unavailable" : root.failure
                 busy: root.phase !== "idle" && !root.responseRequired
                 clearEpoch: root.clearEpoch
+                rejectionEpoch: root.rejectionEpoch
                 finishing: root.finishing
                 finishingDuration: root.finishingDuration(output.modelData.name)
                 Component.onDestruction: if (root.submittingScene === scene) {
