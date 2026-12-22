@@ -1,6 +1,6 @@
 # Desktop Foundation
 
-A barless CachyOS and Niri desktop with Material-inspired widgets, wallpaper colors and Rust backends.
+A barless, Rust-based desktop for CachyOS built around Niri.
 
 ## Install
 
