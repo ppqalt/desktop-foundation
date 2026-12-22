@@ -536,11 +536,13 @@ PanelWindow {
         border.color: Qt.alpha(Material.colors.primary, 0.24)
         // Wallpaper is exposed in the compositor gaps. Feather only the
         // three display edges, keeping the inner glass and window edge clear.
-        property real edgeStrength: root.shadeGaps ? 1 : 0
-        Behavior on edgeStrength {
-            enabled: motion.position === 1 && !root.closing && !root.compositor?.overviewOpen
+        property real gapStrength: root.shadeGaps ? 1 : 0
+        Behavior on gapStrength {
+            enabled: motion.position > 0 && !root.parked && !root.compositor?.overviewOpen
             SurfaceAnimation {}
         }
+        // Follow the slide in both directions, including mid-flight reversals.
+        readonly property real edgeStrength: root.compositor?.overviewOpen ? 0 : gapStrength * motion.position
         readonly property color edgeShadeColor: Qt.alpha(Qt.darker(baseColor, 1.65), edgeStrength * 0.78 * (1 - color.a) / 0.45)
         ControlEdgeShade {
             shade: card.edgeShadeColor
