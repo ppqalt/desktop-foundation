@@ -47,12 +47,3 @@ df-update
 ```
 
 [All shortcuts](docs/input-bindings.md) · [Configuration](docs/configuration.md) · [Theme](theme/README.md) · [Updates](docs/updating.md) · [Recovery](docs/recovery.md)
-
-### Automatic Lucky38 performance policy
-
-General clipboard/cache/readiness improvements ship with normal DF updates.
-The normal installer automatically selects reversible binfmt startup policy
-only for the matching Lucky38 motherboard/CPU/GPU combination. No extra command
-is required. `--performance-profile off` disables it persistently; updates preserve
-and reconcile the choice. Other hardware stays unchanged. See
-[performance policy, trade-offs and rollback](docs/lucky38-performance.md).
