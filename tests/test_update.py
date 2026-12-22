@@ -148,13 +148,6 @@ with open(os.environ['DF_UPDATE_TEST_LOG'], 'a') as f:
         return subprocess.run([str(BINARY), '--root', str(self.root), 'update', *args],
                               env={**self.env, **env}, text=True, capture_output=True, timeout=30)
 
-    def progress(self, result):
-        # Installed hosts also refresh the public greeter export.
-        lines = result.stdout.splitlines()
-        if 'Prepared public authentication wallpaper and settings' in lines:
-            lines.remove('Prepared public authentication wallpaper and settings')
-        return lines
-
     def calls(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
 
@@ -181,9 +174,9 @@ with open(os.environ['DF_UPDATE_TEST_LOG'], 'a') as f:
         before_index = self.git('diff', '--cached')
         result = self.invoke('--local')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.progress(result), [
+        self.assertEqual(result.stdout.splitlines(), [
             "Rebuilding local Desktop Foundation…",
-            f"Updated main to {self.before[:12]}; local work preserved.",
+            f"Updated main to {self.before[:12]} from {self.before[:12]}",
         ])
         self.assertEqual(self.git('rev-parse', 'HEAD').strip(), self.before)
         self.assertEqual(self.git('status', '--porcelain'), before_status)
@@ -194,6 +187,16 @@ with open(os.environ['DF_UPDATE_TEST_LOG'], 'a') as f:
         self.assertEqual(calls[0]['private'], 'private')
         for path in self.sentinels: self.assertEqual(path.read_text(), 'user settings\n')
         self.assertIn('no upstream fetch', (self.state / 'update.log').read_text())
+
+    def test_local_update_reports_last_success_after_local_commit(self):
+        first = self.invoke('--local')
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.git('commit', '--allow-empty', '-m', 'next local revision')
+        current = self.git('rev-parse', 'HEAD').strip()
+        result = self.invoke('--local')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines()[-1],
+                         f"Updated main to {current[:12]} from {self.before[:12]}")
 
     def test_local_dry_run_is_read_only_without_a_remote(self):
         self.git('remote', 'remove', 'origin')
@@ -231,7 +234,9 @@ with open(os.environ['DF_UPDATE_TEST_LOG'], 'a') as f:
         self.assertEqual(untracked.read_text(), 'private')
         self.assertIn('new backend', (self.root / 'native/foundation/target/release/desktop-foundationctl').read_text())
         self.assertFalse((self.state / 'update.json').exists())
-        self.assertEqual(len(self.progress(result)), 2)
+        self.assertEqual(len(result.stdout.splitlines()), 2)
+        self.assertEqual(result.stdout.splitlines()[-1],
+                         f"Updated main to {revision[:12]} from {self.before[:12]}")
         self.assertNotIn('fixture build/deploy output',result.stdout+result.stderr)
         self.assertIn('fixture build/deploy output: build-backend',(self.state/'update.log').read_text())
         self.assertEqual((self.state/'update.log').stat().st_mode & 0o777,0o600)

@@ -1066,7 +1066,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
             writeln!(&log, "DNS setup needs attention: {error}")?;
         }
         crate::maintenance::update(&root, &home)?;
-        crate::authentication_ui::refresh(&root, &home)?;
+        crate::authentication_ui::refresh(&root, &home, &log)?;
         if let Err(error) = reconcile_limine(&root) {
             eprintln!("Desktop deployed; quiet Limine setup needs attention: {error}");
             writeln!(&log, "Quiet Limine setup needs attention: {error}")?;
@@ -1106,11 +1106,20 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
                 SHORT,
             )?;
         }
+        // Local commits can advance HEAD between successful deployments.
+        // Keep this separate from the Git recovery revision in the journal.
+        let marker = home.join("last-update-revision");
+        let installed = fs::read_to_string(&marker).unwrap_or_default();
+        let from = installed.trim();
+        let from = if [40, 64].contains(&from.len()) && from.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            from
+        } else {
+            &previous
+        };
+        state::atomic(&marker, candidate.as_bytes(), 0o600)?;
         fs::remove_file(home.join("update.json"))?;
-        println!(
-            "Updated {branch} to {}; local work preserved.",
-            &candidate[..12]
-        );
+        println!("Updated {branch} to {candidate:.12} from {from:.12}");
         if home.join("performance-profile").is_file()
             && process::checked_capture(
                 &[

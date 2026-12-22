@@ -476,7 +476,8 @@ fn refresh_presentation(
             && display_manager == Some("greetd.service"))
 }
 
-pub fn refresh(root: &Path, state_dir: &Path) -> Result<()> {
+pub fn refresh(root: &Path, state_dir: &Path, mut log: &fs::File) -> Result<()> {
+    use std::io::Write;
     let (installed, has_journal) = assets::installation_status();
     // An empty journal left by restore keeps automatic setup disabled.
     let expects_greeter = crate::install::expects_native_greeter(state_dir);
@@ -488,10 +489,11 @@ pub fn refresh(root: &Path, state_dir: &Path) -> Result<()> {
     if !refresh_presentation(installed, has_journal, expects_greeter, manager.as_deref()) {
         return Ok(());
     }
-    assets::export(root)?;
+    assets::export(root, log)?;
     let status = std::process::Command::new("sudo")
         .arg(root.join("scripts/foundation"))
         .args(["authentication-ui", "install"])
+        .stdout(log.try_clone()?)
         .status()?;
     if !status.success() {
         return Err(invalid(format!(
@@ -504,7 +506,10 @@ pub fn refresh(root: &Path, state_dir: &Path) -> Result<()> {
                 "Native greetd presentation will use its fallback until the runtime passes validation: {error}"
             );
         } else {
-            println!("DF login presentation installed for the next greetd start.");
+            writeln!(
+                log,
+                "DF login presentation installed for the next greetd start."
+            )?;
         }
     }
     Ok(())
@@ -567,7 +572,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
             "{}",
             serde_json::to_string(&snapshot(root, Stage::parse(stage)?, output))?
         ),
-        ["export"] => assets::export(root)?,
+        ["export"] => assets::export(root, std::io::stdout())?,
         ["install"] => assets::install(root)?,
         ["restore"] => assets::restore()?,
         ["publish"] => assets::publish()?,

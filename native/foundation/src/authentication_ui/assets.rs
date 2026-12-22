@@ -269,7 +269,7 @@ fn prepare_view(root: &Path, output: &str, path: &Path, media: &mut Vec<Media>) 
     view.settings.wallpaper.fallback.clear();
     Ok(view)
 }
-pub(super) fn export(root: &Path) -> Result<()> {
+pub(super) fn export(root: &Path, mut output: impl std::io::Write) -> Result<()> {
     if unsafe { libc::geteuid() } == 0 {
         return Err(invalid(
             "Prepare public authentication assets as the desktop account, not root",
@@ -299,7 +299,10 @@ pub(super) fn export(root: &Path) -> Result<()> {
         return Err(invalid("Authentication publication request exceeds limit"));
     }
     state::atomic(&path.join("request.json"), &data, 0o600)?;
-    println!("Prepared public authentication wallpaper and settings");
+    writeln!(
+        output,
+        "Prepared public authentication wallpaper and settings"
+    )?;
     Ok(())
 }
 fn read_user_media(path: &Path) -> Result<Vec<u8>> {
