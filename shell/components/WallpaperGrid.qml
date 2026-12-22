@@ -60,8 +60,8 @@ ColumnLayout {
             inventory.running = true;
     }
     function schedulePreviews(): void {
-        if (ready)
-            previewTimer.restart();
+        if (ready && !previewTimer.running)
+            previewTimer.start();
     }
     function loadVisiblePreview(): void {
         if (!ready || previewRequest.running || !entries.length)
@@ -69,8 +69,8 @@ ColumnLayout {
         const tileHeight = ((grid.width - grid.spacing * (root.columnCount - 1)) / root.columnCount) * 0.6;
         const rowHeight = tileHeight + grid.spacing;
         const offset = viewport ? grid.mapToItem(viewport, 0, 0).y : 0;
-        const first = viewport ? Math.max(0, Math.floor((-offset) / rowHeight) - 1) * root.columnCount : 0;
-        const last = viewport ? Math.min(entries.length, (Math.ceil((viewport.height - offset) / rowHeight) + 1) * root.columnCount) : entries.length;
+        const first = !collapsible && viewport ? Math.max(0, Math.floor((-offset) / rowHeight) - 1) * root.columnCount : 0;
+        const last = !collapsible && viewport ? Math.min(entries.length, (Math.ceil((viewport.height - offset) / rowHeight) + 1) * root.columnCount) : entries.length;
         firstVisible = first;
         lastVisible = last;
         for (let i = first; i < last; ++i) {
@@ -85,7 +85,7 @@ ColumnLayout {
     }
     Timer {
         id: previewTimer
-        interval: 35
+        interval: root.collapsible ? 1 : 35
         onTriggered: root.loadVisiblePreview()
     }
     Connections {
@@ -224,7 +224,7 @@ ColumnLayout {
                     height: width * 0.6
                     enabled: root.ready && !root.busy
                     readonly property bool selected: root.currentPath === modelData.path
-                    readonly property bool nearViewport: index >= root.firstVisible && index < root.lastVisible
+                    readonly property bool nearViewport: root.collapsible || (index >= root.firstVisible && index < root.lastVisible)
                     Accessible.name: modelData.name
                     Accessible.role: Accessible.CheckBox
                     Accessible.checkable: true

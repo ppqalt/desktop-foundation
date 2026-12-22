@@ -26,16 +26,30 @@ ShellRoot {
         // finish within a fixed second on a loaded CI or virtual machine.
         Timer {
             property bool scrolled: false
+            property bool testedExpansion: false
             interval: 30
             running: true
             repeat: true
             onTriggered: {
-                if (!picker.expanded) {
+                if (picker.collapsible && !picker.expanded) {
+                    if (testedExpansion) {
+                        if (picker.firstTile())
+                            return;
+                        picker.collapsible = false;
+                        return;
+                    }
                     if (picker.loading || picker.entries.length || picker.firstTile()) {
                         Qt.exit(1);
                         return;
                     }
                     picker.expanded = true;
+                    return;
+                }
+                if (!testedExpansion) {
+                    if (Object.keys(picker.previewUrls).length !== 36)
+                        return;
+                    testedExpansion = true;
+                    picker.expanded = false;
                     return;
                 }
                 if (!scrolled) {
