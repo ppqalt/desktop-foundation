@@ -26,16 +26,16 @@ PanelWindow {
     function hasTileGaps(output, windows): bool {
         if (!output?.workspaceId || !output.geometry)
             return false;
-        let tiled = false;
+        let tiled = 0;
         for (const w of windows) {
             if (w.outputId !== output.id || w.workspaceId !== output.workspaceId)
                 continue;
             if (w.state?.fullscreen || (w.geometry?.width >= output.geometry.width && w.geometry?.height >= output.geometry.height))
                 return false;
             if (w.state?.floating === false)
-                tiled = true;
+                tiled++;
         }
-        return tiled;
+        return tiled >= 2;
     }
     readonly property bool shadeGaps: !parked && !compositor?.overviewOpen && hasTileGaps(compositor?.outputs?.find(o => o.name === root.targetScreen?.name), compositor?.windows ?? [])
     property bool handoff: false

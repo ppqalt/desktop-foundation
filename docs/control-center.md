@@ -60,7 +60,7 @@ component tokens. The right btop sidebar shares the palette-derived outline trea
 
 ## Split overview
 
-The display edges of the glass darken over tiled desktop gaps. This shading
+The display edges of the glass darken only with two or more tiled windows on the active workspace. This shading
 turns off on empty and floating-only workspaces, over fullscreen windows and
 in Niri overview. The sidebar itself stays available in overview.
 

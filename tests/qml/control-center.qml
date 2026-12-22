@@ -283,12 +283,14 @@ ShellRoot {
                 const output = {id: "DP-1", workspaceId: "1", geometry: {width: 2560, height: 1440}};
                 const tile = {outputId: "DP-1", workspaceId: "1", state: {floating: false}, geometry: {width: 825, height: 1380}};
                 fixture.check(!panel.hasTileGaps(output, []), "empty desktop keeps uniform glass");
-                fixture.check(panel.hasTileGaps(output, [tile]), "tiled workspace shades exposed gaps");
-                fixture.check(!panel.hasTileGaps(output, [Object.assign({}, tile, {workspaceId: "2"})]), "ignore other workspaces");
+                fixture.check(!panel.hasTileGaps(output, [tile]), "single window keeps uniform glass");
+                const pair = [tile, Object.assign({}, tile)];
+                fixture.check(panel.hasTileGaps(output, pair), "tiled workspace shades exposed gaps");
+                fixture.check(!panel.hasTileGaps(output, [tile, Object.assign({}, tile, {workspaceId: "2"})]), "ignore other workspaces");
                 fixture.check(!panel.hasTileGaps(output, [Object.assign({}, tile, {state: {floating: true}})]), "floating window alone leaves glass clear");
-                fixture.check(!panel.hasTileGaps(output, [tile, Object.assign({}, tile, {geometry: output.geometry})]), "fullscreen covers the gaps");
+                fixture.check(!panel.hasTileGaps(output, [...pair, Object.assign({}, tile, {geometry: output.geometry})]), "fullscreen covers the gaps");
                 panel.targetScreen = {name: "DP-1"};
-                const desktop = {outputs: [Object.assign({name: "DP-1"}, output)], windows: [tile], overviewOpen: false};
+                const desktop = {outputs: [Object.assign({name: "DP-1"}, output)], windows: pair, overviewOpen: false};
                 panel.compositor = desktop;
                 fixture.check(panel.shadeGaps, "tile shading follows the active output");
                 panel.compositor = Object.assign({}, desktop, {overviewOpen: true});
