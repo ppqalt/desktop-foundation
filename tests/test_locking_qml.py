@@ -50,7 +50,7 @@ class LockPresentation(unittest.TestCase):
 import Quickshell
 import "components"
 ShellRoot {
-    LockFade { id: fade }
+    LockFade { id: fade; property int completions: 0; onRevealFinished: completions++ }
     Timer { interval: 20; running: true; onTriggered: fade.begin() }
     Timer { interval: 250; running: true; onTriggered: {
         if (!fade.running) Qt.exit(3);
@@ -66,7 +66,10 @@ ShellRoot {
         if (!(fade.cover > 0 && fade.cover < 1)) Qt.exit(6);
     } }
     Timer { interval: 1550; running: true; onTriggered: {
-        if (fade.running || fade.cover !== 0) Qt.exit(7);
+        if (!fade.running || fade.cover <= 0 || fade.completions) Qt.exit(9);
+    } }
+    Timer { interval: 2350; running: true; onTriggered: {
+        if (fade.running || fade.cover !== 0 || fade.completions !== 1) Qt.exit(7);
         fade.prepareReveal(); fade.revealDesktop(); fade.cancelReveal();
         Qt.exit(fade.running ? 8 : 0);
     } }

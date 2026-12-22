@@ -21,7 +21,10 @@ ShellRoot {
     property bool desktopReveal: false
     // Stage an ordinary black layer behind the secure surface. Never use
     // its readiness or animation state to decide whether to unlock.
-    LockFade { id: desktopFade }
+    LockFade {
+        id: desktopFade
+        onRevealFinished: if (root.authenticated) Qt.quit()
+    }
     function activity(): void {
         if (root.sleeping || root.desiredSleep) requestPower(false);
         if (root.displaySleepSeconds > 0) displaySleep.restart();
@@ -200,7 +203,8 @@ ShellRoot {
             if (!root.authenticated || !sessionLock.secure) return;
             console.log("DF_LOCK_AUTHENTICATED");
             sessionLock.locked = false;
-            quitLater.interval = desktopFade.prepared ? 750 : 100;
+            // Safety timeout if the display stops delivering frames after unlock.
+            quitLater.interval = desktopFade.prepared ? 3500 : 100;
             desktopFade.revealDesktop();
             quitLater.start();
         }

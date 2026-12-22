@@ -576,7 +576,7 @@ const LIVE_OVERVIEW_RULE: &str =
 // Keep the stock compositor recovery path free of DF-only layer properties.
 // User layer rules follow this default and can override it.
 pub fn with_desktop_reveal(source: String) -> String {
-    const RULE: &str = "layer-rule { match namespace=\"^(wallpaper|mpvpaper)$\" layer=\"background\" at-startup=true; map-fade-ms 560; }\n";
+    const RULE: &str = "layer-rule { match namespace=\"^(wallpaper|mpvpaper)$\" layer=\"background\" at-startup=true; map-fade-ms 1000; }\n";
     if supports_layer_rule(RULE) {
         format!("{RULE}{source}")
     } else {

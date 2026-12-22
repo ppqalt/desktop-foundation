@@ -8,6 +8,7 @@ import "../theme"
 // independently even when the locker or its supervisor fails to start.
 Scope {
     id: root
+    signal revealFinished()
     property bool prepared: false
     property real cover: 1
     readonly property bool running: expiry.running || prepared
@@ -24,17 +25,22 @@ Scope {
         reveal.stop();
         prepared = false;
     }
-    SequentialAnimation {
+    FrameAnimation {
         id: reveal
-        PauseAnimation { duration: 90 }
-        NumberAnimation {
-            target: root
-            property: "cover"
-            to: 0
-            duration: 560
-            easing.type: Easing.InOutSine
+        property real elapsedMs: 0
+        onRunningChanged: if (running) elapsedMs = 0
+        onTriggered: {
+            // Let the desktop resume behind black. A delayed frame should
+            // lengthen the transition instead of skipping part of the fade.
+            elapsedMs += Math.min(frameTime * 1000, 20);
+            const progress = Math.max(0, Math.min(1, (elapsedMs - 150) / 1000));
+            root.cover = (1 + Math.cos(Math.PI * progress)) / 2;
+            if (progress >= 1) {
+                stop();
+                root.prepared = false;
+                root.revealFinished();
+            }
         }
-        ScriptAction { script: root.prepared = false }
     }
     function begin(): void {
         if (!Theme.reducedMotion && !expiry.running) expiry.start();
