@@ -91,6 +91,20 @@ Scope {
                     GradientStop { position: 1; color: "black" }
                 }
             }
+            // Leave a faint central shadow late in the reveal. Peak alpha is 6%.
+            Rectangle {
+                anchors.fill: parent
+                visible: root.prepared
+                opacity: 0.405 * root.cover * (1 - root.cover) * (1 - root.cover)
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0.15; color: "transparent" }
+                    GradientStop { position: 0.33; color: "#70000000" }
+                    GradientStop { position: 0.5; color: "black" }
+                    GradientStop { position: 0.67; color: "#70000000" }
+                    GradientStop { position: 0.85; color: "transparent" }
+                }
+            }
             Rectangle {
                 anchors.fill: parent
                 color: "black"
