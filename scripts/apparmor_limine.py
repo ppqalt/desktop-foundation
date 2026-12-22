@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import stat
 
-from boot_integration import atomic, command, optional, protected, safe_parents
+from boot_files import atomic, command, optional, protected, safe_parents
 
 DEFAULTS = Path('/etc/default/limine')
 BLI = Path('/sys/firmware/efi/efivars')

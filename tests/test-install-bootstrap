@@ -14,17 +14,8 @@ export PATH="$base/bin:$PATH"
 sed "s/\${EUID}/\${DF_FIXTURE_UID}/g" "$root/scripts/install" >"$base/repo/scripts/install"
 export DF_FIXTURE_UID=1000
 cp "$root/scripts/install-all" "$root/scripts/install-core" "$base/repo/scripts/"
-cat >"$base/repo/scripts/boot-integrate" <<'SH'
-#!/bin/sh
-printf '%s\n' "$*" >> "$DF_TEST_BOOT_LOG"
-[ "${DF_TEST_BOOT_BLOCK:-0}" != 1 ]
-SH
 cat >"$base/repo/scripts/bootstrap" <<'SH'
 #!/bin/sh
-if [ "${1:-}" = --boot-discovery-only ]; then
-    printf 'discovery\n' >> "$DF_TEST_BOOT_LOG"
-    exit 0
-fi
 printf 'bootstrap\n' >> "$DF_TEST_LOG"
 if [ -n "${DF_TEST_TOOLCHAIN:-}" ]; then : > "$DF_TEST_TOOLCHAIN"; fi
 SH
@@ -44,14 +35,14 @@ cat >"$base/repo/scripts/foundation" <<'SH'
 printf 'foundation %s\n' "$*" >> "$DF_TEST_LOG"
 SH
 chmod +x "$base/repo/scripts/"*
-export HOME="$base/home" XDG_STATE_HOME="$base/state" DF_TEST_LOG="$base/log" DF_TEST_BOOT_LOG="$base/boot-log"
+export HOME="$base/home" XDG_STATE_HOME="$base/state" DF_TEST_LOG="$base/log"
 # Invalid commands must fail before either compiler or provisioner is touched.
 for mode in missing present; do
 	if [[ $mode == present ]]; then
 		"$base/repo/scripts/build-backend"
 		rm "$base/log"
 	fi
-	for invalid in --typo --extra '--extra recording --extra recording' '--core --standard' '--profile ../default' '--profile=' '--dry-run --check' '--personal --extra recording' '--boot-profile invalid' '--boot-profile eac --clean-boot'; do
+	for invalid in --typo --extra '--extra recording --extra recording' '--core --standard' '--profile ../default' '--profile=' '--dry-run --check' '--personal --extra recording'; do
 		read -r -a options <<<"$invalid"
 		if "$base/repo/scripts/install" "${options[@]}" >"$base/error" 2>&1; then exit 1; fi
 		[[ ! -e $base/log ]]
@@ -66,23 +57,13 @@ if DF_FIXTURE_UID=0 "$base/repo/scripts/install" --core >"$base/root-error" 2>&1
 rg -q 'normal login user' "$base/root-error"
 [[ ! -e $base/log ]]
 "$base/repo/scripts/install" --focused
-[[ ! -e $base/boot-log ]]
 [[ $(cat "$base/log") == $'bootstrap\nbuild\nfoundation install --focused' ]]
 # A cached executable must still provision a missing compiler before rebuilding.
 rm "$base/log"
 DF_TEST_TOOLCHAIN="$base/toolchain" "$base/repo/scripts/install" --focused
-[[ ! -e $base/boot-log ]]
 [[ $(cat "$base/log") == $'bootstrap\nbuild\nfoundation install --focused' ]]
 rm "$base/repo/native/foundation/target/release/desktop-foundationctl" "$base/log"
-if DF_TEST_BOOT_BLOCK=1 "$base/repo/scripts/install" --focused --boot-profile eac >"$base/blocked" 2>&1; then exit 1; fi
-rg -q 'preflight --admin --summary' "$base/boot-log"
-[[ ! -e $base/log ]]
-rm "$base/boot-log"
-if DF_TEST_BOOT_BLOCK=1 "$base/repo/scripts/install" --core >"$base/blocked" 2>&1; then exit 1; fi
-[[ ! -e $base/log ]]
 "$base/repo/scripts/install" --core
-rg -q 'preflight --admin --summary' "$base/boot-log"
-rg -q '^discovery$' "$base/boot-log"
 [[ $(cat "$base/log") == $'bootstrap\nbuild\nfoundation install --core' ]]
 rm "$base/log"
 "$base/repo/scripts/install-all"
@@ -93,9 +74,7 @@ if DF_FIXTURE_CURRENT=false "$base/repo/scripts/install" --dry-run >"$base/stale
 "$base/repo/scripts/install" --dry-run
 [[ $(cat "$base/log") == 'foundation install --dry-run' ]]
 rm "$base/repo/native/foundation/target/release/desktop-foundationctl" "$base/log"
-rm -f "$base/boot-log"
 "$base/repo/scripts/install" --core --no-packages
-if [[ -f $base/boot-log ]] && rg -q '^discovery$' "$base/boot-log"; then exit 1; fi
 [[ $(cat "$base/log") == $'build\nfoundation install --core --no-packages' ]]
 rm "$base/repo/native/foundation/target/release/desktop-foundationctl" "$base/log"
 if "$base/repo/scripts/install" --dry-run >/dev/null 2>&1; then exit 1; fi

@@ -32,7 +32,6 @@ enable)
 	# Owner marker is written by Rust's private/atomic state helper below.
 	"$root/scripts/foundation" performance-opt-in lucky38
 	;;
-verify) ;;
 disable)
 	if [[ ! -e $marker && ! -L $marker ]] || [[ -f $marker && ! -L $marker && $(cat -- "$marker") == off ]]; then
 		"$root/scripts/foundation" performance-opt-in off
@@ -45,7 +44,7 @@ reconcile)
 	if cmp -s "$root/scripts/performance_profile.py" "$helper" && /usr/bin/python3 -I "$helper" check >/dev/null 2>&1; then exit 0; fi
 	;;
 *)
-	printf '%s\n' 'Usage: performance-profile plan|enable lucky38|disable|verify|status|reconcile' >&2
+	printf '%s\n' 'Usage: performance-profile plan|enable lucky38|disable|status|reconcile' >&2
 	exit 2
 	;;
 esac
@@ -90,9 +89,7 @@ if ! setup_helper; then
 	[[ $action == reconcile ]] && exit 0
 	exit 1
 fi
-if [[ $action == verify ]]; then
-	"${elevate[@]}" /usr/bin/python3 -I "$helper" verify-eac
-elif [[ $action == disable ]]; then
+if [[ $action == disable ]]; then
 	"${elevate[@]}" /usr/bin/python3 -I "$helper" restore
 	"$root/scripts/foundation" performance-opt-in off
 elif ! "${elevate[@]}" /usr/bin/python3 -I "$helper" apply; then

@@ -4,17 +4,6 @@ import re
 from pathlib import Path
 
 
-def eac_running(root=Path('/')):
-    """Identify policy from the actual running kernel, never its LSM alone."""
-    release = root / 'proc/sys/kernel/osrelease'
-    return release.is_file() and release.read_text().strip().endswith('-cachyos-eac')
-
-
-def reject_eac_boot(root=Path('/')):
-    if eac_running(root):
-        raise ValueError('EAC boot policy is managed by boot-integrate; GRUB/AppArmor cleanup must not modify it')
-
-
 def kernel_lsms(configs):
     lists = []
     for config in configs:
@@ -37,15 +26,12 @@ def kernel_lsms(configs):
     return ','.join(names)
 
 
-def installed_kernel_configs(*, exclude_eac=False):
-    reject_eac_boot()
+def installed_kernel_configs():
     for modules in Path('/usr/lib/modules').iterdir():
         pkgbase = modules / 'pkgbase'
         if not pkgbase.is_file():
             continue
         name = pkgbase.read_text().strip()
-        if exclude_eac and name == 'linux-cachyos-eac':
-            continue
         candidates = [modules / 'build/.config', Path('/boot') / ('config-' + modules.name)]
         candidate = next((p for p in candidates if p.is_file()), None)
         if candidate:
@@ -63,7 +49,7 @@ def installed_lsms():
 
 def limine_lsms():
     configs = {}
-    for package, config in installed_kernel_configs(exclude_eac=True):
+    for package, config in installed_kernel_configs():
         configs.setdefault(package, []).append(config)
     return {package: kernel_lsms(versions) for package, versions in configs.items()}
 

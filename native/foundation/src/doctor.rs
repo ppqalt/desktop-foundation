@@ -180,7 +180,6 @@ pub struct Options {
     pub core: bool,
     pub standard: bool,
     pub focused: bool,
-    pub eac_profile: bool,
     pub no_greeter: bool,
     pub json: bool,
     pub startup: bool,
@@ -199,7 +198,6 @@ impl Options {
                 "--core" => o.core = true,
                 "--standard" => o.standard = true,
                 "--focused" => o.focused = true,
-                "--eac-profile" => o.eac_profile = true,
                 "--no-greeter" => o.no_greeter = true,
                 "--json" => o.json = true,
                 "--startup" => o.startup = true,
@@ -561,11 +559,9 @@ pub fn installation(root: &Path, paths: &deploy::Paths, o: &Options, r: &impl Ru
             }
         }
     }
-    let eac = text(r, Path::new("/proc/sys/kernel/osrelease"))
-        .is_ok_and(|v| v.trim().ends_with("-cachyos-eac"));
     for unit in [
         Some("bluetooth"),
-        (!eac && !o.eac_profile).then_some("apparmor"),
+        Some("apparmor"),
         (!o.no_greeter).then_some("greetd"),
     ]
     .into_iter()
@@ -577,21 +573,7 @@ pub fn installation(root: &Path, paths: &deploy::Paths, o: &Options, r: &impl Ru
             false,
         );
     }
-    if eac {
-        let cmdline = text(r, Path::new("/proc/cmdline")).unwrap_or_default();
-        let lsms: Vec<_> = cmdline
-            .split_whitespace()
-            .filter(|s| s.starts_with("lsm="))
-            .collect();
-        out.check(
-            lsms == ["lsm=landlock,lockdown,yama,integrity,bpf"]
-                && !cmdline.split_whitespace().any(|s| s.starts_with("apparmor=")),
-            "EAC LSM policy (AppArmor intentionally excluded); boot-integrate verify checks full EAC readiness",
-            false,
-        );
-    } else if o.eac_profile {
-        out.check(false, "EAC boot verification pending; desktop installation does not establish firmware readiness", true);
-    } else {
+    {
         let apparmor = Path::new("/sys/module/apparmor/parameters/enabled");
         out.check(r.exists(apparmor), "Kernel has AppArmor support", false);
         out.check(

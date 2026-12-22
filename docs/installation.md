@@ -18,8 +18,7 @@ success; no separate validation command is needed to finish installation.
 
 For new systems, **Encrypt system** in the CachyOS installer is the recommended
 choice for a LUKS2 root. DF works with encrypted and unencrypted installations
-and preserves existing disk layouts. Use a boot layout supported by your
-selected [boot profile](secure-boot.md).
+and preserves existing disk layouts.
 
 All layers apply CachyOS settings, Ananicy Cpp, systemd-oomd, Bpftune, Bluetooth,
 Cachy Update's timer and the CachyOS gaming bundles by default. A timer refreshes
@@ -60,25 +59,8 @@ repository priority. The solver chooses providers, accepts replacements and
 removes declared conflicts atomically, retaining signature/dependency checks.
 There is no broad file overwrite or dependency bypass.
 
-EAC automatically bootstraps missing firmware, signing, disk and encryption
-inspection tools before its read-only preflight; it does not ask you to install
-them manually. Missing mkinitcpio is installed by the boot transaction. Existing
-dracut-based boot layouts are not silently converted.
-
 A fresh checkout may first need a small compiler bootstrap transaction. Building
-patched Niri requires a later local-package transaction. EAC retains its own
-journaled kernel/driver transaction so interrupted boot preparation can resume.
-Existing stages are read back rather than blindly skipped; verified Niri builds,
-original backups and boot preparation are retained across interruptions.
-
-The first explicit Standard install selects EAC unless an existing saved boot
-choice or `--boot-profile existing` says otherwise. Older desktop deployments
-inherit their recorded hardware profile. Firmware changes, recovery-key consent
-and the first verified EAC boot remain resumable checkpoints: repeat the same
-command afterward. No automatic reboot, key clearing or claim of physical recovery
-acceptance occurs. After firmware prerequisites and any required recovery-key confirmation,
-upstream EAC provisioning uses its supported noninteractive mode, including
-idempotent enrollment. There are no additional package or enrollment questions.
+patched Niri requires a later local-package transaction. All profiles preserve the existing kernel selection.
 Niri dependency installation, rollback, restoration and the paru source-build
 fallback also run without package confirmation prompts. Sudo authentication
 remains required; no passwordless administrator access is installed.
@@ -122,7 +104,7 @@ scripts/install-core
 The default installation provides the Niri desktop, Quickshell and terminal
 configuration. It builds both Rust backends and the pinned patched Niri package, retains a signed
 stock-compositor recovery package, deploys configuration and enables
-Bluetooth and the selected kernel security policy (AppArmor for conventional kernels; upstream LSM policy for EAC). Existing application associations are left alone. When no display-manager service is configured, the installer provides greetd
+Bluetooth and AppArmor. Existing application associations are left alone. When no display-manager service is configured, the installer provides greetd
 with tuigreet and a plain background. An existing configured manager (including
 SDDM, GDM, LightDM or greetd) is preserved automatically. An explicit
 `--greeter` cannot replace another manager and is rejected before native package
@@ -230,7 +212,7 @@ installation and the later configuration steps have separate recovery paths.
 
 ## Boot and login integration
 
-Conventional-kernel AppArmor requires kernel activation as well as profile loading. EAC intentionally uses the upstream LSM policy instead. If activation is
+AppArmor requires kernel activation as well as profile loading. If activation is
 needed, the installer configures the supported Limine or GRUB setup. See
 [AppArmor](APPARMOR.md) for boot prerequisites and post-reboot validation.
 
@@ -257,17 +239,6 @@ also restores greetd/PAM files. Packages remain installed. Spotify's optional
 links, configuration and tool backup use `scripts/spotify-setup restore`.
 Privileged boot helpers have separate restore commands. Follow
 [recovery](recovery.md) when restoring an interrupted deployment or boot setup.
-
-## EAC boot profile
-
-Fresh installations other than Focused and the first explicit Standard
-installation select the resumable EAC/systemd-boot + Limine/LTS recovery profile.
-Focused defaults to the existing stack. Saved boot choices carry across profile
-changes. Use
-`--boot-profile eac` or `--boot-profile existing` explicitly. See
-[Secure Boot and recovery](secure-boot.md) for firmware checkpoints, driver
-limitations, update hooks and recovery acceptance. `--clean-boot` remains a
-separate legacy GRUB operation and cannot be combined with EAC.
 
 ## Browser channels and migration
 
@@ -298,14 +269,6 @@ A byte-verified copy is not proof of browser sign-in/password compatibility.
 
 ## Completion
 
-The installer reports **desktop installation** independently from firmware/EAC
-readiness, optional add-on first use and physical recovery acceptance. Safe boot
-checkpoints retain their journal and saved selection after desktop deployment;
-rerun the same installer command after the requested manual firmware/reboot step.
-Real package/signature/ownership errors remain errors. Verified EAC boot can be
-finalized without requiring optional LTS/snapshot boot acceptance. Unperformed
-recovery acceptance is explicitly recorded as unverified.
-
 Fresh installations use Coastal Cliffs Storm (1440p, 140 fps) in fill mode.
 DF copies the MKV into the configured wallpaper folder, normally
 `~/Pictures/wallpapers`. Existing selections survive reinstalls. Without
@@ -316,7 +279,7 @@ NetworkManager/Bluetooth are enabled and started after validation;
 active networkd/ConnMan configurations are preserved instead of replaced.
 
 See [audit resolutions](installer-audit-resolution.md) and
-[Secure Boot and recovery](secure-boot.md).
+[recovery](recovery.md).
 
 ### Plymouth and encrypted boot
 
@@ -336,7 +299,7 @@ under `/var/lib/desktop-foundation/plymouth/`; rerunning the install resumes an
 interrupted rebuild without replacing those originals. Unavailable exact package
 archives stop cleanup rather than discard package recovery.
 
-Vendor-signed EAC EFI executables are preserved and checked for changes. Custom
+Custom
 UKI-only/signing setups require explicit review and are not silently rewritten.
 A fresh encrypted boot still requires physical verification; image inspection is
 not evidence that the passphrase prompt and subsequent login worked on hardware.
@@ -357,9 +320,7 @@ behavior, configuration and hardware acceptance limits.
 `scripts/install --focused --dry-run` previews the Focused profile.
 `scripts/install --focused` installs the standard app bundle and extra wallpaper
 image support, with the CachyOS host defaults and gaming support libraries.
-Steam and the recording bundle are excluded by default. Focused reuses saved
-boot choices and keeps the existing boot stack on a fresh install. An explicit
-`--boot-profile` overrides that selection.
+Steam and the recording bundle are excluded by default.
 
 The Focused settings keep the clock hidden at login, limit Control Center to
 wallpapers, and omit recording, Transparency Mode, local AI and btop shortcuts.

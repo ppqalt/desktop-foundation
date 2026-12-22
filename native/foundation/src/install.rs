@@ -16,9 +16,6 @@ pub struct Options {
     pub packages: bool,
     pub host_defaults: bool,
     pub clean_boot: bool,
-    pub eac_boot: bool,
-    pub recovery_only_dkms: bool,
-    pub recovery_keys_confirmed: bool,
     pub profile: String,
     pub performance_profile: Option<String>,
     pub dry_run: bool,
@@ -37,9 +34,6 @@ impl Options {
             packages: true,
             host_defaults: true,
             clean_boot: false,
-            eac_boot: false,
-            recovery_only_dkms: false,
-            recovery_keys_confirmed: false,
             profile: "default".into(),
             performance_profile: None,
             dry_run: false,
@@ -99,8 +93,6 @@ impl Options {
                 "--no-host-defaults" => o.host_defaults = false,
                 "--host-defaults" => o.host_defaults = true,
                 "--clean-boot" => o.clean_boot = true,
-                "--allow-recovery-only-dkms" => o.recovery_only_dkms = true,
-                "--recovery-keys-confirmed" => o.recovery_keys_confirmed = true,
                 "--performance-profile" => {
                     i += 1;
                     let value = args
@@ -110,14 +102,6 @@ impl Options {
                         return Err(invalid("Performance profile must be lucky38 or off"));
                     }
                     o.performance_profile = Some(value.clone());
-                }
-                "--boot-profile" => {
-                    i += 1;
-                    o.eac_boot = match args.get(i).map(String::as_str) {
-                        Some("eac") => true,
-                        Some("existing") => false,
-                        _ => return Err(invalid("Boot profile must be eac or existing")),
-                    };
                 }
                 "--dry-run" | "--plan" => o.dry_run = true,
                 "--check" => o.check = true,
@@ -131,9 +115,6 @@ impl Options {
                 _ => return Err(invalid(format!("Unknown installer option: {}", args[i]))),
             }
             i += 1;
-        }
-        if o.eac_boot && o.clean_boot {
-            return Err(invalid("EAC boot profile cannot use GRUB --clean-boot"));
         }
         if o.dry_run && o.check {
             return Err(invalid("Choose --dry-run or --check"));
@@ -229,9 +210,6 @@ pub trait Runtime {
     fn desktop_exists(&self, name: &str) -> Result<bool>;
     fn uid(&self) -> u32;
     fn conflicts(&self, root: &Path, paths: &deploy::Paths, personal: bool) -> Result<Vec<String>>;
-    fn eac_kernel(&self) -> bool {
-        false
-    }
     fn lucky38_hardware(&self) -> bool {
         false
     }
@@ -315,10 +293,6 @@ impl Runtime for Native {
                 "Setup failed ({status}): {program}; saved journals retained"
             ))),
         }
-    }
-    fn eac_kernel(&self) -> bool {
-        fs::read_to_string("/proc/sys/kernel/osrelease")
-            .is_ok_and(|s| s.trim().ends_with("-cachyos-eac"))
     }
     fn display_manager(&self) -> Result<Option<String>> {
         system_display_manager()
@@ -622,9 +596,6 @@ fn doctor(r: &mut impl Runtime, root: &Path, o: &Options) -> Result<()> {
             "--core"
         },
     ];
-    if o.eac_boot {
-        args.push("--eac-profile");
-    }
     if !o.greeter {
         args.push("--no-greeter");
     }
@@ -843,11 +814,7 @@ pub fn execute(
         );
         println!(
             "Boot: {}",
-            if o.eac_boot {
-                "resumable upstream EAC + independently signed Limine/LTS recovery"
-            } else if r.eac_kernel() {
-                "preserve EAC LSM policy and dedicated upstream-signed loader"
-            } else if o.clean_boot {
+            if o.clean_boot {
                 "explicit reversible GRUB/mkinitcpio setup"
             } else {
                 "preserve boot stack; configure AppArmor if needed"
@@ -883,9 +850,9 @@ pub fn execute(
             conflicts.join(", ")
         )));
     }
-    if o.clean_boot && (r.eac_kernel() || !r.clean_boot_supported()) {
+    if o.clean_boot && !r.clean_boot_supported() {
         return Err(invalid(
-            "--clean-boot requires conventional mkinitcpio/GRUB; EAC policy and dracut are never converted",
+            "--clean-boot requires conventional mkinitcpio/GRUB; dracut is never converted",
         ));
     }
     if o.personal && !o.packages {
@@ -931,7 +898,7 @@ pub fn execute(
     }
     // Detect unsupported activation before authentication, builds or deployment.
     // The privileged writer repeats the same read-only prerequisites later.
-    let setup_apparmor = !o.eac_boot && !r.eac_kernel() && !o.clean_boot && !r.apparmor_enabled();
+    let setup_apparmor = !o.clean_boot && !r.apparmor_enabled();
     if setup_apparmor {
         call(r, root, "apparmor-setup", &["check"])?;
     }
@@ -1041,7 +1008,7 @@ pub fn execute(
             "Preserving external network manager; NetworkManager controls remain unavailable until explicitly configured."
         );
     }
-    if host_defaults || (!o.eac_boot && !r.eac_kernel()) {
+    {
         let mut apparmor = words(&["sudo", "systemctl", "enable"]);
         if host_defaults && r.apparmor_enabled() {
             apparmor.push("--now".into());
@@ -1058,7 +1025,7 @@ pub fn execute(
     }
     if o.clean_boot {
         sudo_script(r, root, "boot-setup")?;
-    } else if !o.eac_boot && !r.eac_kernel() && !r.apparmor_enabled() {
+    } else if !r.apparmor_enabled() {
         sudo_script(r, root, "apparmor-setup")?;
     }
     if o.greeter {
@@ -1194,27 +1161,6 @@ pub fn execute(
             }
         }
     }
-    if o.eac_boot {
-        let mut boot_args = vec!["resume", "--desktop"];
-        if !o.packages {
-            boot_args.push("--no-packages");
-        }
-        if o.recovery_only_dkms {
-            boot_args.push("--allow-recovery-only-dkms");
-        }
-        if o.recovery_keys_confirmed {
-            boot_args.push("--recovery-keys-confirmed");
-        }
-        // Desktop files are already installed. Only safe, durable firmware
-        // checkpoints defer boot readiness; real boot defects still fail.
-        if r.checkpoint_command(&script(root, "boot-integrate", &boot_args))? {
-            call(r, root, "boot-integrate", &["finalize"])?;
-        } else {
-            println!(
-                "Boot integration pending: firmware/reboot verification required. Desktop deployment is installed; rerun the same install command to resume."
-            );
-        }
-    }
     if let Some(profile) = &o.performance_profile {
         call(
             r,
@@ -1250,10 +1196,11 @@ struct SavedSelection {
     greeter: bool,
     #[serde(default = "default_enabled")]
     patched_niri: bool,
-    #[serde(default = "existing_boot_profile")]
-    boot_profile: String,
-    #[serde(default)]
-    recovery_only_dkms: bool,
+    // Accept retired selection keys from older installations without applying them.
+    #[serde(default, rename = "boot_profile")]
+    _legacy_boot: Option<String>,
+    #[serde(default, rename = "recovery_only_dkms")]
+    _legacy_modules: Option<bool>,
     #[serde(default = "default_enabled")]
     host_defaults: bool,
     #[serde(default = "default_enabled", alias = "maintenance")]
@@ -1289,9 +1236,6 @@ pub(crate) fn focused_preset(dir: &Path) -> bool {
         .and_then(|document| toml::from_str::<SavedSelection>(&document).ok())
         .is_some_and(|saved| saved.version == 1 && saved.layer == "focused")
 }
-fn existing_boot_profile() -> String {
-    "existing".into()
-}
 fn default_enabled() -> bool {
     true
 }
@@ -1302,12 +1246,6 @@ fn selection(root: &Path, state_dir: &Path, args: &[String]) -> Result<Options> 
         Ok(file) => file,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             let mut defaults = Vec::new();
-            let default_eac = args.iter().any(|s| s == "--standard")
-                || (!args.iter().any(|s| s == "--focused")
-                    && !state_dir.join("manifest.json").exists());
-            if default_eac && !args.iter().any(|s| s == "--boot-profile") {
-                defaults.extend(["--boot-profile".into(), "eac".into()]);
-            }
             // Older deployments predate installation.toml. Preserve their
             // recorded hardware profile instead of reverting to default.
             if !args.iter().any(|s| {
@@ -1338,12 +1276,6 @@ fn selection(root: &Path, state_dir: &Path, args: &[String]) -> Result<Options> 
         return Err(invalid("Unsupported saved installation selection"));
     }
     let mut effective = Vec::new();
-    if !args.iter().any(|s| s == "--boot-profile") {
-        effective.extend(["--boot-profile".into(), saved.boot_profile]);
-    }
-    if saved.recovery_only_dkms && !args.iter().any(|s| s == "--allow-recovery-only-dkms") {
-        effective.push("--allow-recovery-only-dkms".into());
-    }
     if !saved.host_defaults
         && !args
             .iter()
@@ -1417,14 +1349,8 @@ fn save_selection(dir: &Path, o: &Options) -> Result<()> {
         .collect::<Vec<_>>()
         .join(", ");
     let document = format!(
-        "version = 1\nlayer = \"{layer}\"\nextras = [{extras}]\nhardware_profile = \"{}\"\ngreeter = {}\npatched_niri = {}\nboot_profile = \"{}\"\nrecovery_only_dkms = {}\nhost_defaults = {}\npackages = {}\n",
-        o.profile,
-        o.greeter,
-        o.patched_niri,
-        if o.eac_boot { "eac" } else { "existing" },
-        o.recovery_only_dkms,
-        o.host_defaults,
-        o.packages
+        "version = 1\nlayer = \"{layer}\"\nextras = [{extras}]\nhardware_profile = \"{}\"\ngreeter = {}\npatched_niri = {}\nhost_defaults = {}\npackages = {}\n",
+        o.profile, o.greeter, o.patched_niri, o.host_defaults, o.packages
     );
     state::atomic(&dir.join("installation.toml"), document.as_bytes(), 0o600)
 }
@@ -1489,21 +1415,13 @@ mod selection_tests {
         .unwrap();
         let automatic = selection(&root, &root.join("state"), &["--standard".into()]).unwrap();
         assert_eq!(automatic.profile, "custom");
-        assert!(automatic.eac_boot);
         let explicit = selection(
             &root,
             &root.join("state"),
-            &[
-                "--standard".into(),
-                "--boot-profile".into(),
-                "existing".into(),
-                "--profile".into(),
-                "default".into(),
-            ],
+            &["--standard".into(), "--profile".into(), "default".into()],
         )
         .unwrap();
         assert_eq!(explicit.profile, "default");
-        assert!(!explicit.eac_boot);
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -1527,54 +1445,26 @@ mod selection_tests {
     }
 
     #[test]
-    fn fresh_boot_default_and_existing_selection_are_distinct() {
+    fn retired_kernel_settings_are_ignored_and_dropped() {
         let base = std::env::temp_dir().join(format!("df-boot-selection-{}", std::process::id()));
         fs::create_dir_all(base.join("profiles/default")).unwrap();
         let dir = base.join("state");
         fs::create_dir_all(&dir).unwrap();
-        assert!(selection(&base, &dir, &[]).unwrap().eac_boot);
         let focused = ["--focused".into()];
         let fresh_focused = selection(&base, &dir, &focused).unwrap();
         assert!(fresh_focused.focused);
-        assert!(!fresh_focused.eac_boot);
-        assert!(
-            selection(
-                &base,
-                &dir,
-                &["--focused".into(), "--boot-profile".into(), "eac".into()],
-            )
-            .unwrap()
-            .eac_boot
-        );
+        save_selection(&dir, &fresh_focused).unwrap();
+        let path = dir.join("installation.toml");
+        let original = fs::read_to_string(&path).unwrap();
         fs::write(
-            dir.join("manifest.json"),
-            r#"{"root":"/fixture","entries":[],"profile":"default"}"#,
+            &path,
+            format!("{original}boot_profile = \"retired\"\nrecovery_only_dkms = true\n"),
         )
         .unwrap();
-        assert!(
-            selection(&base, &dir, &["--standard".into()])
-                .unwrap()
-                .eac_boot
-        );
-        assert!(!selection(&base, &dir, &[]).unwrap().eac_boot);
-        let selected = Options::parse(
-            &base,
-            &[
-                "--boot-profile".into(),
-                "eac".into(),
-                "--allow-recovery-only-dkms".into(),
-            ],
-        )
-        .unwrap();
-        save_selection(&dir, &selected).unwrap();
         let reused = selection(&base, &dir, &[]).unwrap();
-        assert!(reused.eac_boot && reused.recovery_only_dkms);
-        assert!(selection(&base, &dir, &focused).unwrap().eac_boot);
-        assert!(
-            !selection(&base, &dir, &["--boot-profile".into(), "existing".into()])
-                .unwrap()
-                .eac_boot
-        );
+        assert!(reused.focused);
+        save_selection(&dir, &reused).unwrap();
+        assert_eq!(fs::read_to_string(path).unwrap(), original);
         fs::remove_dir_all(base).unwrap();
     }
 

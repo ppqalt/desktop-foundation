@@ -9,9 +9,6 @@ extras=()
 dry=false
 check=false
 help=false
-boot_profile=''
-boot_dkms=()
-clean_boot=false
 packages=true
 for ((i = 0; i < ${#installer_args[@]}; i++)); do
 	option=${installer_args[i]}
@@ -60,18 +57,7 @@ for ((i = 0; i < ${#installer_args[@]}; i++)); do
 			;;
 		esac
 		;;
-	--boot-profile)
-		((i += 1))
-		boot_profile=${installer_args[i]:-}
-		case $boot_profile in eac | existing) ;; *)
-			printf '%s\n' 'Boot profile must be eac or existing.' >&2
-			exit 2
-			;;
-		esac
-		;;
-	--allow-recovery-only-dkms) boot_dkms=(--allow-recovery-only-dkms) ;;
-	--recovery-keys-confirmed) ;;
-	--clean-boot) clean_boot=true ;;
+	--clean-boot) ;;
 	--no-packages) packages=false ;;
 	--host-defaults | --no-host-defaults) ;;
 	--greeter | --no-greeter | --patched-niri | --stock-niri) ;;
@@ -92,10 +78,6 @@ if [[ $layer == personal ]] && ((${#extras[@]})); then
 	printf '%s\n' '--personal already selects its application extras.' >&2
 	exit 2
 fi
-if [[ $boot_profile == eac ]] && $clean_boot; then
-	printf '%s\n' 'EAC boot profile cannot use GRUB --clean-boot.' >&2
-	exit 2
-fi
 if $help; then
 	printf '%s\n' 'Usage: scripts/install [--minimal|--focused|--standard|--everything|--personal] [--extra NAME]' \
 		'  --profile NAME       Select a hardware profile' \
@@ -107,8 +89,6 @@ if $help; then
 		'  --greeter            Configure greetd when no other manager owns login' \
 		'  --no-greeter         Preserve the existing login manager' \
 		'  Default: keep a configured login manager; otherwise install greetd' \
-		'  --boot-profile eac|existing  Focused keeps the existing boot stack by default; saved choices persist' \
-		'  --allow-recovery-only-dkms  Retain unsupported DKMS modules only for conventional kernels' \
 		'  --clean-boot         Apply the selected supported boot cleanup' \
 		'  --dry-run|--check    Inspect without package or build changes' \
 		'Extras: steam, spicetify, geode, recording, brave-nightly'
@@ -166,44 +146,6 @@ if ! $dry && ! $check && [[ -t 0 ]]; then
 	) &
 	sudo_keepalive=$!
 	trap 'kill "$sudo_keepalive" 2>/dev/null || true; wait "$sudo_keepalive" 2>/dev/null || true' EXIT
-fi
-# Boot preflight follows discovery-tool bootstrap and precedes desktop/compiler
-# provisioning. Match the native selection for fresh, legacy and saved installs.
-if ! $dry && ! $check; then
-	state_base=${XDG_STATE_HOME:-$HOME/.local/state}
-	boot_settings=$(
-		/usr/bin/python3 -I - "$state_base/desktop-foundation" "$boot_profile" "${boot_dkms[*]}" "$layer" <<'PYBOOT'
-import pathlib, sys, tomllib
-state = pathlib.Path(sys.argv[1])
-if not state.is_absolute():
-    raise SystemExit('XDG_STATE_HOME must be absolute')
-selection = state / 'installation.toml'
-saved = tomllib.loads(selection.read_text()) if selection.exists() else {}
-value = sys.argv[2]
-if not value:
-    if selection.exists():
-        value = saved.get('boot_profile', 'existing')
-    else:
-        layer = sys.argv[4]
-        default_eac = layer == 'standard' or (layer != 'focused' and not (state / 'manifest.json').exists())
-        value = 'eac' if default_eac else 'existing'
-if value not in ('eac', 'existing'):
-    raise SystemExit('Invalid saved boot profile')
-print(value, 'allow' if sys.argv[3] or saved.get('recovery_only_dkms', False) else 'no')
-PYBOOT
-	)
-	read -r boot_profile boot_allow <<<"$boot_settings"
-	if [[ $boot_allow == allow ]]; then boot_dkms=(--allow-recovery-only-dkms); fi
-	if [[ $boot_profile == eac ]] && $clean_boot; then
-		printf '%s\n' 'EAC boot profile cannot use GRUB --clean-boot.' >&2
-		exit 2
-	fi
-	if [[ $boot_profile == eac ]]; then
-		# Software needed for truthful discovery is provisioned automatically;
-		# the subsequent preflight itself remains read-only.
-		if $packages; then "$root/scripts/bootstrap" --boot-discovery-only; fi
-		"$root/scripts/boot-integrate" preflight --admin --summary "${boot_dkms[@]}"
-	fi
 fi
 backend="$root/native/foundation/target/release/desktop-foundationctl"
 if $dry || $check; then

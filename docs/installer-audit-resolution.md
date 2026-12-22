@@ -1,6 +1,6 @@
 # Installer audit resolutions
 
-Scope: the ten findings from local `43e1967`, plus normal EAC integration. This is
+Scope: the ten findings from local `43e1967`. This is
 source implementation and focused fixture evidence, not fresh-OS/firmware acceptance.
 
 | Finding | Resolution |
@@ -15,13 +15,6 @@ source implementation and focused fixture evidence, not fresh-OS/firmware accept
 | 8. Missing/stale inspection backend and overstated verification | Source-digest mismatch rejects stale inspection without building/writing. A missing compiler backend is an explicit prerequisite, not a successful inspection. Doctor covers Standard, recording and firmware; source/fixture checks do not certify hardware, login, add-ons or recovery boots. |
 | 9. Alias-only display-manager detection | Shared detector also checks active/enabled known managers, preferring active ones. The privileged greetd writer repeats this check. Existing managers and their PAM configurations stay intact. Custom unknown managers still warrant explicit `--no-greeter`. |
 | 10. Ambiguous options | `--everything` aliases legacy Personal; `--core` aliases Minimal. Help/docs clarify that `--no-packages` still builds, deploys and configures selected services. `--dev` remains a bootstrap development option, not an installation layer. |
-
-EAC preparation runs after desktop deployment. Only durable safe firmware/boot
-checkpoints produce a pending result; unexpected package/signature/certificate
-errors remain failures. The saved selection is retained when desktop installation
-succeeds with boot pending. Root EAC installation status and optional recovery
-boot acceptance are separate, so an unperformed physical test cannot become a
-false readiness claim.
 
 Stable Origin is selected by Standard from `cachyos/brave-origin-bin`; legacy
 Personal retains Nightly. Standard supports `--extra brave-nightly` for a parallel

@@ -125,9 +125,6 @@ def expected(content):
 
 def transaction(action):
     machine = hardware()
-    if action == 'verify-eac':
-        print(run('/usr/bin/eac-status'), end='')
-        return
     if action == 'check':
         for path, content in binfmt_changes().items():
             wanted = {'symlink': '/dev/null'} if content is None else {'sha256': hashlib.sha256(content.encode()).hexdigest(), 'mode': 0o644}
@@ -198,7 +195,7 @@ def transaction(action):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['plan', 'check', 'apply', 'status', 'restore', 'verify-eac'])
+    parser.add_argument('action', choices=['plan', 'check', 'apply', 'status', 'restore'])
     args = parser.parse_args()
     if os.geteuid() != 0 and args.action not in ('plan', 'check'):
         parser.error('Administrator authentication required')

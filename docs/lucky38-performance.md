@@ -25,7 +25,6 @@ Existing installation:
 # Optional graphical administrator authentication:
 ./scripts/performance-profile enable lucky38 --gui-auth
 ./scripts/performance-profile status
-./scripts/performance-profile verify --gui-auth # authoritative eac-status, read-only
 ./scripts/performance-profile disable
 ```
 
@@ -128,8 +127,7 @@ though CachyOS's shadowed file suggests 0.
 | Set 0 | May reduce allocation work on a trusted single-user setup | Removes that clearing protection; gain is unmeasured and workload/driver dependent |
 
 This is system-memory allocation clearing, distinct from VRAM preservation for
-suspend/recording. EAC boot signatures do not make memory-disclosure trade-offs
-irrelevant, and no claim is made that this option alone passes or fails EAC.
+suspend/recording.
 DF does not rename the local file, copy the vendor option, disable clearing or
 rebuild initramfs automatically. Future investigation can compare it only after
 an explicit policy decision; no broad vendor-file merge should erase DRM,
@@ -139,5 +137,4 @@ References: [NVIDIA's option definition](https://github.com/NVIDIA/open-gpu-kern
 [CachyOS's actual setting and warning](https://github.com/CachyOS/CachyOS-Settings/blob/master/usr/lib/modprobe.d/nvidia.conf),
 [kmod same-name precedence](https://man.archlinux.org/man/modprobe.d.5.en),
 [binfmt.d per-file masks](https://www.freedesktop.org/software/systemd/man/latest/binfmt.d.html),
-[Qt frameSwapped semantics](https://doc.qt.io/qt-6/qquickwindow.html#frameSwapped),
-[CachyOS EAC requirements](https://wiki.cachyos.org/configuration/easy_anti_cheat/).
+[Qt frameSwapped semantics](https://doc.qt.io/qt-6/qquickwindow.html#frameSwapped).
