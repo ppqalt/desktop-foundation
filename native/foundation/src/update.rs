@@ -474,6 +474,7 @@ struct Options {
     branch: Option<String>,
     select: bool,
     local: bool,
+    force: bool,
 }
 impl Options {
     fn parse(args: &[String]) -> Result<Self> {
@@ -484,10 +485,13 @@ impl Options {
             branch: None,
             select: false,
             local: false,
+            force: false,
         };
         let mut iter = args.iter();
         while let Some(arg) = iter.next() {
-            if arg == "--local" && !options.local {
+            if arg == "--force" && !options.force {
+                options.force = true;
+            } else if arg == "--local" && !options.local {
                 options.local = true;
             } else if arg == "--select" && !options.select {
                 options.select = true;
@@ -517,9 +521,12 @@ impl Options {
                 options.version = Some(value.to_owned());
             } else {
                 return Err(invalid(
-                    "Usage: df-update [--dry-run|--check] [--branch NAME] [--version TAG] [--select|--local]",
+                    "Usage: df-update [--dry-run|--check] [--branch NAME] [--version TAG] [--select|--local] [--force]",
                 ));
             }
+        }
+        if options.force && (options.dry || options.check) {
+            return Err(invalid("--force requires an update"));
         }
         if options.local
             && (options.check
@@ -528,7 +535,7 @@ impl Options {
                 || options.select)
         {
             return Err(invalid(
-                "Use --local alone or with --dry-run; it cannot select GitHub source",
+                "Use --local alone or with --dry-run or --force; it cannot select GitHub source",
             ));
         }
         if options.dry && options.check {
@@ -645,10 +652,59 @@ fn fetch_release(root: &Path, source: &str, version: &str, log: &File) -> Result
     result
 }
 
+// A commit alone cannot identify a local deployment. Include the actual
+// worktree overlay, but never store its contents in the update marker.
+fn deployment_key(
+    revision: &str,
+    selected: &Installation,
+    changes: &[u8],
+    files: &LocalFiles,
+) -> String {
+    let mut hash = Sha256::new();
+    for field in [
+        revision.as_bytes(),
+        selected.profile.as_bytes(),
+        selected.compositor.as_bytes(),
+        changes,
+    ] {
+        hash.update(field.len().to_le_bytes());
+        hash.update(field);
+    }
+    for (path, (signature, mode)) in files {
+        let path = path.as_os_str().as_bytes();
+        hash.update(path.len().to_le_bytes());
+        hash.update(path);
+        hash.update(mode.to_le_bytes());
+        hash.update(signature.len().to_le_bytes());
+        hash.update(signature);
+    }
+    format!("{:x}", hash.finalize())
+}
+
+fn already_deployed(
+    root: &Path,
+    home: &Path,
+    revision: &str,
+    selected: &Installation,
+) -> Result<bool> {
+    if home.join("update.json").try_exists()?
+        || fs::read_to_string(home.join("last-update-revision"))
+            .unwrap_or_default()
+            .trim()
+            != revision
+    {
+        return Ok(false);
+    }
+    let changes = diff(root, false)?;
+    let files = untracked(root)?;
+    Ok(fs::read_to_string(home.join("last-update-key"))
+        .is_ok_and(|saved| saved == deployment_key(revision, selected, &changes, &files)))
+}
+
 pub fn run(root: &Path, args: &[String]) -> Result<()> {
     if matches!(args, [arg] if arg == "--help" || arg == "-h") {
         println!(
-            "Usage: df-update [--dry-run|--check] [--branch NAME] [--version TAG] [--select|--local]\n  --dry-run  Show the local plan without network access or changes\n  --check    Check GitHub without fetching, building or deploying\n  --branch   Select the GitHub source branch (scripted default: main)\n  --local    Rebuild this checkout and edits without fetching GitHub source\n  --select   Terminal branch then release picker\n  default    Open the picker in a terminal; otherwise update from main"
+            "Usage: df-update [--dry-run|--check] [--branch NAME] [--version TAG] [--select|--local] [--force]\n  --dry-run  Show the local plan without network access or changes\n  --check    Check GitHub without fetching, building or deploying\n  --branch   Select the GitHub source branch (scripted default: main)\n  --local    Rebuild this checkout and edits without fetching GitHub source\n  --force    Rebuild even if already up to date\n  --select   Terminal branch then release picker\n  default    Open the picker in a terminal; otherwise update from main"
         );
         return Ok(());
     }
@@ -669,17 +725,6 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     } else {
         upstream_source(&root)?
     };
-    // Validate credentials before the picker, fetch or build. Keep the
-    // updater unprivileged and let sudo own the terminal and timestamp.
-    if !options.dry
-        && !options.check
-        && !std::process::Command::new("sudo")
-            .arg("/usr/bin/true")
-            .status()?
-            .success()
-    {
-        return Err(invalid("Sudo authentication failed; update cancelled"));
-    }
     if options.select
         || (args.is_empty() && std::io::stdin().is_terminal() && std::io::stdout().is_terminal())
     {
@@ -737,6 +782,19 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     }
     let compositor_before = compositor_config_digest(&home);
     let _lock = state::lock(&home.join("update.lock"), Duration::from_secs(1))?;
+    if options.local && !options.force && already_deployed(&root, &home, &before, &selected)? {
+        println!("{branch} is already up to date ({before:.12}).");
+        return Ok(());
+    }
+    // Validate credentials before fetching or building. Keep the
+    // updater unprivileged and let sudo own the terminal and timestamp.
+    if !std::process::Command::new("sudo")
+        .arg("/usr/bin/true")
+        .status()?
+        .success()
+    {
+        return Err(invalid("Sudo authentication failed; update cancelled"));
+    }
     let log_path = home.join("update.log");
     state::atomic(&log_path, b"", 0o600)?;
     let log = fs::OpenOptions::new()
@@ -803,6 +861,15 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         } else {
             before.clone()
         };
+        if !options.local
+            && !options.force
+            && !diverged
+            && candidate == before
+            && already_deployed(&root, &home, &before, &selected)?
+        {
+            println!("{branch} is already up to date ({before:.12}).");
+            return Ok(());
+        }
         let original_diff = diff(&root, false)?;
         let original_index = diff(&root, true)?;
         let index_before = text(&git(&root, &["write-tree"]))?;
@@ -1128,6 +1195,8 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         } else {
             &previous
         };
+        let key = deployment_key(&candidate, &selected, &published_diff, &local_files);
+        state::atomic(&home.join("last-update-key"), key.as_bytes(), 0o600)?;
         state::atomic(&marker, candidate.as_bytes(), 0o600)?;
         fs::remove_file(home.join("update.json"))?;
         println!("Updated {branch} to {candidate:.12} from {from:.12}");

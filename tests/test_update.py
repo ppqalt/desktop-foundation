@@ -216,6 +216,48 @@ with open(os.environ['DF_UPDATE_TEST_LOG'], 'a') as f:
         self.assertEqual(result.stdout.splitlines()[-1],
                          f"Updated main to {current[:12]} from {self.before[:12]}")
 
+    def test_repeat_local_skips_sudo_and_build_unless_forced(self):
+        first = self.invoke('--local')
+        self.assertEqual(first.returncode, 0, first.stderr)
+        calls = self.calls()
+        result = self.invoke('--local', DF_TEST_SUDO_STATUS='1')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), f"main is already up to date ({self.before[:12]}).")
+        self.assertEqual(self.calls(), calls)
+        forced = self.invoke('--local', '--force')
+        self.assertEqual(forced.returncode, 0, forced.stderr)
+        self.assertGreater(len(self.calls()), len(calls))
+
+    def test_repeat_local_detects_overlay_changes_and_removals(self):
+        for name, value in [('payload.txt', 'edited'), ('personal.txt', 'new'),
+                            ('personal.txt', 'changed'), ('personal.txt', None)]:
+            path = self.root / name
+            if value is None:
+                path.unlink()
+            else:
+                path.write_text(value)
+            result = self.invoke('--local')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('Rebuilding', result.stdout)
+            self.assertIn('already up to date', self.invoke('--local').stdout)
+
+    def test_same_revision_retries_interrupted_deployment(self):
+        self.assertEqual(self.invoke('--local').returncode, 0)
+        failed = self.invoke('--local', '--force', DF_FAIL_STAGE='deploy')
+        self.assertNotEqual(failed.returncode, 0)
+        retry = self.invoke('--local')
+        self.assertEqual(retry.returncode, 0, retry.stderr)
+        self.assertIn('Rebuilding', retry.stdout)
+
+    def test_repeat_remote_checks_upstream_without_rebuilding(self):
+        self.remote_change()
+        self.assertEqual(self.invoke().returncode, 0)
+        calls = self.calls()
+        result = self.invoke()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('already up to date', result.stdout)
+        self.assertEqual(self.calls(), calls)
+
     def test_local_dry_run_is_read_only_without_a_remote(self):
         self.git('remote', 'remove', 'origin')
         result = self.invoke('--local', '--dry-run')
