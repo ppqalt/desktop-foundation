@@ -68,7 +68,7 @@ class Update(unittest.TestCase):
             p = self.bin / name
             # Installed DF hosts may reconcile existing services even with
             # isolated HOME. Allow validation and inert fixture setup calls.
-            setup = """if [ "$#" = 1 ] && [ "$1" = "-v" ]; then
+            setup = """if [ "$#" = 1 ] && [ "$1" = "/usr/bin/true" ]; then
     touch "$HOME/sudo-validated"
     exit "${DF_TEST_SUDO_STATUS:-0}"
 fi
@@ -717,7 +717,7 @@ class Bootstrap(unittest.TestCase):
         self.env = {**os.environ, 'HOME':str(self.base), 'XDG_CACHE_HOME':str(self.cache),
                     'PATH':str(self.bin)+os.pathsep+os.environ['PATH'], 'BOOTSTRAP_LOG':str(self.log)}
         sudo = self.bin / 'sudo'
-        sudo.write_text('#!/bin/sh\n[ "$*" = "-v" ] && touch "$HOME/sudo-validated"\n')
+        sudo.write_text('#!/bin/sh\n[ "$*" = "/usr/bin/true" ] && touch "$HOME/sudo-validated"\n')
         sudo.chmod(0o700)
         cargo = self.bin / 'cargo'
         cargo.write_text('''#!/usr/bin/env python3

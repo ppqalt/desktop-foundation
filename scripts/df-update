@@ -28,7 +28,7 @@ if [[ ! -x $binary ]]; then
 		printf '%s\n' 'Building the updater requires Cargo/Rust and flock (util-linux). Install the missing build tools, then retry df-update.' >&2
 		exit 1
 	fi
-	sudo -v
+	sudo /usr/bin/true
 	cache="${XDG_CACHE_HOME:-$HOME/.cache}/desktop-foundation/update/bootstrap"
 	umask 077
 	mkdir -p -- "$cache"

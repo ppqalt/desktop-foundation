@@ -674,7 +674,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     if !options.dry
         && !options.check
         && !std::process::Command::new("sudo")
-            .arg("-v")
+            .arg("/usr/bin/true")
             .status()?
             .success()
     {
