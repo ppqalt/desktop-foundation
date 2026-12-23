@@ -50,7 +50,7 @@ class LockPresentation(unittest.TestCase):
 import Quickshell
 import "components"
 ShellRoot {
-    LockFade { id: fade }
+    LockFade { id: fade; property int completions: 0; onRevealFinished: completions++ }
     Timer { interval: 20; running: true; onTriggered: fade.begin() }
     Timer { interval: 250; running: true; onTriggered: {
         if (!fade.running) Qt.exit(3);
@@ -65,8 +65,11 @@ ShellRoot {
     Timer { interval: 1100; running: true; onTriggered: {
         if (!(fade.cover > 0 && fade.cover < 1)) Qt.exit(6);
     } }
-    Timer { interval: 1550; running: true; onTriggered: {
-        if (fade.running || fade.cover !== 0) Qt.exit(7);
+    Timer { interval: 1200; running: true; onTriggered: {
+        if (!fade.running || fade.cover <= 0 || fade.completions) Qt.exit(9);
+    } }
+    Timer { interval: 2350; running: true; onTriggered: {
+        if (fade.running || fade.cover !== 0 || fade.completions !== 1) Qt.exit(7);
         fade.prepareReveal(); fade.revealDesktop(); fade.cancelReveal();
         Qt.exit(fade.running ? 8 : 0);
     } }
@@ -96,9 +99,9 @@ ShellRoot {
  Window { id: window; visible:true; width:640; height:480
   property int step:0
   AuthScene { id: delayed; anchors.fill:parent; presentationReady:false; enabled:false }
-  AuthScene { id: login; anchors.fill:parent; authenticationVisible:true; perimeterFeedback:true; userSelection:true; accountName:"Test account" }
+  AuthScene { id: login; anchors.fill:parent; authenticationVisible:true; perimeterFeedback:true; showPasswordField:true; userSelection:true; accountName:"Test account" }
   LockContent { id: content; anchors.fill:parent; accountName:"Test account"
-   onSubmitted: { takeResponse(); errorText="Incorrect password"; }
+   onSubmitted: { takeResponse(); rejectionEpoch++; }
   }
   TestCase { id: keyboard; name:"LockKeyboard"; optional:true; when:false }
   Timer { interval:150; repeat:true; running:true
@@ -112,11 +115,14 @@ ShellRoot {
      check(!delayed.entered,"No warmup before fade");
      login.focusPassword(); keyboard.keyClick(Qt.Key_A);
      const loginField=keyboard.findChild(login,"lockPassword");
-     check(loginField.parent.opacity===0 && loginField.parent.parent.parent.opacity===1 && keyboard.findChild(login,"lockPerimeter").visible,"Login outline or account visibility failed");
+     check(loginField.parent.opacity===1 && loginField.echoMode===TextInput.Password && loginField.passwordMaskDelay===0 && loginField.parent.parent.parent.opacity===1 && keyboard.findChild(login,"lockPerimeter").visible,"Login outline or account visibility failed");
+     login.showPasswordField=false;
+     check(loginField.parent.opacity===0,"Outline-only login field visible");
+     login.showPasswordField=true;
      login.perimeterFeedback=false;
      check(loginField.parent.opacity===1,"Additional prompt hidden");
      login.active=false;
-     content.authenticationVisible=false; content.focusPassword();
+     check(content.authenticationVisible && field.parent.opacity===1,"Lock field hidden at idle"); content.focusPassword();
      keyboard.keyClick(Qt.Key_Backspace); keyboard.keyClick(Qt.Key_Backspace);
      check(!keyboard.findChild(content,"lockPerimeter").visible,"Empty Backspace triggered feedback");
      keyboard.keyClick(Qt.Key_A); }
@@ -124,22 +130,22 @@ ShellRoot {
      check(field.text.length===1,"Keyboard input was not delivered");
      check(field.echoMode===TextInput.Password && field.passwordMaskDelay===0,"Unmasked password");
      const pulse=keyboard.findChild(content,"lockPerimeter");
-     check(field.parent.opacity===0 && pulse.visible && pulse.role==="on_surface","Expected outline only");
+     check(field.parent.opacity===1 && pulse.visible && pulse.role==="on_surface","Expected lock bar and outline");
      keyboard.keyClick(Qt.Key_Backspace);
      check(!content.hasResponse && pulse.role==="delete" && pulse.ink.r>0.95 && pulse.ink.g<0.4 && pulse.fraction===0.125,"Delete feedback failed");
      keyboard.keyClick(Qt.Key_A);
      keyboard.keyClick(Qt.Key_Return);
     }
     if (window.step===2) {
-     check(keyboard.findChild(content,"lockPerimeter").role==="error","Missing failure feedback");
-     check(content.errorText==="Incorrect password" && !content.hasResponse,"Submit/clear failed");
-     keyboard.keyClick(Qt.Key_B); keyboard.keyClick(Qt.Key_Escape);
+     check(!keyboard.findChild(content,"lockPerimeter").visible,"Unexpected rejection flash");
+     check(content.errorText==="" && !keyboard.findChild(content,"authenticationError").visible && !content.hasResponse,"Submit/clear failed");
+     keyboard.keyClick(Qt.Key_B); check(content.hasResponse,"Retry blocked"); keyboard.keyClick(Qt.Key_Escape);
     }
     if (window.step===3) { check(!content.hasResponse,"Escape retained input"); keyboard.keyClick(Qt.Key_C); content.clearEpoch++; }
     if (window.step===4) { check(!content.hasResponse,"Global clear failed");
      content.errorText=""; content.authenticationVisible=true; content.focusPassword();
      keyboard.keyClick(Qt.Key_A);
-     check(!content.perimeterFeedback && field.parent.opacity===1,"Login field missing");
+     check(content.perimeterFeedback && field.parent.opacity===1,"Login field missing");
      content.busy=true;
      check(!keyboard.findChild(content,"authenticationError").visible,"Unexpected busy label");
      content.finishingDuration=420; content.finishing=true;

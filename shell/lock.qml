@@ -11,6 +11,7 @@ ShellRoot {
     property string failure: ""
     property var responseSource: null
     property int clearEpoch: 0
+    property int rejectionEpoch: 0
     property bool confirmed: false
     property bool authenticated: false
     property bool finishing: false
@@ -21,7 +22,10 @@ ShellRoot {
     property bool desktopReveal: false
     // Stage an ordinary black layer behind the secure surface. Never use
     // its readiness or animation state to decide whether to unlock.
-    LockFade { id: desktopFade }
+    LockFade {
+        id: desktopFade
+        onRevealFinished: if (root.authenticated) Qt.quit()
+    }
     function activity(): void {
         if (root.sleeping || root.desiredSleep) requestPower(false);
         if (root.displaySleepSeconds > 0) displaySleep.restart();
@@ -106,9 +110,10 @@ ShellRoot {
                 if (root.desktopReveal) desktopFade.prepareReveal();
                 root.finishing = true;
                 finish.start();
+            } else if (result === PamResult.Failed || result === PamResult.MaxTries) {
+                root.rejectionEpoch++;
             } else {
-                root.failure = result === PamResult.Failed || result === PamResult.MaxTries
-                    ? "Incorrect password" : "Authentication unavailable";
+                root.failure = "Authentication unavailable";
             }
         }
     }
@@ -167,7 +172,7 @@ ShellRoot {
                 settings: surface.snapshot.settings ?? ({})
                 wallpaper: surface.snapshot.wallpaper ?? ({ kind: "solid", color: "#000000" })
                 authPalette: surface.snapshot.palette ?? ({ primary: Material.colors.primary, on_primary: Material.colors.on_primary, surface: Material.colors.surface, on_surface: Material.colors.on_surface, on_surface_variant: Material.colors.on_surface_variant, outline: Material.colors.outline, error: Material.colors.error })
-                authenticationVisible: surface.snapshot.settings?.behaviour?.show_authentication ?? false
+                authenticationVisible: true
                 finishing: root.finishing
                 finishingDuration: root.exitDuration
                 sleeping: root.sleeping
@@ -177,6 +182,7 @@ ShellRoot {
                 errorText: root.failure
                 busy: root.finishing || (auth.active && !auth.responseRequired)
                 clearEpoch: root.clearEpoch
+                rejectionEpoch: root.rejectionEpoch
                 prompt: auth.responseRequired && auth.responseVisible ? "Response" : "Password"
                 onActivity: root.activity()
                 Component.onDestruction: if (root.responseSource === content) {
@@ -200,7 +206,8 @@ ShellRoot {
             if (!root.authenticated || !sessionLock.secure) return;
             console.log("DF_LOCK_AUTHENTICATED");
             sessionLock.locked = false;
-            quitLater.interval = desktopFade.prepared ? 750 : 100;
+            // Safety timeout if the display stops delivering frames after unlock.
+            quitLater.interval = desktopFade.prepared ? 3500 : 100;
             desktopFade.revealDesktop();
             quitLater.start();
         }

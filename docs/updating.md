@@ -5,9 +5,16 @@ df-update --dry-run  # local plan, no network or changes
 df-update --check    # read-only live GitHub check
 df-update --local --dry-run # preview rebuilding local files
 df-update --local    # rebuild local checkout and edits, no GitHub fetch
+df-update --local --force # rebuild unchanged sources for repairs
 df-update            # terminal picker: branch, then version
 df-update --branch main  # scripted latest-source update, no picker
 ```
+
+After a successful update, DF records the revision and a fingerprint of the
+profile, compositor and local source changes. An unchanged local update exits
+before sudo or any build. Remote updates check the requested upstream first.
+Interrupted deployments always retry. Use `--force` to reapply an unchanged
+version after system changes or to repair missing files.
 
 In a terminal, plain `df-update` presents a compact two-stage numbered menu with
 pagination and cancellation. Choose **0 — Rebuild from local files** to build

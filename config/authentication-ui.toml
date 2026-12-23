@@ -85,11 +85,11 @@ muted = true
 color = "#000000"
 [boot]
 [login.behaviour]
-show_authentication = false
+show_authentication = true
 [lock.animation]
 # Fade through black into the desktop after authentication.
 desktop_reveal = true
 [lock.behaviour]
-# Set true to show the masked field instead of outline feedback.
-show_authentication = false
+# Show the same masked bar and perimeter feedback as login.
+show_authentication = true
 [monitors]

@@ -284,7 +284,7 @@ fn resolve(document: Document, stage: Stage, output: &str) -> Result<Settings> {
         return Err(invalid("Invalid authentication output"));
     }
     let mut value = serde_json::to_value(document.shared)?;
-    if stage == Stage::Login {
+    if matches!(stage, Stage::Login | Stage::Lock) {
         value["behaviour"]["show_authentication"] = json!(true);
     }
     let patch = match stage {
@@ -370,7 +370,7 @@ pub fn snapshot(root: &Path, stage: Stage, output: &str) -> View {
                         .into(),
                 );
                 let mut d = Settings::default();
-                d.behaviour.show_authentication = stage == Stage::Login;
+                d.behaviour.show_authentication = matches!(stage, Stage::Login | Stage::Lock);
                 d
             }
         };
@@ -476,7 +476,8 @@ fn refresh_presentation(
             && display_manager == Some("greetd.service"))
 }
 
-pub fn refresh(root: &Path, state_dir: &Path) -> Result<()> {
+pub fn refresh(root: &Path, state_dir: &Path, mut log: &fs::File) -> Result<()> {
+    use std::io::Write;
     let (installed, has_journal) = assets::installation_status();
     // An empty journal left by restore keeps automatic setup disabled.
     let expects_greeter = crate::install::expects_native_greeter(state_dir);
@@ -488,10 +489,11 @@ pub fn refresh(root: &Path, state_dir: &Path) -> Result<()> {
     if !refresh_presentation(installed, has_journal, expects_greeter, manager.as_deref()) {
         return Ok(());
     }
-    assets::export(root)?;
+    assets::export(root, log)?;
     let status = std::process::Command::new("sudo")
         .arg(root.join("scripts/foundation"))
         .args(["authentication-ui", "install"])
+        .stdout(log.try_clone()?)
         .status()?;
     if !status.success() {
         return Err(invalid(format!(
@@ -504,7 +506,10 @@ pub fn refresh(root: &Path, state_dir: &Path) -> Result<()> {
                 "Native greetd presentation will use its fallback until the runtime passes validation: {error}"
             );
         } else {
-            println!("DF login presentation installed for the next greetd start.");
+            writeln!(
+                log,
+                "DF login presentation installed for the next greetd start."
+            )?;
         }
     }
     Ok(())
@@ -567,7 +572,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
             "{}",
             serde_json::to_string(&snapshot(root, Stage::parse(stage)?, output))?
         ),
-        ["export"] => assets::export(root)?,
+        ["export"] => assets::export(root, std::io::stdout())?,
         ["install"] => assets::install(root)?,
         ["restore"] => assets::restore()?,
         ["publish"] => assets::publish()?,
@@ -650,6 +655,7 @@ mod tests {
         let config = include_str!("../../../config/authentication-ui.toml");
         for stage in [Stage::Login, Stage::Lock] {
             let settings = resolve(toml::from_str(config).unwrap(), stage, "").unwrap();
+            assert!(settings.behaviour.show_authentication);
             let animation = settings.animation;
             assert_eq!((animation.enter_ms, animation.exit_ms), (520, 420));
             assert_eq!(animation.desktop_reveal, stage == Stage::Lock);
@@ -715,7 +721,7 @@ mod tests {
         }
     }
     #[test]
-    fn login_shows_field_and_default_lock_does_not() {
+    fn login_and_lock_show_field_by_default() {
         assert!(
             resolve(Document::default(), Stage::Login, "")
                 .unwrap()
@@ -723,7 +729,7 @@ mod tests {
                 .show_authentication
         );
         assert!(
-            !resolve(Document::default(), Stage::Lock, "")
+            resolve(Document::default(), Stage::Lock, "")
                 .unwrap()
                 .behaviour
                 .show_authentication

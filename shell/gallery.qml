@@ -125,7 +125,7 @@ ShellRoot {
                         Layout.fillWidth: true
                         implicitHeight: 240
                         accountName: "Example account"
-                        onSubmitted: { takeResponse(); errorText = "Incorrect password"; focusPassword(); }
+                        onSubmitted: { takeResponse(); rejectionEpoch++; }
                         onCancelled: errorText = ""
                     }
                 }

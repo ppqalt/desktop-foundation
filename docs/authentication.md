@@ -35,11 +35,12 @@ PAM uses `/etc/pam.d/desktop-foundation-lock` and the distribution's `system-aut
 policy. Passwords stay masked, are cleared after submission/cancellation/result,
 and are never sent through command lines, IPC, environment variables or logs.
 
-Login and lock default to outline feedback. Set `show_authentication = true` in
-`[login.behaviour]` or `[lock.behaviour]` to restore the masked field.
+Login and lock both show the masked password bar and outline feedback. Set
+`show_authentication = false` under `[login.behaviour]` or `[lock.behaviour]`
+to use only the outline on that screen.
 Typing lights a short random stretch of the clock
-outline. Deletion flashes a wider, brighter red segment and failure flashes the entire outline.
-The masked input stays focused without showing a box or character count.
+outline. Deletion flashes a wider, brighter red segment. A rejected password clears silently on login and unlock.
+In outline-only mode, the masked input stays focused without showing a box or character count.
 Account selection and additional login prompts remain visible.
 
 The shared `LockContent.qml` is also used in the gallery; its sample action cannot
@@ -48,8 +49,9 @@ components and reduced-motion timing are reused. The entire scene fades to black
 The covering lock surface remains opaque until the protocol unlock.
 
 The default `desktop_reveal = true` in `[lock.animation]` stages a black
-layer behind the lock after PAM succeeds. On unlock it holds black for 90 ms
-and fades out over 560 ms. The desktop receives input during this visual
+layer behind the lock after PAM succeeds. On unlock it holds black for 75 ms
+and fades the entire screen evenly back to the desktop
+over 500 ms. Slow frames extend the fade. The desktop receives input during this visual
 transition. Reduced motion skips the reveal. Set the option to false to
 return directly to the desktop. This setting does not affect greetd.
 
@@ -87,7 +89,7 @@ Login and lock inherit the same 520 ms entrance and 420 ms exit from
 `[shared.animation]`. Stage and monitor overrides remain available.
 After fading to black, the greeter holds for 90 ms before launching the
 session. Compositor startup adds time to this pause. A zero exit duration
-also skips the pause. Where Niri supports it, DF sets a 560 ms startup fade
+also skips the pause. Where Niri supports it, DF sets an 800 ms startup fade
 for static and video wallpaper layers to match the desktop reveal on unlock.
 Login starts a new session, so applications can appear independently. To disable
 that fade for a particular layer, set `map-fade-ms 0` in a matching layer rule.
