@@ -142,6 +142,18 @@ Item {
         interval: 1800
         onTriggered: root.entered = true
     }
+    // Advance on presented scene ticks. A slow shader upload must not
+    // consume the entire entrance while the display is still black.
+    FrameAnimation {
+        id: entrance
+        property real progress: 0
+        running: false
+        onTriggered: {
+            progress = Math.min(1, progress + Math.min(frameTime, 1 / 30) * 1000 / Math.max(1, root.animation.enter_ms));
+            root.renderedPresence = (1 - Math.cos(Math.PI * progress)) / 2;
+            if (progress >= 1) stop();
+        }
+    }
     NumberAnimation {
         id: sceneFade
         target: root
@@ -149,6 +161,12 @@ Item {
     }
     onPresenceChanged: {
         sceneFade.stop();
+        entrance.stop();
+        if (presence > 0 && animation.enter_ms > 0) {
+            entrance.progress = Math.acos(1 - 2 * renderedPresence) / Math.PI;
+            entrance.start();
+            return;
+        }
         sceneFade.duration = finishing ? finishingDuration : animation.enter_ms;
         sceneFade.easing.type = Easing.InOutSine;
         sceneFade.to = presence;
@@ -190,12 +208,24 @@ Item {
         sleeping: root.sleeping
     }
     MouseArea {
+        id: pointerArea
         anchors.fill: parent
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
-        cursorShape: root.pointerVisible ? Qt.ArrowCursor : Qt.BlankCursor
+        cursorShape: root.pointerVisible && root.renderedPresence >= 1 ? Qt.ArrowCursor : Qt.BlankCursor
         onPositionChanged: root.interacted(true)
         onPressed: { root.interacted(true); root.reveal(""); mouse.accepted = false; }
+    }
+    Text {
+        z: 9
+        visible: root.pointerVisible && pointerArea.containsMouse && root.renderedPresence < 1
+        x: pointerArea.mouseX - 2
+        y: pointerArea.mouseY - 4
+        text: "↖"
+        font.pixelSize: 22
+        color: "white"
+        style: Text.Outline
+        styleColor: "black"
     }
     AuthWander {
         id: wander
@@ -367,7 +397,7 @@ Item {
                             passwordMaskDelay: 0
                             inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhHiddenText
                             maximumLength: 1024
-                            HoverHandler { cursorShape: root.pointerVisible ? Qt.IBeamCursor : Qt.BlankCursor; onPointChanged: root.interacted(true) }
+                            HoverHandler { cursorShape: root.pointerVisible && root.renderedPresence >= 1 ? Qt.IBeamCursor : Qt.BlankCursor; onPointChanged: root.interacted(true) }
                             selectByMouse: root.showPasswordField
                             Accessible.name: root.prompt
                             Keys.onPressed: event => {

@@ -237,7 +237,7 @@ class NestedLock(unittest.TestCase):
                     onTriggered: root.submit(content)
                 }''')
                     if module=='pam_deny.so':
-                        source = source.replace('root.failure = result ===', 'if (!sessionLock.secure || root.authenticated) throw new Error("Failed authentication unlocked session");\n                console.log("DF_PAM_DENIED"); Qt.quit();\n                root.failure = result ===')
+                        source = source.replace('root.rejectionEpoch++;', 'if (!sessionLock.secure || root.authenticated) throw new Error("Failed authentication unlocked session");\n                console.log("DF_PAM_DENIED"); Qt.quit();\n                root.rejectionEpoch++;')
                     path = base/('fixture-'+module+'.qml')
                     path.write_text(source)
                     proc, output = spawn(['quickshell', '--no-color', '--path', str(path)], child_env, module)

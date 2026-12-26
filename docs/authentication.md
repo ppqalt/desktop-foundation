@@ -91,6 +91,14 @@ After fading to black, the greeter holds for 90 ms before launching the
 session. Compositor startup adds time to this pause. A zero exit duration
 also skips the pause. Where Niri supports it, DF sets an 800 ms startup fade
 for static and video wallpaper layers to match the desktop reveal on unlock.
+With niri-foundation 26.04-17 the desktop starts mpvpaper directly. Its
+first three subsequent surface commits gate the fade, bounded by the map
+animation duration. This is a playback proxy, not a physical scanout check.
+The desktop pointer follows wallpaper opacity during startup, with a ten-second
+fallback if the wallpaper never maps. The greeter waits for rendered video
+updates or its existing readiness deadline. The managed greetd service routes
+kernel console messages to VT12 while running and restores normal routing on
+stop. The kernel journal remains available throughout.
 Login starts a new session, so applications can appear independently. To disable
 that fade for a particular layer, set `map-fade-ms 0` in a matching layer rule.
 Niri's global animation disable also skips it. The optional login clock uses

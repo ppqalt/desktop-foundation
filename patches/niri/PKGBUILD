@@ -3,7 +3,7 @@
 # replace the compositor with a build that rejects the Foundation config.
 pkgname=niri-foundation
 pkgver=26.04
-pkgrel=16
+pkgrel=17
 pkgdesc='Niri-spicy with Desktop Foundation overview input, workspace edges and shadow fixes'
 arch=('x86_64' 'x86_64_v3')
 url='https://github.com/losnoco/niri'
@@ -50,6 +50,9 @@ sha256sums=('SKIP' 'SKIP'
 source+=('https://gitlab.freedesktop.org/emersion/libdisplay-info/-/archive/0.3.0/libdisplay-info-0.3.0.tar.gz')
 sha256sums+=('2b467e3336aec63819d6aca28d7310d3dc7415b2b3a3c3a5aec9d3727053c078')
 
+source+=('live-login-reveal.patch')
+sha256sums+=('cbc286532704cc60b016478e562e50339950dbd7887a3f0509276d2292b5f1db')
+
 _build_display_info() {
   meson setup "$srcdir/di-build" "$srcdir/libdisplay-info-0.3.0" \
     --prefix="$srcdir/di" --libdir=lib --default-library=static --buildtype=release
@@ -86,6 +89,7 @@ prepare() {
   git apply "$srcdir/startup-wallpaper-fade.patch"
   git apply --check "$srcdir/overview-strip.patch"
   git apply "$srcdir/overview-strip.patch"
+  git apply "$srcdir/live-login-reveal.patch"
   _build_display_info
   cargo +1.98.1 fetch --locked
 }

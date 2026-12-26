@@ -90,6 +90,17 @@ class NativeSession(unittest.TestCase):
         self.assertEqual([call['name'] for call in self.calls()],['swaybg']*4)
         self.assertFalse((self.base/'cache').exists())
 
+    def test_video_login_execs_player_without_still_cover(self):
+        video = self.base/'live.mkv'
+        video.touch()
+        (self.base/'wallpaper-first-frame.png').write_bytes(self.image.read_bytes())
+        self.spy(self.bin/'mpvpaper')
+        self.config(self.current/'wallpaper.toml', video)
+        _, pid = self.invoke('wallpaper', 'start')
+        self.assertEqual([call['name'] for call in self.calls()], ['mpvpaper'])
+        self.assertEqual(self.calls()[0]['pid'], pid)
+        self.assertEqual(self.calls()[0]['args'][-1], str(video))
+
     def test_active_runtime_path_wins_and_missing_runtime_image_fails(self):
         runtime = self.base/'runtime-image.png'; runtime.write_bytes(b'runtime')
         self.config(self.current/'wallpaper.toml', runtime)

@@ -10,7 +10,7 @@ Item {
     property real brightnessLimit: 0.8
     readonly property bool video: wallpaper.kind === "video" && (wallpaper.url ?? "").length > 0
     readonly property bool ready: video
-        ? (videoLoader.item?.ready ?? false) || still.status === Image.Ready
+        ? (videoLoader.item?.ready ?? false)
             || videoLoader.status === Loader.Error || (videoLoader.item?.error ?? "").length > 0
         : still.status !== Image.Loading
     readonly property bool playing: active && !sleeping && video

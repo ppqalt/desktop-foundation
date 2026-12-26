@@ -11,7 +11,10 @@ const THEME: &str = super::greeter::ASSETS;
 const HELPER: &str = "/usr/local/libexec/desktop-foundation-auth-ui";
 const CONFIG: &str = "/etc/greetd/desktop-foundation-ui.toml";
 const SERVICE: &str = "/etc/systemd/system/greetd.service.d/40-desktop-foundation-ui.conf";
-const SERVICE_CONTENT: &[u8] = b"[Service]\nExecStart=\nExecStart=/usr/bin/greetd --config /etc/greetd/desktop-foundation-ui.toml\n";
+// Keep driver diagnostics on VT12 and in the journal. Never block recovery
+// if kbd is missing or the console does not support redirection.
+const SERVICE_CONTENT: &[u8] = b"[Service]\nExecStartPre=-/usr/bin/setlogcons -C /dev/tty12 12\nExecStopPost=-/usr/bin/setlogcons -C /dev/tty12 0\nExecStart=\nExecStart=/usr/bin/greetd --config /etc/greetd/desktop-foundation-ui.toml\n";
+const LEGACY_SERVICE_CONTENT: &[u8] = b"[Service]\nExecStart=\nExecStart=/usr/bin/greetd --config /etc/greetd/desktop-foundation-ui.toml\n";
 const SELECTOR: &str = "/etc/systemd/system/display-manager.service";
 const MAX_MEDIA: u64 = 512 * 1024 * 1024;
 const CODE: &[(&str, &str)] = &[
@@ -460,9 +463,8 @@ pub(super) fn installation_status() -> (bool, bool) {
         // The privileged installer still verifies asset ownership and hashes.
         match fs::metadata(journal()) {
             Ok(meta) => meta.is_file(),
-            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
-                fs::read(SERVICE).is_ok_and(|bytes| bytes == SERVICE_CONTENT)
-            }
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => fs::read(SERVICE)
+                .is_ok_and(|bytes| bytes == SERVICE_CONTENT || bytes == LEGACY_SERVICE_CONTENT),
             Err(_) => false,
         },
     )

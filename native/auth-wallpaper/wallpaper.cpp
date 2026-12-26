@@ -168,6 +168,7 @@ public:
     void setSource(const QUrl &value) {
         if (url == value) return;
         url = value;
+        renderedFrames = 0;
         playback->loaded.store(false);
         isReady = false;
         emit readyChanged();
@@ -212,6 +213,7 @@ public:
     std::shared_ptr<Playback> player() const { return playback; }
     void frameReady() {
         if (!isReady && playback->loaded.load() && failure.isEmpty()) {
+            if (isPlaying && ++renderedFrames < 3) return;
             isReady = true;
             const QByteArray stage = qgetenv("DF_AUTH_STAGE");
             if (stage == "login" || stage == "lock")
@@ -233,6 +235,7 @@ private:
     QUrl url;
     bool isPlaying = false;
     bool useHardware = true;
+    unsigned renderedFrames = 0;
     bool isReady = false;
     double rate = 1;
     QString mode = QStringLiteral("fit");
