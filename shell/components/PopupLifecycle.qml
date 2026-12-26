@@ -54,7 +54,7 @@ QtObject {
         }
     }
     property Timer closeClock: Timer {
-        interval: Theme.timing.exit
+        interval: Theme.timing.pageExit
         repeat: false
         onTriggered: {
             root.exitElapsed = true;

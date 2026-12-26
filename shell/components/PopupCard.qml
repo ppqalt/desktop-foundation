@@ -16,12 +16,12 @@ SurfaceCard {
     scale: presented && !dismissing ? 1 : 0.97
     Behavior on opacity {
         SurfaceAnimation {
-            duration: root.dismissing ? Theme.timing.exit : Theme.timing.normal
+            duration: root.dismissing ? Theme.timing.pageExit : Theme.timing.normal
         }
     }
     Behavior on scale {
         SurfaceAnimation {
-            duration: root.dismissing ? Theme.timing.exit : Theme.timing.normal
+            duration: root.dismissing ? Theme.timing.pageExit : Theme.timing.normal
         }
     }
 }

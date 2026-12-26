@@ -33,8 +33,9 @@ PanelWindow {
         color: Theme.colors.scrim
         opacity: root.requested ? 1 : 0
         Behavior on opacity {
+            id: scrimFade
             SurfaceAnimation {
-                duration: root.requested ? Theme.timing.normal : Theme.timing.pageExit
+                duration: scrimFade.targetValue > 0 ? Theme.timing.normal : Theme.timing.pageExit
             }
         }
     }

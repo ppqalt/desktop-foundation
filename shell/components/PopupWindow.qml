@@ -71,7 +71,7 @@ PanelWindow {
         opacity: (root.entered || root.handoff) && !root.closing ? 1 : 0
         Behavior on opacity {
             SurfaceAnimation {
-                duration: root.closing ? Theme.timing.exit : Theme.timing.normal
+                duration: root.closing ? Theme.timing.pageExit : Theme.timing.normal
             }
         }
         MouseArea {
