@@ -34,7 +34,7 @@ PanelWindow {
         opacity: root.requested ? 1 : 0
         Behavior on opacity {
             SurfaceAnimation {
-                duration: root.requested ? Theme.timing.normal : Theme.timing.exit
+                duration: root.requested ? Theme.timing.normal : Theme.timing.pageExit
             }
         }
     }
