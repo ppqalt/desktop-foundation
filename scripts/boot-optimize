@@ -164,7 +164,7 @@ def limine_header(menu):
     if len(set(keys)) != len(keys) or re.search(directive, entries):
         raise ValueError('Ambiguous Limine timeout or quiet directives')
     newline = '\r\n' if '\r\n' in header else '\n'
-    updated = f'timeout: 0{newline}quiet: yes{newline}' + re.sub(directive, '', header)
+    updated = f'timeout: 1{newline}quiet: yes{newline}' + re.sub(directive, '', header)
     return header, updated, entries
 
 
@@ -215,7 +215,7 @@ def quiet_limine(action):
         if action == 'limine-update':
             return
         print('Original Limine settings restored.' if action == 'limine-restore' else
-              'Limine quiet boot enabled.')
+              'Limine quiet countdown enabled. Press any key within one second for recovery.')
 
 
 def main():

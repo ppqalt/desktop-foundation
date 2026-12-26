@@ -230,7 +230,12 @@ pub fn wallpaper(root: &Path) -> Result<()> {
         // Live switches already supply their own cover. At login, swaybg
         // maps an actual image buffer, which starts Niri's native fade.
         if !alternate
-            && crate::theme_runtime::wallpaper_layers().is_ok_and(|layers| layers.is_empty())
+            && crate::theme_runtime::query_wallpaper_layers(Duration::from_secs(10))
+                .map(|layers| layers.is_empty())
+                .unwrap_or_else(|error| {
+                    eprintln!("Initial Niri layer query failed, trying startup cover: {error}");
+                    true
+                })
         {
             let frame = image.with_file_name("wallpaper-first-frame.png");
             let frame = if frame.is_file() {
@@ -238,12 +243,7 @@ pub fn wallpaper(root: &Path) -> Result<()> {
             } else {
                 crate::media::video_frame(&image)
             };
-            match frame.and_then(|frame| {
-                // Leave time for the display to settle after the greeter hands
-                // over the seat, before mapping starts the native fade clock.
-                std::thread::sleep(Duration::from_millis(450));
-                start_wallpaper_cover(&state, &frame, &config.mode)
-            }) {
+            match frame.and_then(|frame| start_wallpaper_cover(&state, &frame, &config.mode)) {
                 Ok(cover) => return play_after_reveal(cover, &args, &socket),
                 Err(error) => eprintln!("Wallpaper startup cover unavailable: {error}"),
             }
@@ -273,19 +273,29 @@ fn start_wallpaper_cover(state: &Path, image: &Path, mode: &str) -> Result<Start
 }
 
 fn play_after_reveal(cover: StartupCover, args: &[String], socket: &Path) -> Result<()> {
-    use crate::theme_runtime::{Layers, wait_for_cover};
-    let layers = match wait_for_cover(&Layers::new(), None) {
-        Ok(layers) => layers,
-        Err(error) => {
-            eprintln!("Wallpaper startup cover did not map: {error}");
-            drop(cover);
-            return process::replace(args);
+    use crate::theme_runtime::{query_wallpaper_layers, wait_for_cover};
+    // Start decoding as soon as the still maps. Both layers can animate
+    // concurrently while the first frame protects the background.
+    let start = std::time::Instant::now();
+    let layers = loop {
+        match query_wallpaper_layers(Duration::from_secs(2)) {
+            Ok(layers) if !layers.is_empty() => break layers,
+            Ok(_) if start.elapsed() < Duration::from_secs(5) => {
+                std::thread::sleep(Duration::from_millis(16));
+            }
+            result => {
+                eprintln!("Wallpaper startup cover did not map: {result:?}");
+                drop(cover);
+                return process::replace(args);
+            }
         }
     };
+    eprintln!("DF_AUTH_EVENT event=wallpaper_cover_mapped");
     let mut player = Command::new(&args[0]).args(&args[1..]).spawn()?;
     // Keep the frame through video readiness, including on slow decoders.
     let ready = wait_for_cover(&layers, Some(socket));
     if ready.is_ok() {
+        eprintln!("DF_AUTH_EVENT event=wallpaper_video_revealed");
         drop(cover);
         if player.wait()?.success() {
             return Ok(());

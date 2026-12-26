@@ -264,11 +264,15 @@ fn command(args: &[&str]) -> Result<()> {
 const PRIMARY: &str = "desktop-foundation-wallpaper.service";
 const ALT: &str = "desktop-foundation-wallpaper-alt.service";
 
-pub(crate) fn wallpaper_layers() -> Result<Layers> {
+fn wallpaper_layers() -> Result<Layers> {
+    query_wallpaper_layers(Duration::from_secs(2))
+}
+
+pub(crate) fn query_wallpaper_layers(timeout: Duration) -> Result<Layers> {
     let output = process::checked(
         &["niri".into(), "msg".into(), "-j".into(), "layers".into()],
         None,
-        Duration::from_secs(2),
+        timeout,
         true,
     )?;
     let layers: Vec<Value> = serde_json::from_slice(&output.stdout)?;

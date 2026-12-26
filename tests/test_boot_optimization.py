@@ -19,7 +19,7 @@ class BootOptimizationTests(unittest.TestCase):
         before = '# boot\r\nTIMEOUT: 5\r\nquiet: no\r\nremember_last_entry: yes\r\n'
         old, new, rest = module.limine_header(before + entries)
         self.assertEqual((old, rest), (before, entries))
-        self.assertEqual(new, 'timeout: 0\r\nquiet: yes\r\n# boot\r\nremember_last_entry: yes\r\n')
+        self.assertEqual(new, 'timeout: 1\r\nquiet: yes\r\n# boot\r\nremember_last_entry: yes\r\n')
         self.assertEqual(module.limine_header(new + rest), (new, new, entries))
 
     def test_hidden_limine_menu_refuses_ambiguous_config(self):
@@ -47,7 +47,7 @@ class BootOptimizationTests(unittest.TestCase):
                   patch.object(boot, 'atomic', side_effect=lambda path, text, *args: path.write_text(text))):
                 module.quiet_limine('limine-update')
                 module.quiet_limine('limine-update')
-                self.assertTrue(menu.read_text().startswith('timeout: 0\nquiet: yes\n'))
+                self.assertTrue(menu.read_text().startswith('timeout: 1\nquiet: yes\n'))
                 menu.write_text(menu.read_text() + '/Snapshots\n//New\n')
                 module.quiet_limine('limine-restore')
                 module.quiet_limine('limine-update')

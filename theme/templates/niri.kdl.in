@@ -9,6 +9,7 @@ spawn-at-startup @session_start@
 input { keyboard { xkb { layout @layout@; }; repeat-delay @repeat_delay@; repeat-rate @repeat_rate@; }; }
 screenshot-path null
 layout {
+    background-color "#000000"
     gaps @gaps@
     struts { left @edge@; right @edge@; top @edge@; bottom @edge@; }
     center-focused-column "never"
