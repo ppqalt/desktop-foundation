@@ -164,6 +164,14 @@ pub fn stage(
         if backdrop::hash(&image)? != digest {
             return Err(invalid("Wallpaper changed during staging"));
         }
+        // Prepare the opening frame while staging so login can map it without
+        // waiting for the video decoder. Older revisions remain usable.
+        if mode != "none" && crate::media::is_video(&copied) {
+            fs::write(
+                target.join("wallpaper-first-frame.png"),
+                crate::media::first_frame_png(&copied)?,
+            )?;
+        }
         let overview = backdrop::prepare(&copied, if mode == "none" { "fill" } else { mode })?;
         fs::copy(overview, target.join("overview.png"))?;
         render::render(root, &target, p, selected, reset)?;
@@ -361,20 +369,30 @@ impl Drop for Cover {
 fn video_cover(config: &Wallpaper, dir: &Path, before: &Layers) -> Result<(Cover, Layers)> {
     state::private_directory(dir)?;
     let path = dir.join(format!("cover-{}.png", std::process::id()));
-    let mut file = File::create_new(&path)?;
-    let result = (|| {
+    let prepared = config.image.with_file_name("wallpaper-first-frame.png");
+    let staged = prepared.is_file();
+    if !staged {
         use std::io::Write;
-        file.write_all(&crate::media::first_frame_png(&config.image)?)?;
+        let frame = crate::media::first_frame_png(&config.image)?;
+        let mut file = File::create_new(&path)?;
+        if let Err(error) = file.write_all(&frame) {
+            let _ = fs::remove_file(&path);
+            return Err(error.into());
+        }
+    }
+    let result = (|| {
         let cover = Cover(
             std::process::Command::new("swaybg")
                 .arg("-i")
-                .arg(&path)
+                .arg(if staged { &prepared } else { &path })
                 .args(["-m", &config.mode])
                 .spawn()?,
         );
         Ok((cover, wait_for_cover(before, None)?))
     })();
-    let _ = fs::remove_file(path);
+    if !staged {
+        let _ = fs::remove_file(path);
+    }
     result
 }
 
