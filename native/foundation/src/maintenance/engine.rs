@@ -155,10 +155,28 @@ pub(super) fn execute_mode(
             Some("Incomplete prior operation; automatic retries paused".into()),
         );
     }
+    // A package solver failure can clear when repositories catch up. Require
+    // evidence that Pacman failed before starting the transaction.
+    let retry_preparation = report.phase == Phase::ManualIntervention
+        && report.message == "Upgrade requires manual intervention"
+        && report
+            .history
+            .iter()
+            .find(|t| t.source == "df")
+            .is_some_and(|t| {
+                t.finished_at.is_some()
+                    && t.packages.is_empty()
+                    && t.error.as_deref().is_some_and(|error| {
+                        error
+                            .lines()
+                            .any(|line| line.starts_with("error: failed to prepare transaction"))
+                    })
+            });
     if matches!(
         report.phase,
         Phase::Interrupted | Phase::ManualIntervention | Phase::Failed
-    ) {
+    ) && !retry_preparation
+    {
         return publish(r, report, report.phase, report.message.clone());
     }
     let boot = r.boot_id()?;
@@ -824,6 +842,23 @@ mod tests {
             execute(&mut r, &Policy::default(), &mut report).unwrap();
             assert_eq!(r.events.len(), count);
         }
+    }
+    #[test]
+    fn pacman_preparation_failure_retries_on_next_run() {
+        let mut r = Fake::ready();
+        r.failure = Some("upgrade");
+        let upgraded = std::mem::replace(&mut r.after, r.before.clone());
+        let mut report = Report::default();
+        execute(&mut r, &Policy::default(), &mut report).unwrap();
+        assert_eq!(report.phase, Phase::ManualIntervention);
+        report.history[0].error =
+            Some("error: failed to prepare transaction (could not satisfy dependencies)".into());
+        r.failure = None;
+        r.after = upgraded;
+        r.upgraded = false;
+        execute(&mut r, &Policy::default(), &mut report).unwrap();
+        assert_eq!(report.phase, Phase::Success);
+        assert!(report.history.iter().any(|t| t.error.is_some()));
     }
     #[test]
     fn unfinished_operation_is_not_replayed() {

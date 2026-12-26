@@ -151,7 +151,9 @@ not automatically roll back an active system or change firmware boot order.
 The service defers normal termination until owned package work and hooks finish.
 It has no package-operation timeout and never stops a transaction when the shell
 closes. Forced power loss cannot be made transactional; an unfinished operation
-pauses the next run. After repairing and reviewing the recorded error, resume with:
+pauses the next run. If Pacman failed to prepare the transaction and no packages
+changed, the next scheduled check retries automatically. After repairing and
+reviewing a failure that prevents retries, resume with:
 
 ```sh
 sudo /usr/local/libexec/desktop-foundation-maintenance resume
