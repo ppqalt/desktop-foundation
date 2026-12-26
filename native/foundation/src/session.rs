@@ -238,7 +238,12 @@ pub fn wallpaper(root: &Path) -> Result<()> {
             } else {
                 crate::media::video_frame(&image)
             };
-            match frame.and_then(|frame| start_wallpaper_cover(&state, &frame, &config.mode)) {
+            match frame.and_then(|frame| {
+                // Leave time for the display to settle after the greeter hands
+                // over the seat, before mapping starts the native fade clock.
+                std::thread::sleep(Duration::from_millis(450));
+                start_wallpaper_cover(&state, &frame, &config.mode)
+            }) {
                 Ok(cover) => return play_after_reveal(cover, &args, &socket),
                 Err(error) => eprintln!("Wallpaper startup cover unavailable: {error}"),
             }
