@@ -264,7 +264,7 @@ fn command(args: &[&str]) -> Result<()> {
 const PRIMARY: &str = "desktop-foundation-wallpaper.service";
 const ALT: &str = "desktop-foundation-wallpaper-alt.service";
 
-fn wallpaper_layers() -> Result<std::collections::BTreeMap<String, usize>> {
+pub(crate) fn wallpaper_layers() -> Result<Layers> {
     let output = process::checked(
         &["niri".into(), "msg".into(), "-j".into(), "layers".into()],
         None,
@@ -308,7 +308,7 @@ fn running(unit: &str) -> Result<bool> {
     }
 }
 
-type Layers = std::collections::BTreeMap<String, usize>;
+pub(crate) type Layers = std::collections::BTreeMap<String, usize>;
 
 fn covered(before: &Layers, now: &Layers) -> bool {
     !now.is_empty()
@@ -317,7 +317,7 @@ fn covered(before: &Layers, now: &Layers) -> bool {
             .all(|(output, n)| now.get(output).is_some_and(|count| count > n))
 }
 
-fn wait_for_cover(before: &Layers, video_socket: Option<&Path>) -> Result<Layers> {
+pub(crate) fn wait_for_cover(before: &Layers, video_socket: Option<&Path>) -> Result<Layers> {
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(10) {
         std::thread::sleep(Duration::from_millis(70));
