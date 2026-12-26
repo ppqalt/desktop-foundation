@@ -52,7 +52,10 @@ fn profiles<'a>(card: &'a Value, requested_codec: Option<&str>) -> Vec<&'a str> 
             name.as_str(),
         ));
     }
-    candidates.sort_unstable();
+    let preferred = card["properties"]["device.profile"].as_str();
+    candidates.sort_unstable_by_key(|&(rank, priority, name)| {
+        (Some(name) != preferred, rank, priority, name)
+    });
     candidates.into_iter().map(|(_, _, name)| name).collect()
 }
 
@@ -266,6 +269,10 @@ mod tests {
         assert_eq!(profiles(&card, Some("aac")), ["a2dp-sink-aac"]);
         assert_eq!(profiles(&card, Some("ldac")), ["a2dp-sink"]);
         assert!(profiles(&card, Some("missing")).is_empty());
+        let mut pinned = card;
+        pinned["properties"] = json!({"device.profile": "a2dp-sink-sbc"});
+        assert_eq!(profiles(&pinned, None)[0], "a2dp-sink-sbc");
+        assert_eq!(profiles(&pinned, Some("aac")), ["a2dp-sink-aac"]);
     }
 
     #[test]
