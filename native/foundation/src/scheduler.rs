@@ -137,6 +137,35 @@ fn protected(path: &Path) -> Result<()> {
     }
     Ok(())
 }
+fn stock_cake_active() -> Result<bool> {
+    let current = fs::read_to_string("/sys/kernel/sched_ext/root/ops").unwrap_or_default();
+    if !current.trim().starts_with("cake") {
+        return Ok(false);
+    }
+    let already_default = fs::read_dir("/proc")?.filter_map(|e| e.ok()).any(|e| {
+        fs::read(e.path().join("cmdline"))
+            .is_ok_and(|bytes| bytes == b"scx_cake\0" || bytes == b"/usr/bin/scx_cake\0")
+            && fs::metadata(e.path().join("exe"))
+                .ok()
+                .zip(fs::metadata("/usr/bin/scx_cake").ok())
+                .is_some_and(|(running, installed)| {
+                    running.ino() == installed.ino() && running.dev() == installed.dev()
+                })
+    });
+    Ok(already_default)
+}
+
+fn wait_for_cake(mut active: impl FnMut() -> Result<bool>, timeout: Duration) -> Result<bool> {
+    let deadline = std::time::Instant::now() + timeout;
+    while !active()? {
+        if std::time::Instant::now() >= deadline {
+            return Ok(false);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Ok(true)
+}
+
 pub fn apply() -> Result<()> {
     if unsafe { libc::geteuid() } != 0 {
         return Err(invalid(
@@ -196,25 +225,15 @@ pub fn apply() -> Result<()> {
         return Ok(());
     }
     command(&["systemctl", "enable", "--now", "scx_loader.service"])?;
-    let current = fs::read_to_string("/sys/kernel/sched_ext/root/ops").unwrap_or_default();
-    let already_default = fs::read_dir("/proc")?.filter_map(|e| e.ok()).any(|e| {
-        fs::read(e.path().join("cmdline"))
-            .is_ok_and(|bytes| bytes == b"scx_cake\0" || bytes == b"/usr/bin/scx_cake\0")
-            && fs::metadata(e.path().join("exe"))
-                .ok()
-                .zip(fs::metadata("/usr/bin/scx_cake").ok())
-                .is_some_and(|(running, installed)| {
-                    running.ino() == installed.ino() && running.dev() == installed.dev()
-                })
-    });
-    if current.trim().starts_with("cake") && already_default {
+    // The D-Bus service becomes ready before its default scheduler attaches.
+    // Wait for the stock process and kernel ops before requesting a switch.
+    if wait_for_cake(stock_cake_active, Duration::from_secs(5))? {
         println!("CAKE already active with stock parameters; boot configuration reconciled.");
         return Ok(());
     }
     // Empty arguments are explicit: no inherited flags, even when CAKE already runs.
     command(&["scxctl", "switch", "--sched", "cake", "--args", ""])?;
-    let ops = fs::read_to_string("/sys/kernel/sched_ext/root/ops")?;
-    if !ops.trim().starts_with("cake") {
+    if !wait_for_cake(stock_cake_active, Duration::from_secs(5))? {
         return Err(invalid("CAKE did not become the active kernel scheduler"));
     }
     println!("CAKE active with stock parameters; scx_loader enabled at boot.");
@@ -223,6 +242,23 @@ pub fn apply() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn loader_readiness_waits_for_attachment_and_has_a_deadline() {
+        let mut probes = 0;
+        assert!(
+            wait_for_cake(
+                || {
+                    probes += 1;
+                    Ok(probes == 2)
+                },
+                Duration::from_secs(1)
+            )
+            .unwrap()
+        );
+        assert_eq!(probes, 2);
+        assert!(!wait_for_cake(|| Ok(false), Duration::ZERO).unwrap());
+    }
+
     #[test]
     fn unregistered_updates_never_invoke_system_tools() {
         let directory =
