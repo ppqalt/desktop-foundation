@@ -21,7 +21,7 @@ choice for a LUKS2 root. DF works with encrypted and unencrypted installations
 and preserves existing disk layouts.
 
 All layers apply CachyOS settings, Ananicy Cpp, systemd-oomd, Bpftune, Bluetooth,
-Cachy Update's timer and the CachyOS gaming bundles by default. A timer refreshes
+Cachy Update's timer and the CachyOS gaming packages by default. A timer refreshes
 the mirror lists after the initial ranking. VRAM tools use the kernel's `dmem`
 controller and protect the focused Niri application starting at the next login.
 CachyOS provides `game-performance %command%` as a Steam launch option that
@@ -45,6 +45,24 @@ on demand.
 `--no-host-defaults` saves the choice to skip this host profile on future installs.
 `--host-defaults` reselects it. These choices do not undo settings already applied.
 Desktop-only updates do not reapply the host profile.
+
+## Minimal installation on CachyOS
+
+On a fresh machine using the default hardware profile, managed Niri and DF login,
+install the selected repository dependencies before compiling the desktop:
+
+```sh
+./scripts/bootstrap --greeter --niri-build --cachyos-host
+./scripts/install --core
+```
+
+This first command resolves core, greeter, Niri, CachyOS and the Quickshell
+and oo7 repair build tools together. Check the [core manifest](../packages/core.toml)
+and [bootstrap](../scripts/bootstrap) for the exact dependencies. The regular
+installer also provisions the authentication wallpaper build tools before
+compiling the backend. On a machine with an existing display manager, let the
+installer detect it or skip the greeter group. Keep packages enabled for local
+builds of patched Niri and version-specific repairs.
 
 ## Automated Standard installation
 
@@ -156,6 +174,7 @@ than surfacing after a replay has been captured. See [personal applications](per
 | --- | --- |
 | `--dry-run` or `--plan` | Show packages, application roles, deployment paths and ownership conflicts |
 | `--check` | Inspect the selected installation layer |
+| `--cleanup-apps` | Preview dependencies and ask pacman to remove Alacritty, Meld and Lutris on this run |
 | `--no-packages` | No package operations; still builds/deploys and may configure selected services, security and login |
 | `--no-host-defaults` | Persistently skip the CachyOS host profile |
 | `--stock-niri` | Save a stock-compositor preference; restore a managed patched installation to its signed original |
@@ -187,11 +206,30 @@ The default `niri-foundation` package uses Niri-spicy. At the next normal login,
 Foundation enables Ctrl+wheel overview zoom after verifying the patched Niri IPC
 peer. See [Niri package integration and recovery](../patches/niri/README.md).
 
+## Applications and launcher visibility
+
+The CachyOS host profile selects gaming packages individually. Existing apps
+remain installed by default. To remove Alacritty, Meld and Lutris on the current
+machine, inspect `scripts/install --cleanup-apps --dry-run` and then run
+`scripts/install --cleanup-apps`. Review pacman's removal list before confirming.
+DF checks dependencies first. If Lutris requires removing the
+`cachyos-gaming-applications` bundle, DF keeps the other installed gaming
+packages explicit. Cleanup applies once and cannot be combined with
+`--no-packages`. Super+T and Super+Return use Kitty by default.
+
+DF creates per-user overrides under `$XDG_DATA_HOME/applications` (normally
+`~/.local/share/applications`). The 13 desktop IDs in `deploy_units.rs` use
+`NoDisplay=true`. Vendor commands, actions and file associations remain available.
+CachyOS Hello and Bluetooth Manager stay visible. Deployment refreshes overrides
+from packaged entries and journals the originals for restore. A raw listing of
+/usr/share/applications still includes the vendor entries. Check the effective
+desktop IDs in the launcher.
+
 ## Reinstall and update
 
-Use `df-update` for Desktop Foundation updates. Managed patched Niri is checked
-and rebuilt when its pinned recipe changes, with authentication for package changes;
-unmanaged compositors and other system packages are left alone. It reuses the compositor session and hardware profile and preserves the current
+Use `df-update` for Desktop Foundation updates. DF rebuilds its managed Niri
+package when the pinned recipe changes and requests authentication for package
+changes. It preserves the running compositor, hardware profile and current
 wallpaper, palette and user preferences. `df-update --dry-run` checks the local
 prerequisites without fetching or deploying. See [updating](updating.md).
 
@@ -261,8 +299,13 @@ browser shortcut retains Nightly for that launch instead of opening an empty
 Stable profile. Direct package desktop entries are upstream launchers; avoid
 opening a new Stable profile yourself if you intend to migrate the old root.
 
-Use `brave-config apply --channel stable` or `--channel nightly` for explicit
-preference management. Custom source roots can be supplied to `migrate` with
+For an existing Brave Origin profile on Minimal, close Brave completely and run
+`./scripts/brave-config apply --channel stable` to apply the [bundled preferences](../browser/brave/preferences.json).
+Review the 30-day history limit before applying. DF records the original managed values
+for `./scripts/brave-config restore --channel stable`. Extensions and the
+[wallpaper theme](../browser/brave/README.md#extensions-and-theme) have separate setup steps.
+
+Use `--channel nightly` for Nightly preferences. Custom source roots can be supplied to `migrate` with
 `--user-data-dir`; ambiguous/custom profiles are never merged automatically.
 Copied encrypted storage remains dependent on the original account/keyring.
 A byte-verified copy is not proof of browser sign-in/password compatibility.
@@ -271,8 +314,9 @@ A byte-verified copy is not proof of browser sign-in/password compatibility.
 
 Fresh installations use Coastal Cliffs Storm (1440p, 140 fps) in fill mode.
 DF copies the MKV into the configured wallpaper folder, normally
-`~/Pictures/wallpapers`. Existing selections survive reinstalls. Without
-mpvpaper, DF displays a still frame. Replay starts at login
+`~/Pictures/wallpapers`. Existing selections survive reinstalls.
+Core installs mpvpaper for video playback.
+If the player is missing, DF displays a still frame. Replay starts at login
 only when explicitly enabled in recording settings and GPU Screen Recorder is
 installed. See [optional login behavior](startup.md#optional-login-behavior).
 NetworkManager/Bluetooth are enabled and started after validation;

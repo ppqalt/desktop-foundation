@@ -86,6 +86,77 @@ fn keyring_source(root: &Path, profile: &str, name: &str) -> Result<PathBuf> {
         Err(error) => Err(error.into()),
     }
 }
+// Match desktop IDs exactly. NoDisplay keeps file associations and desktop actions usable.
+const HIDDEN_LAUNCHERS: &[&str] = &[
+    "blueman-adapters.desktop",
+    "cmake-gui.desktop",
+    "lstopo.desktop",
+    "nvidia-settings.desktop",
+    "qt6ct.desktop",
+    "qv4l2.desktop",
+    "qvidcap.desktop",
+    "vkcube.desktop",
+    "vkcubepp.desktop",
+    "vim.desktop",
+    "micro.desktop",
+    "btop.desktop",
+    "winetricks.desktop",
+];
+
+fn launcher_override(entry: &str) -> Result<String> {
+    let mut result = String::new();
+    let mut inserted = false;
+    let mut main = false;
+    for line in entry.lines() {
+        if line.starts_with('[') {
+            main = line == "[Desktop Entry]";
+        }
+        if main && line.starts_with("NoDisplay=") {
+            continue;
+        }
+        result.push_str(line);
+        result.push('\n');
+        if line == "[Desktop Entry]" {
+            result.push_str("NoDisplay=true\n");
+            inserted = true;
+        }
+    }
+    if !inserted {
+        return Err(invalid("Expected an application desktop entry"));
+    }
+    Ok(result)
+}
+
+fn launcher_targets(
+    vendor_dir: &Path,
+    state: &Path,
+    data: &Path,
+    recorded: &HashSet<PathBuf>,
+    write: bool,
+) -> Result<Vec<Target>> {
+    let mut targets = Vec::new();
+    for name in HIDDEN_LAUNCHERS {
+        let path = data.join("applications").join(name);
+        let source = state.join("launchers").join(name);
+        let vendor = vendor_dir.join(name);
+        if !vendor.try_exists()? {
+            // Retain a deployed link across temporary package removal.
+            if recorded.contains(&path) {
+                targets.push((path, source));
+            }
+            continue;
+        }
+        if write {
+            let content = launcher_override(&fs::read_to_string(vendor)?)?;
+            if fs::read_to_string(&source).ok().as_deref() != Some(&content) {
+                theme_render::write(&source, &content)?;
+            }
+        }
+        targets.push((path, source));
+    }
+    Ok(targets)
+}
+
 pub fn targets(
     root: &Path,
     config: &Path,
@@ -172,6 +243,13 @@ pub fn targets(
             root.join("session/autostart/arch-update-tray.desktop"),
         ),
     ]);
+    targets.extend(launcher_targets(
+        Path::new("/usr/share/applications"),
+        state,
+        data,
+        recorded,
+        write,
+    )?);
     let path = data.join("applications/desktop-foundation-odysseus.desktop");
     let source = state.join("launchers/odysseus.desktop");
     let configured = local_ai::plan(root)?["configured"] == true;
@@ -193,6 +271,63 @@ pub fn targets(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn launcher_filter_preserves_actions_and_comments() {
+        let entry = "# vendor\n[Desktop Entry]\nNoDisplay=false\nName=Bluetooth Adapters\nExec=blueman-adapters\n[Desktop Action test]\nName=Test\n";
+        let hidden = launcher_override(entry).unwrap();
+        assert_eq!(hidden, entry.replace("NoDisplay=false", "NoDisplay=true"));
+        assert_eq!(launcher_override(&hidden).unwrap(), hidden);
+        assert_eq!(HIDDEN_LAUNCHERS.len(), 13);
+        assert!(!HIDDEN_LAUNCHERS.contains(&"cachyos-hello.desktop"));
+        assert!(!HIDDEN_LAUNCHERS.contains(&"blueman-manager.desktop"));
+    }
+
+    #[test]
+    fn launcher_plan_is_read_only_and_refreshes_vendor_entries() {
+        let temp = std::env::temp_dir().join(format!("df-launcher-test-{}", std::process::id()));
+        fs::create_dir(&temp).unwrap();
+        let data = temp.join("data");
+        let state = temp.join("state");
+        let vendor = temp.join("applications");
+        fs::create_dir(&vendor).unwrap();
+        for name in HIDDEN_LAUNCHERS
+            .iter()
+            .copied()
+            .chain(["cachyos-hello.desktop", "blueman-manager.desktop"])
+        {
+            fs::write(vendor.join(name), "[Desktop Entry]\nExec=original\n").unwrap();
+        }
+        let mut recorded = HashSet::new();
+        let plan = launcher_targets(&vendor, &state, &data, &recorded, false).unwrap();
+        assert_eq!(plan.len(), 13);
+        assert!(!state.exists() && !data.exists());
+        let written = launcher_targets(&vendor, &state, &data, &recorded, true).unwrap();
+        assert_eq!(plan, written);
+        for (path, target) in &written {
+            recorded.insert(path.clone());
+            assert_eq!(
+                fs::read_to_string(target).unwrap(),
+                "[Desktop Entry]\nNoDisplay=true\nExec=original\n"
+            );
+        }
+        fs::remove_file(vendor.join("micro.desktop")).unwrap();
+        fs::write(
+            vendor.join("vim.desktop"),
+            "[Desktop Entry]\nExec=updated\n",
+        )
+        .unwrap();
+        assert_eq!(
+            launcher_targets(&vendor, &state, &data, &recorded, true).unwrap(),
+            plan
+        );
+        assert!(
+            fs::read_to_string(state.join("launchers/vim.desktop"))
+                .unwrap()
+                .contains("Exec=updated")
+        );
+        fs::remove_dir_all(temp).unwrap();
+    }
+
     #[test]
     fn quotes_systemd_paths_without_interpreting_specifiers() {
         assert_eq!(

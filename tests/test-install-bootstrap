@@ -42,7 +42,7 @@ for mode in missing present; do
 		"$base/repo/scripts/build-backend"
 		rm "$base/log"
 	fi
-	for invalid in --typo --extra '--extra recording --extra recording' '--core --standard' '--profile ../default' '--profile=' '--dry-run --check' '--personal --extra recording'; do
+	for invalid in '--no-packages --cleanup-apps' --typo --extra '--extra recording --extra recording' '--core --standard' '--profile ../default' '--profile=' '--dry-run --check' '--personal --extra recording'; do
 		read -r -a options <<<"$invalid"
 		if "$base/repo/scripts/install" "${options[@]}" >"$base/error" 2>&1; then exit 1; fi
 		[[ ! -e $base/log ]]

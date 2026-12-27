@@ -14,6 +14,7 @@ pub struct Options {
     pub auto_greeter: bool,
     pub patched_niri: bool,
     pub packages: bool,
+    pub cleanup_apps: bool,
     pub host_defaults: bool,
     pub clean_boot: bool,
     pub profile: String,
@@ -32,6 +33,7 @@ impl Options {
             auto_greeter: true,
             patched_niri: true,
             packages: true,
+            cleanup_apps: false,
             host_defaults: true,
             clean_boot: false,
             profile: "default".into(),
@@ -89,6 +91,7 @@ impl Options {
                     o.greeter = false;
                     o.auto_greeter = false;
                 }
+                "--cleanup-apps" => o.cleanup_apps = true,
                 "--no-packages" => o.packages = false,
                 "--no-host-defaults" => o.host_defaults = false,
                 "--host-defaults" => o.host_defaults = true,
@@ -115,6 +118,9 @@ impl Options {
                 _ => return Err(invalid(format!("Unknown installer option: {}", args[i]))),
             }
             i += 1;
+        }
+        if o.cleanup_apps && !o.packages {
+            return Err(invalid("--cleanup-apps requires package management"));
         }
         if o.dry_run && o.check {
             return Err(invalid("Choose --dry-run or --check"));
@@ -390,6 +396,65 @@ fn sudo_script(r: &mut impl Runtime, root: &Path, name: &str) -> Result<()> {
 fn installed(r: &mut impl Runtime, name: &str) -> Result<bool> {
     Ok(r.executable("pacman") && r.query(&words(&["pacman", "-T", name]))?)
 }
+// Use exact installed names, not providers. A plain -R never cascades or removes orphans.
+const RETIRED_APPS: [&str; 3] = ["alacritty", "meld", "lutris"];
+const GAMING_BUNDLE: &str = "cachyos-gaming-applications";
+
+fn retire_applications(r: &mut impl Runtime) -> Result<()> {
+    let mut remove = Vec::new();
+    for app in RETIRED_APPS {
+        if r.query(&words(&["pacman", "-Qq", app]))? {
+            remove.push(app);
+        }
+    }
+    if remove.is_empty() {
+        return Ok(());
+    }
+    let bundled = remove.contains(&"lutris")
+        && r.query(&words(&["pacman", "-Qq", GAMING_BUNDLE]))?
+        && !r.query(&words(&["pacman", "-Rp", "lutris"]))?;
+    if bundled {
+        remove.push(GAMING_BUNDLE);
+    }
+    let mut preview = words(&["pacman", "-Rp", "--print-format", "%n", "--"]);
+    preview.extend(words(&remove));
+    if !r.query(&preview)? {
+        return Err(invalid(format!(
+            "Removal blocked by package dependencies. Review: {}",
+            preview.join(" ")
+        )));
+    }
+    let mut keep = Vec::new();
+    if bundled {
+        // Keep the other direct gaming dependencies through future orphan cleanups.
+        for name in [
+            "cachyos-gaming-meta",
+            "gamescope",
+            "goverlay",
+            "heroic-games-launcher",
+            "faugus-launcher",
+            "lib32-mangohud",
+            "mangohud",
+            "steam",
+            "wqy-zenhei",
+            "xorg-fonts-misc",
+        ] {
+            if r.query(&words(&["pacman", "-Qd", name]))? {
+                keep.push(name);
+            }
+        }
+    }
+    let mut command = words(&["sudo", "pacman", "-R", "--"]);
+    command.extend(words(&remove));
+    r.command(&command)?;
+    if !keep.is_empty() {
+        let mut command = words(&["sudo", "pacman", "-D", "--asexplicit", "--"]);
+        command.extend(words(&keep));
+        r.command(&command)?;
+    }
+    Ok(())
+}
+
 fn missing_packages(r: &mut impl Runtime, packages: &[String]) -> Result<()> {
     let mut missing = Vec::new();
     for name in packages {
@@ -750,6 +815,12 @@ pub fn execute(
                 }
             );
         }
+        if o.cleanup_apps {
+            println!(
+                "Remove after dependency check: {} (including {GAMING_BUNDLE} if required by Lutris)",
+                RETIRED_APPS.join(", ")
+            );
+        }
         println!(
             "Niri: {}",
             if !o.packages {
@@ -940,6 +1011,9 @@ pub fn execute(
             });
         }
         call(r, root, "bootstrap", &bootstrap)?;
+        if o.cleanup_apps {
+            retire_applications(r)?;
+        }
     }
     if recording_selected {
         check_recording_tools(r)?;

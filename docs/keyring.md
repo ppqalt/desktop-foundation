@@ -138,6 +138,11 @@ separate D-Bus session, then installs it without overwriting existing files.
 The packaged oo7 service imports it on the next start. This does not change
 PAM, the login policy, disk encryption or the password of the collection.
 
+After your next login, run `./scripts/foundation keyring status` to verify
+automatic unlock. The
+[oo7 prompt fix](#initialize-or-unlock) handles a dismissed dialog. Enrolling
+a credential does not require removing the compatibility package.
+
 To revoke enrollment before changing the keyring password, remove only the
 credential you enrolled at
 `${XDG_CONFIG_HOME:-$HOME/.config}/credstore.encrypted/oo7.keyring-encryption-password`.
