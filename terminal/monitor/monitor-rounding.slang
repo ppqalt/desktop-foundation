@@ -17,8 +17,13 @@ public float4 fragment_main(float4 color, KittyTextures t, KittyCustomShaderData
     float2 q = abs(position) - (size * 0.5 - radius);
     float distance = length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - radius;
     float outline = 1.0 - smoothstep(BORDER_WIDTH - 0.5, BORDER_WIDTH + 0.5, -distance);
-    color.rgb = lerp(color.rgb, float3(BORDER_R, BORDER_G, BORDER_B), outline * 0.65);
-    color.a = max(color.a, outline * 0.65);
+    // Match the Control Center's translucent border over the panel.
+    float border_alpha = outline * 0.24;
+    float combined_alpha = border_alpha + color.a * (1.0 - border_alpha);
+    if (combined_alpha > 0.0) {
+        color.rgb = lerp(color.rgb, float3(BORDER_R, BORDER_G, BORDER_B), border_alpha / combined_alpha);
+    }
+    color.a = combined_alpha;
     color.a *= 1.0 - smoothstep(-0.5, 0.5, distance);
     return color;
 }

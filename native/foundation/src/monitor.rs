@@ -328,7 +328,7 @@ fn settings(root: &Path) -> Result<Settings> {
         settings.background_opacity =
             crate::config_layers::desktop(root)?.settings["appearance"]["surface_opacity"]
                 .as_f64()
-                .unwrap_or(0.5) as f32;
+                .unwrap_or(0.5).clamp(0.55, 1.0) as f32;
     }
     if !(480..=1600).contains(&settings.width)
         || !settings.font_size.is_finite()

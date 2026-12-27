@@ -2,10 +2,13 @@ import QtQuick
 import "../theme"
 
 Rectangle {
-    radius: Material.shape.extraLarge
-    color: Theme.surface(Material.colors.surface_container_low)
+    id: root
+    property bool panelStyle: false
+    radius: panelStyle ? Material.shape.medium : Material.shape.extraLarge
+    color: panelStyle ? Theme.panelGlass(Material.colors.surface, Theme.surfaceOpacity)
+        : Theme.surface(Material.colors.surface_container_low)
     border.width: 1
-    border.color: Qt.alpha(Material.colors.primary, 0.65)
+    border.color: Qt.alpha(Material.colors.primary, panelStyle ? Theme.panelBorderOpacity : 0.65)
     Behavior on color {
         SurfaceColorAnimation {}
     }
@@ -13,6 +16,7 @@ Rectangle {
         SurfaceColorAnimation {}
     }
     SurfaceOutline {
+        visible: !root.panelStyle
         cornerRadius: parent.radius
     }
 }

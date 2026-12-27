@@ -49,6 +49,11 @@ QtObject {
     function reload(): void {
         paletteFile.reload();
     }
+    readonly property real panelMinimumOpacity: 0.55
+    readonly property real panelBorderOpacity: 0.24
+    function panelGlass(color, opacity): color {
+        return Qt.alpha(color, Math.max(panelMinimumOpacity, opacity));
+    }
     // Shared graphite/glass surface language for launcher and clipboard.
     readonly property var spacing: ({
             small: 6,

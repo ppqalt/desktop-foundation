@@ -533,7 +533,7 @@ PanelWindow {
         topRightRadius: root.sidebarStyle.radius
         bottomRightRadius: root.sidebarStyle.radius
         border.width: 1
-        border.color: Qt.alpha(Material.colors.primary, 0.24)
+        border.color: Qt.alpha(Material.colors.primary, Theme.panelBorderOpacity)
         // Wallpaper is exposed in the compositor gaps. Feather only the
         // three display edges, keeping the inner glass and window edge clear.
         property real edgeStrength: root.shadeGaps ? 1 : 0
@@ -582,7 +582,7 @@ PanelWindow {
         // Tint the existing glass without stacking a second opaque surface.
         property color baseColor: Material.colors.surface ?? "#141218"
         // Settings and IPC replace the initial style with the shared monitor style.
-        color: Qt.alpha(baseColor, Math.max(0.55, root.sidebarStyle.opacity ?? Theme.surfaceOpacity))
+        color: Theme.panelGlass(baseColor, root.sidebarStyle.opacity ?? Theme.surfaceOpacity)
         gradient: Gradient {
             GradientStop {
                 position: 0
