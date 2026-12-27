@@ -1,17 +1,17 @@
 {
-  "tag": "cachyos-11.0-20261205-nightly",
+  "tag": "cachyos-11.0-20261221-nightly",
   "assets": {
     "arm64": {
-      "name": "proton-cachyos-11.0-20261205-base-11-g71774ced-arm64.tar.xz",
-      "digest": "sha256:d7c94e8ecc974a6c5b9599ee438e295a24929083f075464e66d056731c6d5165"
+      "name": "proton-cachyos-11.0-20261221-base-246-gb9941ee7-arm64.tar.xz",
+      "digest": "sha256:13ef7f898c48fb57fc7bc0b25e029b5ea54c2af95504fc50c596e459d2ee4240"
     },
     "x86_64": {
-      "name": "proton-cachyos-11.0-20261205-base-11-g71774ced-x86_64.tar.xz",
-      "digest": "sha256:e4ff7e8dd137a77aaa525969c961f8e89218e2083de8dd2ebb69cb715fc8aa86"
+      "name": "proton-cachyos-11.0-20261221-base-246-gb9941ee7-x86_64.tar.xz",
+      "digest": "sha256:965817c89957859f657c67c5d53709bd0c750cdde6d92b8a764aaef37d6962b7"
     },
     "x86_64_v3": {
-      "name": "proton-cachyos-11.0-20261205-base-11-g71774ced-x86_64_v3.tar.xz",
-      "digest": "sha256:59350d9b00cb07c1c40cd81ffd48e27e2f204a94976a9efb5cfff9c81e5e6ca7"
+      "name": "proton-cachyos-11.0-20261221-base-246-gb9941ee7-x86_64_v3.tar.xz",
+      "digest": "sha256:62ab1d073fcc70ff17c97d32418d76be68cbf96fe7e10cd2e1f4773e9fc8fc0a"
     }
   }
 }
