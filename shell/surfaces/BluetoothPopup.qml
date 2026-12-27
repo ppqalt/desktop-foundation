@@ -417,7 +417,6 @@ PopupWindow {
     }
     PopupCard {
         id: card
-        panelStyle: true
         visible: root.controlDevice === null || root.closeAfterControls
         anchors.centerIn: parent
         width: Material.popupWidth(Theme.dimensions.deviceMenuWidth, root.width)
@@ -494,9 +493,6 @@ PopupWindow {
             }
             delegate: ApplicationRow {
                 id: deviceRow
-                color: Qt.alpha(Material.colors.on_surface, selected ? 0.10 : 0.04)
-                border.width: 1
-                border.color: Qt.alpha(Material.colors.primary, selected ? Theme.panelBorderOpacity : 0.07)
                 Connections {
                     target: deviceRow.modelData
                     function onConnectedChanged() {
