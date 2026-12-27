@@ -10,11 +10,18 @@ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 	[[ $_nirirev =~ ^[0-9a-f]{40}$ && $_smithayrev =~ ^[0-9a-f]{40}$ ]]
 	[[ ${source[0]} == "niri::git+https://github.com/losnoco/niri.git#commit=$_nirirev" ]]
 	[[ ${source[1]} == "smithay::git+https://github.com/losnoco/smithay.git#commit=$_smithayrev" ]]
-	for ((i = 2; i < ${#source[@]} - 1; i++)); do
+	[[ ${#source[@]} == "${#sha256sums[@]}" ]]
+	display_info=false
+	for ((i = 2; i < ${#source[@]}; i++)); do
+		if [[ ${source[i]} == https://gitlab.freedesktop.org/emersion/libdisplay-info/* ]]; then
+			[[ ${sha256sums[i]} =~ ^[a-f0-9]{64}$ ]]
+			display_info=true
+			continue
+		fi
 		patch_hash=$(sha256sum "$root/patches/niri/${source[i]}")
 		[[ ${patch_hash%% *} == "${sha256sums[i]}" ]]
 	done
-	[[ ${source[-1]} == https://gitlab.freedesktop.org/emersion/libdisplay-info/* && ${sha256sums[-1]} =~ ^[a-f0-9]{64}$ ]]
+	$display_info
 	srcdir=/not-used
 	git() {
 		case $2 in

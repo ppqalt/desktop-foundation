@@ -66,10 +66,24 @@ if [ "$1 $2" = 'toolchain install' ] && [ "$FAIL_INSTALL" = 1 ]; then exit 1; fi
         self.assertIn('cachyos/rustup', installs[0])
         self.assertIn('nautilus', installs[0])
 
+    def test_core_provisions_video_wallpaper_and_repair_build_tools(self):
+        result, commands = self.run_bootstrap(packages_missing=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        installs = [command for command in commands if command.startswith('sudo pacman ')]
+        self.assertEqual(len(installs), 1)
+        recipe = subprocess.check_output([
+            'bash', '-ec', 'DF_QS_RELEASE=1; source "$1"; printf "%s\n" "${makedepends[@]}"',
+            'fixture', ROOT / 'patches/quickshell/PKGBUILD',
+        ], text=True).splitlines()
+        for package in ['mpvpaper', 'base-devel', 'git', *recipe]:
+            self.assertIn(package, installs[0].split())
+
     def test_build_bootstrap_does_not_install_runtime_or_start_services(self):
         result, commands = self.run_bootstrap(build_only=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('pacman -T rustup', commands)
+        for package in ('make', 'cmake', 'qt6-declarative', 'mpv'):
+            self.assertIn(f'pacman -T {package}', commands)
         self.assertIn('pacman -T sqlite', commands)
         self.assertIn('pacman -T dav1d', commands)
         self.assertIn('pacman -T wayland', commands)

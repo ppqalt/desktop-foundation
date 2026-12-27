@@ -5,6 +5,7 @@ packages = [
     "cmake",
     "qt6-declarative",
     "mpv",
+    "mpvpaper",
     "pkgconf",
     "sqlite",
     "dbus",

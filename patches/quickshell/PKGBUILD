@@ -35,7 +35,15 @@ makedepends=(cli11
              wayland-protocols)
 _archive="$pkgname-$pkgver"
 source=("$_archive.tar.gz::$url/archive/v$pkgver.tar.gz")
-sha256sums=('f14115a73c9fff6aa6399f924b632e88c3ce2cead2657f814a7825341f35baad')
+sha256sums=('fb54ea8df1009e1b30b8b772b6b01216ca52189c625f448cc4db4ddb1dae7fcd')
+
+prepare() {
+	# The release archive now extracts under the tag commit's short hash.
+	# Keep the stable build path used by the package check and compositor CI.
+	if [[ ! -d $pkgname ]]; then
+		mv -- "$pkgname-4f508be500de" "$pkgname"
+	fi
+}
 
 build() {
 	cd "$pkgname"
@@ -52,7 +60,7 @@ build() {
 }
 
 check() {
-    "$srcdir/quickshell/build/src/quickshell" --private-check-compat
+    "$srcdir/$pkgname/build/src/quickshell" --private-check-compat
 }
 
 package() {

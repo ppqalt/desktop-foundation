@@ -72,13 +72,16 @@ for option in "$@"; do
 		add_manifest dev
 		;;
 	*)
-		printf 'Usage: %s [--build-only] [--greeter] [--personal] [--standard] [--steam] [--cachyos-host] [--recording] [--niri-build] [--firmware] [--dev]\n' "$0" >&2
+		printf 'Usage: %s [--build-only] [--greeter] [--personal] [--standard] [--steam] [--cachyos-host] [--cachyos-host-focused] [--wallpaper] [--recording] [--niri-build] [--firmware] [--dev]\n' "$0" >&2
 		exit 2
 		;;
 	esac
 done
 if $build_only; then
-	packages=(rustup gcc pkgconf sqlite dav1d wayland git libpulse)
+	packages=(rustup gcc pkgconf sqlite dav1d wayland git libpulse make cmake qt6-declarative mpv)
+else
+	# Provision makepkg prerequisites for the Qt compatibility repair and oo7 backport.
+	packages+=(base-devel git cli11 cmake ninja qt6-shadertools spirv-tools vulkan-headers wayland-protocols)
 fi
 if $install_firmware; then add_manifest firmware; fi
 # A single solver transaction handles the selected profile and its dependencies.

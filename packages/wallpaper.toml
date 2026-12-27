@@ -1,5 +1,4 @@
 packages = [
     "ffmpeg",
-    "mpvpaper",
     "qt6-imageformats",
 ]
