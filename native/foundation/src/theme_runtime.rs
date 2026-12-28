@@ -355,14 +355,15 @@ fn covered(before: &Layers, now: &Layers) -> bool {
 }
 
 pub(crate) fn wait_for_cover(before: &Layers, video_socket: Option<&Path>) -> Result<Layers> {
-    if video_socket.is_none()
-        && let Some(helper) = crate::media::blood_wallpaper_helper()
+    if let Some(helper) = crate::media::blood_wallpaper_helper()
+        && let Some(socket) = video_socket.map_or(Some(""), Path::to_str)
         && let Some(helper) = helper.to_str()
         && let Ok(result) = process::checked_capture(
             &[
                 helper.into(),
                 "wait-layers".into(),
                 serde_json::to_string(before)?,
+                socket.into(),
             ],
             Duration::from_secs(13),
             262144,
@@ -378,7 +379,7 @@ pub(crate) fn wait_for_cover(before: &Layers, video_socket: Option<&Path>) -> Re
     let mut previous_position = None;
     while Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(70));
-        let now = wallpaper_layers()?;
+        let now = query_wallpaper_layers(Duration::from_secs(2))?;
         if !covered(before, &now) {
             mapped_at = None;
             previous_position = None;

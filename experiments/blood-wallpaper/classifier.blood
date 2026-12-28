@@ -207,20 +207,59 @@ test "replacement must map on every output" {
     assert covers(previous, current)
 }
 
-priv fn wait_for_layers(previous: Map<str, u64>) -> Option<Map<str, u64>>
-    needs { std.sys.Process, std.sys.Clock } fails { std.sys.IoError, std.json.Bad } {
+priv fn read_video_position(socket: str) -> Option<f64>
+    needs { std.os.Libc, std.sys.Clock } fails { std.os.Errno, std.json.Bad } {
+    let fd = std.os.unix_connect_nonblocking(socket)?
+    defer std.os.close_quiet(move fd)
+    std.os.write_all(fd, b"{\"command\":[\"get_property\",\"time-pos\"],\"request_id\":1}\n")?
+    let deadline = std.time.Timer.start()
+    let buffer = Vec.filled<u8>(4096, 0)
+    let used: u64 = 0
+    let start: u64 = 0
+    while used < buffer.len() {
+        let elapsed = deadline.elapsed_ms()
+        if elapsed >= 150 { return .None }
+        let remaining = 150 - elapsed
+        let poll = std.os.poll_batch_fd(fd.borrow(), 1)
+        if std.os.Libc.poll(mut poll, std.ffi.CNfds.from_u64(1), remaining.to_i32())? <= 0 { return .None }
+        let count = std.os.read(fd, mut buffer.items.slice_mut(used, buffer.len()))?
+        if count == 0 { return .None }
+        for i in used..(used + count) {
+            if buffer[i] == '\n' {
+                let message = std.json.Cursor.new(buffer.view_of()[start..i])
+                if message.u64_or("request_id", 0)? == 1 { return message.opt_f64("data")? }
+                start = i + 1
+            }
+        }
+        used += count
+    }
+    .None
+}
+
+priv fn wait_for_layers(previous: Map<str, u64>, socket: str) -> Option<Map<str, u64>>
+    needs { std.sys.Process, std.sys.Clock, std.os.Libc } fails { std.sys.IoError, std.json.Bad } {
     let deadline = std.time.Timer.start()
     let mapped: Option<std.time.Timer> = .None
+    let previous_position: Option<f64> = .None
     while deadline.elapsed_ms() < 10000 {
         std.time.sleep(std.time.millis(70))
         let current = wallpaper_layers()?
         if !covers(previous, current) {
             mapped = .None
-        } else if mapped is .Some(timer) {
-            if timer.elapsed_ms() >= 950 { return .Some(current) }
-        } else {
-            mapped = .Some(std.time.Timer.start())
+            previous_position = .None
+            continue
         }
+        if mapped.is_none() { mapped = .Some(std.time.Timer.start()) }
+        let moving = true
+        if !socket.is_empty() {
+            let position = read_video_position(socket) ?? .None
+            moving = false
+            if position is .Some(now) && previous_position is .Some(old) {
+                moving = now > old + 0.001 || now < old - 0.001
+            }
+            previous_position = position
+        }
+        if mapped is .Some(timer) && moving && timer.elapsed_ms() >= 950 { return .Some(current) }
     }
     .None
 }
@@ -262,9 +301,10 @@ pub fn main() -> u8 fails { std.sys.IoError, std.json.Bad } {
             std.sys.Stdio.write_out(std.json.encode(wallpaper_layers()?))?
             return 0
         }
-        if args.len() == 2 && args[0] == "wait-layers" {
+        if (args.len() == 2 || args.len() == 3) && args[0] == "wait-layers" {
             let previous = std.json.decode<Map<str, u64>>(args[1])?
-            let result = wait_for_layers(previous)?
+            let socket = if args.len() == 3 { args[2].clone() } else { "" }
+            let result = provide { std.os.Libc } { wait_for_layers(previous, socket)? }
             std.sys.Stdio.write_out(std.json.encode(result))?
             return 0
         }
