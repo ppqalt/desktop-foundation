@@ -71,6 +71,23 @@ pub fn probe(path: &Path) -> Result<Value> {
 /// Decode a single frame without creating a persistent player or audio stream.
 pub(crate) fn first_frame_png(path: &Path) -> Result<Vec<u8>> {
     let file = local_file(path)?;
+    if is_video(Path::new(&file))
+        && let Some(helper) = blood_wallpaper_helper()
+        && let Some(helper) = helper.to_str()
+        && let Ok(output) = process::checked_capture(
+            &[helper.into(), "video-poster".into(), file.clone()],
+            Duration::from_secs(14),
+            16 * 1024 * 1024,
+        )
+        && image::ImageReader::with_format(
+            std::io::Cursor::new(&output.stdout),
+            image::ImageFormat::Png,
+        )
+        .into_dimensions()
+        .is_ok()
+    {
+        return Ok(output.stdout);
+    }
     let args = [
         "ffmpeg",
         "-v",

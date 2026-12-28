@@ -58,16 +58,23 @@ pub fn catalog_names(directory: str) -> Vec<str> needs { std.sys.Fs } fails { st
     names
 }
 
-/// Decode and downsample in FFmpeg before copying the frame into Blood.
-priv fn video_preview(path: str) -> u8 needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+/// Keep the thumbnail and full-size poster paths on the same decoder.
+priv fn video_frame(path: str, thumbnail: bool) -> u8 needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
     let command = std.sys.command("ffmpeg")
     command.timeout_ns = 12000000000
     let arguments = ["-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe",
-        "-i", path.clone(), "-map", "0:V:0", "-frames:v", "1", "-an",
-        "-vf", "scale=480:288:force_original_aspect_ratio=increase,crop=480:288,setsar=1",
-        "-threads", "1", "-c:v", "png", "-f", "image2pipe", "pipe:1"]
+        "-i", path.clone(), "-map", if thumbnail { "0:V:0" } else { "0:v:0" },
+        "-frames:v", "1", "-an"]
     for argument in arguments { std.sys.arg(mut command, argument) }
-    let frame = std.sys.run_bytes(command, 1048576)?
+    if thumbnail {
+        std.sys.arg(mut command, "-vf")
+        std.sys.arg(mut command, "scale=480:288:force_original_aspect_ratio=increase,crop=480:288,setsar=1")
+    }
+    for argument in ["-threads", "1", "-c:v", "png", "-f", "image2pipe", "pipe:1"] {
+        std.sys.arg(mut command, argument)
+    }
+    let limit: u64 = if thumbnail { 1048576 } else { 16777216 }
+    let frame = std.sys.run_bytes(command, limit)?
     let .Code { code } = frame.status else { return 1 }
     if code != 0 { return 1 }
     if frame.timed_out || frame.truncated || frame.stdout.is_empty() { return 1 }
@@ -114,7 +121,10 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             return 0
         }
         if args.len() == 2 && args[0] == "video-preview" && args[1].starts_with("/") {
-            return video_preview(args[1])?
+            return video_frame(args[1], true)?
+        }
+        if args.len() == 2 && args[0] == "video-poster" && args[1].starts_with("/") {
+            return video_frame(args[1], false)?
         }
         if args.len() == 4 && args[0] == "playback" {
             let policy = if is_video(args[1]) { playback_options(args[2], args[3]) } else { "other" }
