@@ -322,18 +322,32 @@ fn covered(before: &Layers, now: &Layers) -> bool {
 }
 
 pub(crate) fn wait_for_cover(before: &Layers, video_socket: Option<&Path>) -> Result<Layers> {
-    let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(10) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut mapped_at = None;
+    let mut previous_position = None;
+    while Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(70));
-        if !covered(before, &wallpaper_layers()?)
-            || video_socket.is_some_and(|socket| !video_ready(socket))
-        {
+        let now = wallpaper_layers()?;
+        if !covered(before, &now) {
+            mapped_at = None;
+            previous_position = None;
             continue;
         }
-        // 850 ms native ease-out plus a presentation margin.
-        std::thread::sleep(Duration::from_millis(950));
-        let now = wallpaper_layers()?;
-        if covered(before, &now) && video_socket.is_none_or(video_ready) {
+        let mapped = mapped_at.get_or_insert_with(Instant::now);
+        let moving = match video_socket {
+            None => true,
+            Some(socket) => match video_position(socket) {
+                Some(position) => previous_position
+                    .replace(position)
+                    .is_some_and(|previous| (position - previous).abs() >= 0.001),
+                None => {
+                    previous_position = None;
+                    false
+                }
+            },
+        };
+        // Let the native animation run while checking playback progress.
+        if moving && mapped.elapsed() >= Duration::from_millis(950) {
             return Ok(now);
         }
     }
@@ -342,23 +356,26 @@ pub(crate) fn wait_for_cover(before: &Layers, video_socket: Option<&Path>) -> Re
     ))
 }
 
-fn video_ready(path: &Path) -> bool {
-    use std::io::{Read, Write};
-    let Ok(mut ipc) = std::os::unix::net::UnixStream::connect(path) else {
-        return false;
-    };
+fn video_position(path: &Path) -> Option<f64> {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let mut ipc = std::os::unix::net::UnixStream::connect(path).ok()?;
     let timeout = Some(Duration::from_millis(150));
-    let mut buf = [0; 1024];
-    ipc.set_read_timeout(timeout).is_ok()
-        && ipc.set_write_timeout(timeout).is_ok()
-        && ipc
-            .write_all(b"{\"command\":[\"get_property\",\"video-params/w\"]}\n")
-            .is_ok()
-        && ipc
-            .read(&mut buf)
-            .ok()
-            .and_then(|n| serde_json::from_slice::<Value>(&buf[..n]).ok())
-            .is_some_and(|v| v["data"].as_u64().unwrap_or(0) > 0)
+    ipc.set_read_timeout(timeout).ok()?;
+    ipc.set_write_timeout(timeout).ok()?;
+    ipc.write_all(b"{\"command\":[\"get_property\",\"time-pos\"],\"request_id\":1}\n")
+        .ok()?;
+    let mut input = BufReader::new(ipc).take(4096);
+    let mut line = Vec::new();
+    while input.read_until(b'\n', &mut line).ok()? > 0 {
+        let reply: Value = serde_json::from_slice(&line).ok()?;
+        if reply["request_id"] == 1 {
+            return reply["data"]
+                .as_f64()
+                .filter(|position| position.is_finite());
+        }
+        line.clear();
+    }
+    None
 }
 
 // mpvpaper can map a transparent surface well before decoding its first frame.
@@ -943,6 +960,28 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn video_position_reads_the_matching_newline_delimited_reply() {
+        use std::io::{BufRead, BufReader, Write};
+        let scratch = std::env::temp_dir().join(format!("df-mpv-test-{}", std::process::id()));
+        std::fs::create_dir(&scratch).unwrap();
+        let path = scratch.join("mpv.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut client, _) = listener.accept().unwrap();
+            let mut query = String::new();
+            BufReader::new(&client).read_line(&mut query).unwrap();
+            assert!(query.contains("time-pos"));
+            client
+                .write_all(b"{\"event\":\"file-loaded\"}\n{\"request_id\":1,")
+                .unwrap();
+            client.write_all(b"\"data\":0.25}\n").unwrap();
+        });
+        assert_eq!(video_position(&path), Some(0.25));
+        server.join().unwrap();
+        std::fs::remove_dir_all(scratch).unwrap();
+    }
 
     #[test]
     fn replacement_must_cover_every_previous_output() {
