@@ -384,6 +384,53 @@ pub fn preview_for(path: &Path, directory: &Path, cache: &Path) -> Result<Value>
     Ok(json!({"path": resolved, "url": state::file_uri(&image)?}))
 }
 
+fn prune_blood_previews(cache: &Path, allowed: &HashSet<PathBuf>) -> Option<()> {
+    let helper = crate::media::blood_wallpaper_helper()?;
+    // Keep the command line bounded for large collections.
+    if allowed.len() > 1024 {
+        return None;
+    }
+    let retained: HashSet<_> = allowed
+        .iter()
+        .filter_map(|path| {
+            let path = preview_path(path, cache).ok()?;
+            Some(path.file_name()?.to_str()?.to_owned())
+        })
+        .collect();
+    let mut args = vec![
+        helper.to_str()?.into(),
+        "stale-previews".into(),
+        cache.to_str()?.into(),
+    ];
+    args.extend(retained.iter().cloned());
+    let output =
+        crate::process::checked_capture(&args, std::time::Duration::from_secs(2), 128 * 1024)
+            .ok()?;
+    let stale: Vec<String> = serde_json::from_slice(&output.stdout).ok()?;
+    for name in stale {
+        if retained.contains(&name)
+            || name.len() != 68
+            || !name.ends_with(".png")
+            || !name.as_bytes()[..64].iter().all(u8::is_ascii_hexdigit)
+        {
+            continue;
+        }
+        let path = cache.join(name);
+        if let Ok(metadata) = fs::symlink_metadata(&path)
+            && metadata.is_file()
+            && metadata.uid() == unsafe { libc::getuid() }
+            && metadata
+                .modified()
+                .ok()
+                .and_then(|time| time.elapsed().ok())
+                .is_some_and(|age| age >= std::time::Duration::from_secs(86400))
+        {
+            let _ = fs::remove_file(path);
+        }
+    }
+    Some(())
+}
+
 pub fn preview_batch(paths: &[String]) -> Result<Value> {
     if !(1..=4).contains(&paths.len()) {
         return Err(crate::invalid("Expected one to four wallpaper paths"));
@@ -414,6 +461,7 @@ pub fn preview_batch(paths: &[String]) -> Result<Value> {
             }
         })
         .collect();
+    prune_blood_previews(&cache, &allowed);
     Ok(json!({"previews": previews}))
 }
 

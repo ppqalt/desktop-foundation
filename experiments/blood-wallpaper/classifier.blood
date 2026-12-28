@@ -113,6 +113,33 @@ test "switch stages video on the inactive service" {
     assert !switch_plan(false, "/wall.mp4", false).video_cover
 }
 
+priv fn preview_name(name: str) -> bool {
+    if name.len() != 68 || !name.ends_with(".png") { return false }
+    for i in 0..64 {
+        let c = name.byte(i)
+        if !(c >= '0' && c <= '9') && !(c >= 'a' && c <= 'f') { return false }
+    }
+    true
+}
+
+priv fn stale_previews(args: Vec<str>) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let retained = Set.new<str>()
+    for i in 2..args.len() { retained.insert(args[i].clone()) }
+    let stale = Vec.new<str>()
+    for entry in (std.sys.Fs.list(args[1])?) {
+        if entry.kind is .File && preview_name(entry.name) && !retained.contains(entry.name) {
+            stale.push(entry.name.clone())
+        }
+    }
+    stale
+}
+
+test "preview names exclude sidecars and arbitrary files" {
+    assert preview_name("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.png")
+    assert !preview_name("wallpaper.png")
+    assert !preview_name("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.jpg")
+}
+
 pub fn main() -> u8 fails { std.sys.IoError } {
     provide { std.sys.Host } {
         let args = std.os.args()
@@ -134,6 +161,10 @@ pub fn main() -> u8 fails { std.sys.IoError } {
         if args.len() == 4 && args[0] == "switch" {
             if (args[1] != "primary" && args[1] != "other") || (args[3] != "mpvpaper" && args[3] != "still") { return 2 }
             std.sys.Stdio.write_out(std.json.encode(switch_plan(args[1] == "primary", args[2], args[3] == "mpvpaper")))?
+            return 0
+        }
+        if args.len() >= 2 && args[0] == "stale-previews" {
+            std.sys.Stdio.write_out(std.json.encode(stale_previews(args)?))?
             return 0
         }
         if args.len() != 1 { return 2 }
