@@ -141,6 +141,38 @@ fn preview(path: &Path, cache: &Path) -> Result<PathBuf> {
     state::atomic(&output, &bytes.into_inner(), 0o644)?;
     Ok(output)
 }
+fn blood_catalog(directory: &Path) -> Option<Vec<PathBuf>> {
+    let helper = PathBuf::from(std::env::var_os("DF_BLOOD_WALLPAPER_CLASSIFIER")?);
+    if !helper.is_absolute() {
+        return None;
+    }
+    let output = crate::process::checked_capture(
+        &[
+            helper.to_str()?.into(),
+            "catalog".into(),
+            directory.to_str()?.into(),
+        ],
+        std::time::Duration::from_secs(2),
+        1024 * 1024,
+    )
+    .ok()?;
+    let names: Vec<String> = serde_json::from_slice(&output.stdout).ok()?;
+    let mut paths = Vec::with_capacity(names.len());
+    let mut seen = HashSet::new();
+    for name in names {
+        if name.is_empty()
+            || name == "."
+            || name == ".."
+            || name.contains(['/', '\0'])
+            || !seen.insert(name.clone())
+        {
+            return None;
+        }
+        paths.push(directory.join(name));
+    }
+    Some(paths)
+}
+
 pub fn catalog(directory: &Path, active: Option<&Path>) -> Result<Value> {
     catalog_with_previews(directory, active, None)
 }
@@ -149,23 +181,27 @@ pub fn catalog_with_previews(
     active: Option<&Path>,
     cache: Option<&Path>,
 ) -> Result<Value> {
-    let entries = match fs::read_dir(directory) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(
-                json!({"directory":directory,"available":false,"current":active,"images":[]}),
-            );
+    let entries = if let Some(entries) = blood_catalog(directory) {
+        entries
+    } else {
+        match fs::read_dir(directory) {
+            Ok(entries) => entries
+                .map(|entry| entry.map(|entry| entry.path()))
+                .collect::<std::io::Result<Vec<_>>>()?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(
+                    json!({"directory":directory,"available":false,"current":active,"images":[]}),
+                );
+            }
+            Err(e) => return Err(e.into()),
         }
-        Err(e) => return Err(e.into()),
     };
     if let Some(cache) = cache {
         state::private_directory(cache)?;
     }
     let mut images = Vec::new();
     let mut retained = HashSet::new();
-    for entry in entries {
-        let entry = entry?;
-        let path = entry.path();
+    for path in entries {
         if !path.is_file() {
             continue;
         }
@@ -183,7 +219,11 @@ pub fn catalog_with_previews(
         {
             continue;
         }
-        let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+        let Some(name) = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .map(str::to_owned)
+        else {
             continue;
         };
         let video = crate::media::is_video(&path);
