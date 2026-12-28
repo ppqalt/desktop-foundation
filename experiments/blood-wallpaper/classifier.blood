@@ -59,7 +59,7 @@ pub fn catalog_names(directory: str) -> Vec<str> needs { std.sys.Fs } fails { st
 }
 
 /// Keep the thumbnail and full-size poster paths on the same decoder.
-priv fn video_frame(path: str, thumbnail: bool) -> u8 needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn media_frame(path: str, thumbnail: bool) -> u8 needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
     let command = std.sys.command("ffmpeg")
     command.timeout_ns = 12000000000
     let arguments = ["-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe",
@@ -147,11 +147,11 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             std.sys.Stdio.write_out(std.json.encode(catalog_names(args[1])?))?
             return 0
         }
-        if args.len() == 2 && args[0] == "video-preview" && args[1].starts_with("/") {
-            return video_frame(args[1], true)?
+        if args.len() == 2 && args[0] == "preview-frame" && args[1].starts_with("/") {
+            return media_frame(args[1], true)?
         }
         if args.len() == 2 && args[0] == "video-poster" && args[1].starts_with("/") {
-            return video_frame(args[1], false)?
+            return media_frame(args[1], false)?
         }
         if args.len() == 4 && args[0] == "playback" {
             let policy = if is_video(args[1]) { playback_options(args[2], args[3]) } else { "other" }

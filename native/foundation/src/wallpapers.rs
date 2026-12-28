@@ -111,15 +111,23 @@ fn preview_path(path: &Path, cache: &Path) -> Result<PathBuf> {
     Ok(cache.join(format!("{:x}.png", digest.finalize())))
 }
 
-fn blood_video_preview(path: &Path) -> Option<DynamicImage> {
+fn blood_preview(path: &Path) -> Option<DynamicImage> {
     let helper = crate::media::blood_wallpaper_helper()?;
-    if !path.is_absolute() || !crate::media::is_video(path) {
+    let supported_still = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            ["png", "jpg", "jpeg"]
+                .iter()
+                .any(|supported| ext.eq_ignore_ascii_case(supported))
+        });
+    if !path.is_absolute() || !(supported_still || crate::media::is_video(path)) {
         return None;
     }
     let frame = crate::process::checked_capture(
         &[
             helper.to_str()?.into(),
-            "video-preview".into(),
+            "preview-frame".into(),
             path.to_str()?.into(),
         ],
         std::time::Duration::from_secs(14),
@@ -141,7 +149,7 @@ fn preview(path: &Path, cache: &Path) -> Result<PathBuf> {
     if output.is_file() && ImageReader::open(&output)?.into_dimensions().is_ok() {
         return Ok(output);
     }
-    let mut image = match blood_video_preview(path) {
+    let mut image = match blood_preview(path) {
         Some(frame) => frame,
         None => backdrop::decode(path)?.resize_to_fill(480, 288, FilterType::Triangle),
     }
