@@ -890,7 +890,6 @@ fn vulkan_fallback_participates_in_recipe_identity_and_preserves_signed_recovery
     );
 }
 
-
 #[test]
 fn broken_loader_invalidates_matching_installed_recipe() {
     let mut f = Fixture::new();

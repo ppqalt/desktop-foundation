@@ -639,7 +639,9 @@ fn install_inner(
                 ));
             }
             if j.recipe == wanted && provided.is_none() {
-                runtime_failed = e.capture(&args(&[text(&paths.binary)?, "--version"])).is_err();
+                runtime_failed = e
+                    .capture(&args(&[text(&paths.binary)?, "--version"]))
+                    .is_err();
             }
             if j.recipe == wanted && provided.is_none() && !runtime_failed {
                 if announce_current {
@@ -672,7 +674,10 @@ fn install_inner(
     };
     let candidate = if let Some(path) = provided {
         retain(paths, path, false, e)?
-    } else if let Some(cached) = old.as_ref().filter(|j| j.recipe == wanted && !runtime_failed) {
+    } else if let Some(cached) = old
+        .as_ref()
+        .filter(|j| j.recipe == wanted && !runtime_failed)
+    {
         verified(paths, &cached.candidate, e)?;
         cached.candidate.clone()
     } else {
