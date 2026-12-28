@@ -400,6 +400,34 @@ fn video_cover(config: &Wallpaper, dir: &Path, before: &Layers) -> Result<(Cover
     result
 }
 
+#[derive(serde::Deserialize)]
+struct WallpaperSwitchPlan {
+    alternate: bool,
+    video_cover: bool,
+}
+
+fn blood_switch_plan(primary: bool, path: &Path, player: bool) -> Option<WallpaperSwitchPlan> {
+    let helper = PathBuf::from(std::env::var_os("DF_BLOOD_WALLPAPER_CLASSIFIER")?);
+    if !helper.is_absolute() {
+        return None;
+    }
+    let output = process::checked_capture(
+        &[
+            helper.to_str()?.into(),
+            "switch".into(),
+            if primary { "primary" } else { "other" }.into(),
+            path.to_str()?.into(),
+            if player { "mpvpaper" } else { "still" }.into(),
+        ],
+        Duration::from_secs(1),
+        1024,
+    )
+    .ok()?;
+    let plan: WallpaperSwitchPlan = serde_json::from_slice(&output.stdout).ok()?;
+    // The replacement cannot target the outgoing service.
+    (plan.alternate == primary && (!plan.video_cover || player)).then_some(plan)
+}
+
 // The normal login unit and a session-scoped alternate take turns. A mapped
 // layer has committed a buffer. Keep the opaque outgoing layer underneath
 // through the entire native map animation, including on slower outputs.
@@ -420,27 +448,33 @@ fn switch_wallpaper(root: &Path, home: &Path) -> Result<()> {
         return Err(invalid("Two wallpaper services already active"));
     }
     let before = wallpaper_layers()?;
-    let (old, new) = if primary {
+    let player = crate::apps::executable("mpvpaper");
+    let plan = blood_switch_plan(primary, &selected.image, player).unwrap_or_else(|| {
+        WallpaperSwitchPlan {
+            alternate: primary,
+            video_cover: player && crate::media::is_video(&selected.image),
+        }
+    });
+    let (old, new) = if plan.alternate {
         (PRIMARY, ALT)
     } else {
         (ALT, PRIMARY)
     };
     let runtime = state::xdg("XDG_RUNTIME_DIR", ".runtime")?.join("desktop-foundation-wallpaper");
-    let (_cover, before, socket) =
-        if crate::media::is_video(&selected.image) && crate::apps::executable("mpvpaper") {
-            let (cover, mapped) = video_cover(&selected, &runtime, &before)?;
-            (
-                Some(cover),
-                mapped,
-                Some(runtime.join(if new == ALT {
-                    "mpv-alt.sock"
-                } else {
-                    "mpv.sock"
-                })),
-            )
-        } else {
-            (None, before, None)
-        };
+    let (_cover, before, socket) = if plan.video_cover {
+        let (cover, mapped) = video_cover(&selected, &runtime, &before)?;
+        (
+            Some(cover),
+            mapped,
+            Some(runtime.join(if new == ALT {
+                "mpv-alt.sock"
+            } else {
+                "mpv.sock"
+            })),
+        )
+    } else {
+        (None, before, None)
+    };
     if new == ALT {
         command(&[
             "systemd-run",

@@ -88,6 +88,24 @@ test "playback policy preserves hardware decoding and audio silence" {
     assert options.ends_with("input-ipc-server=/tmp/mpv.sock")
 }
 
+@derive(std.Json, Copy)
+pub struct SwitchPlan {
+    pub alternate: bool,
+    pub video_cover: bool
+}
+
+priv fn switch_plan(primary_running: bool, path: str, player_available: bool) -> SwitchPlan {
+    SwitchPlan { alternate: primary_running, video_cover: player_available && is_video(path) }
+}
+
+test "switch stages video on the inactive service" {
+    let video = switch_plan(true, "/wall.mp4", true)
+    assert video.alternate && video.video_cover
+    let still = switch_plan(false, "/wall.png", true)
+    assert !still.alternate && !still.video_cover
+    assert !switch_plan(false, "/wall.mp4", false).video_cover
+}
+
 pub fn main() -> u8 fails { std.sys.IoError } {
     provide { std.sys.Host } {
         let args = std.os.args()
@@ -101,6 +119,11 @@ pub fn main() -> u8 fails { std.sys.IoError } {
         if args.len() == 4 && args[0] == "playback" {
             let policy = if is_video(args[1]) { playback_options(args[2], args[3]) } else { "other" }
             std.sys.Stdio.write_out(policy)?
+            return 0
+        }
+        if args.len() == 4 && args[0] == "switch" {
+            if (args[1] != "primary" && args[1] != "other") || (args[3] != "mpvpaper" && args[3] != "still") { return 2 }
+            std.sys.Stdio.write_out(std.json.encode(switch_plan(args[1] == "primary", args[2], args[3] == "mpvpaper")))?
             return 0
         }
         if args.len() != 1 { return 2 }
