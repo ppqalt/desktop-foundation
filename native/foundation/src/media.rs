@@ -44,6 +44,17 @@ fn local_file(path: &Path) -> Result<String> {
 /// Inspect actual streams, independently of the file extension.
 pub fn probe(path: &Path) -> Result<Value> {
     let file = local_file(path)?;
+    if let Some(helper) = blood_wallpaper_helper()
+        && let Some(helper) = helper.to_str()
+        && let Ok(output) = process::checked_capture(
+            &[helper.into(), "probe".into(), file.clone()],
+            Duration::from_secs(10),
+            1024 * 1024,
+        )
+        && let Ok(result) = probe_result(&output.stdout)
+    {
+        return Ok(result);
+    }
     let args = [
         "ffprobe",
         "-v",
@@ -59,7 +70,11 @@ pub fn probe(path: &Path) -> Result<Value> {
     ]
     .map(str::to_owned);
     let output = process::checked_capture(&args, Duration::from_secs(10), 1024 * 1024)?;
-    let value: Value = serde_json::from_slice(&output.stdout)?;
+    probe_result(&output.stdout)
+}
+
+fn probe_result(stdout: &[u8]) -> Result<Value> {
+    let value: Value = serde_json::from_slice(stdout)?;
     let streams = value["streams"]
         .as_array()
         .ok_or_else(|| invalid("Media probe did not return streams"))?;

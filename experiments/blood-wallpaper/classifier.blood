@@ -153,6 +153,21 @@ priv fn stage_copy(source: str, destination: str) -> u8 needs { std.sys.Process 
     code
 }
 
+priv fn probe_media(path: str) -> u8 needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let command = std.sys.command("ffprobe")
+    command.timeout_ns = 9000000000
+    for argument in ["-v", "error", "-protocol_whitelist", "file,pipe", "-show_entries",
+        "stream=codec_type,codec_name,width,height:format=format_name,duration",
+        "-of", "json", "-i", path.clone()] {
+        std.sys.arg(mut command, argument)
+    }
+    let output = std.sys.run_bytes(command, 1048576)?
+    let .Code { code } = output.status else { return 1 }
+    if code != 0 || output.timed_out || output.truncated { return 1 }
+    std.sys.Stdio.write_out(output.stdout)?
+    0
+}
+
 pub fn main() -> u8 fails { std.sys.IoError } {
     provide { std.sys.Host } {
         let args = std.os.args()
@@ -182,6 +197,9 @@ pub fn main() -> u8 fails { std.sys.IoError } {
         }
         if args.len() == 3 && args[0] == "stage-copy" && args[1].starts_with("/") && args[2].starts_with("/") {
             return stage_copy(args[1], args[2])?
+        }
+        if args.len() == 2 && args[0] == "probe" && args[1].starts_with("/") {
+            return probe_media(args[1])?
         }
         if args.len() != 1 { return 2 }
         std.sys.Stdio.write_out(if is_video(args[0]) { "video\n" } else { "other\n" })?
