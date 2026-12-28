@@ -287,6 +287,17 @@ const PRIMARY: &str = "desktop-foundation-wallpaper.service";
 const ALT: &str = "desktop-foundation-wallpaper-alt.service";
 
 fn wallpaper_layers() -> Result<Layers> {
+    if let Some(helper) = crate::media::blood_wallpaper_helper()
+        && let Some(helper) = helper.to_str()
+        && let Ok(result) = process::checked_capture(
+            &[helper.into(), "layers".into()],
+            Duration::from_secs(3),
+            262144,
+        )
+        && let Ok(layers) = serde_json::from_slice(&result.stdout)
+    {
+        return Ok(layers);
+    }
     query_wallpaper_layers(Duration::from_secs(2))
 }
 
@@ -344,6 +355,24 @@ fn covered(before: &Layers, now: &Layers) -> bool {
 }
 
 pub(crate) fn wait_for_cover(before: &Layers, video_socket: Option<&Path>) -> Result<Layers> {
+    if video_socket.is_none()
+        && let Some(helper) = crate::media::blood_wallpaper_helper()
+        && let Some(helper) = helper.to_str()
+        && let Ok(result) = process::checked_capture(
+            &[
+                helper.into(),
+                "wait-layers".into(),
+                serde_json::to_string(before)?,
+            ],
+            Duration::from_secs(13),
+            262144,
+        )
+        && let Ok(layers) = serde_json::from_slice::<Option<Layers>>(&result.stdout)
+    {
+        return layers
+            .filter(|layers| covered(before, layers))
+            .ok_or_else(|| invalid("Replacement wallpaper did not become ready on every output"));
+    }
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut mapped_at = None;
     let mut previous_position = None;

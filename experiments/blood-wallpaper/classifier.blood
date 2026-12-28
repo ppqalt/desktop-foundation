@@ -168,7 +168,64 @@ priv fn probe_media(path: str) -> u8 needs { std.sys.Process, std.sys.Stdio } fa
     0
 }
 
-pub fn main() -> u8 fails { std.sys.IoError } {
+priv fn wallpaper_layers() -> Map<str, u64> needs { std.sys.Process } fails { std.sys.IoError, std.json.Bad } {
+    let command = std.sys.command("niri")
+    command.timeout_ns = 2000000000
+    for argument in ["msg", "-j", "layers"] { std.sys.arg(mut command, argument) }
+    let output = std.sys.run_bytes(command, 262144)?
+    let counts = Map.new<str, u64>()
+    let .Code { code } = output.status else { return counts }
+    if code != 0 || output.truncated || output.timed_out { return counts }
+    let cursor = std.json.Cursor.new(output.stdout)
+    while (cursor.next_elem()?) is .Some(layer) {
+        let layer_namespace = layer.str_or("namespace", "")?
+        if layer.str_or("layer", "")? == "Background" && (layer_namespace == "wallpaper" || layer_namespace == "mpvpaper") {
+            let name = layer.field("output")?.as_str()?
+            let count = counts.lookup(name) ?? 0
+            counts.insert(name.clone(), count + 1)
+        }
+    }
+    counts
+}
+
+priv fn covers(before: Map<str, u64>, now: Map<str, u64>) -> bool {
+    if now.is_empty() { return false }
+    for output in before.keys_view() {
+        if (now.lookup(output) ?? 0) <= (before.lookup(output) ?? 0) { return false }
+    }
+    true
+}
+
+test "replacement must map on every output" {
+    let previous = Map.new<str, u64>()
+    previous.insert("DP-1", 1)
+    previous.insert("DP-2", 1)
+    let current = Map.new<str, u64>()
+    current.insert("DP-1", 2)
+    assert !covers(previous, current)
+    current.insert("DP-2", 2)
+    assert covers(previous, current)
+}
+
+priv fn wait_for_layers(previous: Map<str, u64>) -> Option<Map<str, u64>>
+    needs { std.sys.Process, std.sys.Clock } fails { std.sys.IoError, std.json.Bad } {
+    let deadline = std.time.Timer.start()
+    let mapped: Option<std.time.Timer> = .None
+    while deadline.elapsed_ms() < 10000 {
+        std.time.sleep(std.time.millis(70))
+        let current = wallpaper_layers()?
+        if !covers(previous, current) {
+            mapped = .None
+        } else if mapped is .Some(timer) {
+            if timer.elapsed_ms() >= 950 { return .Some(current) }
+        } else {
+            mapped = .Some(std.time.Timer.start())
+        }
+    }
+    .None
+}
+
+pub fn main() -> u8 fails { std.sys.IoError, std.json.Bad } {
     provide { std.sys.Host } {
         let args = std.os.args()
         if args.len() == 2 && args[0] == "catalog" {
@@ -200,6 +257,16 @@ pub fn main() -> u8 fails { std.sys.IoError } {
         }
         if args.len() == 2 && args[0] == "probe" && args[1].starts_with("/") {
             return probe_media(args[1])?
+        }
+        if args.len() == 1 && args[0] == "layers" {
+            std.sys.Stdio.write_out(std.json.encode(wallpaper_layers()?))?
+            return 0
+        }
+        if args.len() == 2 && args[0] == "wait-layers" {
+            let previous = std.json.decode<Map<str, u64>>(args[1])?
+            let result = wait_for_layers(previous)?
+            std.sys.Stdio.write_out(std.json.encode(result))?
+            return 0
         }
         if args.len() != 1 { return 2 }
         std.sys.Stdio.write_out(if is_video(args[0]) { "video\n" } else { "other\n" })?
