@@ -111,6 +111,28 @@ fn preview_path(path: &Path, cache: &Path) -> Result<PathBuf> {
     Ok(cache.join(format!("{:x}.png", digest.finalize())))
 }
 
+fn blood_video_preview(path: &Path) -> Option<DynamicImage> {
+    let helper = PathBuf::from(std::env::var_os("DF_BLOOD_WALLPAPER_CLASSIFIER")?);
+    if !helper.is_absolute() || !path.is_absolute() || !crate::media::is_video(path) {
+        return None;
+    }
+    let frame = crate::process::checked_capture(
+        &[
+            helper.to_str()?.into(),
+            "video-preview".into(),
+            path.to_str()?.into(),
+        ],
+        std::time::Duration::from_secs(14),
+        1024 * 1024,
+    )
+    .ok()?;
+    let reader = || ImageReader::with_format(Cursor::new(&frame.stdout), ImageFormat::Png);
+    if reader().into_dimensions().ok()? != (480, 288) {
+        return None;
+    }
+    reader().decode().ok()
+}
+
 fn preview(path: &Path, cache: &Path) -> Result<PathBuf> {
     let output = preview_path(path, cache)?;
     if output.is_symlink() {
@@ -119,9 +141,11 @@ fn preview(path: &Path, cache: &Path) -> Result<PathBuf> {
     if output.is_file() && ImageReader::open(&output)?.into_dimensions().is_ok() {
         return Ok(output);
     }
-    let mut image = backdrop::decode(path)?
-        .resize_to_fill(480, 288, FilterType::Triangle)
-        .to_rgba8();
+    let mut image = match blood_video_preview(path) {
+        Some(frame) => frame,
+        None => backdrop::decode(path)?.resize_to_fill(480, 288, FilterType::Triangle),
+    }
+    .to_rgba8();
     // Bake the rounded alpha edge once. QML can render an ordinary Image, which
     // also works on software renderers and needs no per-tile effect/layer.
     let radius = 26.0_f32;
