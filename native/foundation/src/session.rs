@@ -224,10 +224,13 @@ pub fn wallpaper(root: &Path) -> Result<()> {
         "mpv.sock"
     });
     let policy = blood_playback(&image, &config.mode, &socket);
-    if policy
+    let video = policy
         .as_ref()
-        .map_or_else(|| crate::media::is_video(&image), |value| value != "other")
-    {
+        .map_or_else(|| crate::media::is_video(&image), |value| value != "other");
+    let backend = if policy.is_some() { "blood" } else { "rust" };
+    let kind = if video { "video" } else { "still" };
+    eprintln!("DF_WALLPAPER_POLICY backend={backend} kind={kind}");
+    if video {
         let player = env::split_paths(&env::var_os("PATH").unwrap_or_default())
             .map(|dir| dir.join("mpvpaper"))
             .chain(std::iter::once(state.join("bin/mpvpaper")))
