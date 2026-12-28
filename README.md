@@ -31,6 +31,7 @@ With no profile flag, DF uses Minimal on first install and reuses your last sele
 - **Login** — `--greeter` or `--no-greeter`
 - **Host settings** — `--host-defaults` or `--no-host-defaults`
 - **Packages** — `--no-packages` skips package operations but still builds and deploys DF.
+- **App cleanup** — [`--cleanup-apps`](docs/installation.md#applications-and-launcher-visibility) asks pacman to remove Alacritty, Meld and Lutris for this run only.
 - **Boot** — `--clean-boot` enables optional GRUB cleanup.
 - **Preview** — `--dry-run` or `--plan` previews changes. `--check` checks prerequisites.
 - **Help** — `--help` or `-h`

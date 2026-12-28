@@ -110,10 +110,9 @@ changed (or cannot be compared), the active shell
 and active btop sidebar. It does not start inactive desktop components or restart
 the compositor, login manager or applications.
 
-The managed `niri-foundation` package is the scoped package exception: after source/build checks,
-the updater verifies the retained stock recovery signature and the installed
-package. It rebuilds only when the pinned recipe changes and requests real
-administrator authentication before replacing the package. An unrecognized
+After source and build checks, the updater verifies the retained stock recovery
+signature and the installed `niri-foundation` package. It rebuilds only when the pinned
+recipe changes and requests administrator authentication before replacement. An unrecognized
 replacement stops safely. The current compositor is never restarted; automatic
 capability activation waits for a matching compositor at the next login.
 If compiler prerequisites are missing, their authenticated installation uses a
@@ -130,6 +129,10 @@ On CachyOS, the updater also installs DF's dismissed-prompt backport when
 packaged oo7 0.7.3 is present. The backport activates on the next daemon start.
 If the update began with an older updater, a second run picks up the package.
 See [keyring](keyring.md).
+
+Local and GitHub deployments refresh the user-level launcher overrides.
+[Application cleanup](installation.md#applications-and-launcher-visibility)
+is a one-time installer option. Updates preserve applications you install later.
 
 Other system/AUR packages, Spotify/Geode modifications and privileged
 boot/login integration are not installed or upgraded. Cargo may download the

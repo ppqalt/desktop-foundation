@@ -298,6 +298,10 @@ fn complete_native_deploy_rerun_update_and_restore_are_isolated() {
             .output()
             .unwrap()
     };
+    let applications = f.paths.data.join("applications");
+    fs::create_dir_all(&applications).unwrap();
+    let user_entry = applications.join("vim.desktop");
+    fs::write(&user_entry, "original launcher").unwrap();
     for _ in 0..2 {
         let r = invoke(&["deploy", "install"]);
         assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
@@ -313,6 +317,16 @@ fn complete_native_deploy_rerun_update_and_restore_are_isolated() {
     let settings_before = fs::read(f.base.join("settings.log")).unwrap();
     let r = invoke(&["deploy", "--update"]);
     assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    assert!(!applications.join("cachyos-hello.desktop").exists());
+    if PathBuf::from("/usr/share/applications/vim.desktop").exists() {
+        assert!(user_entry.is_symlink());
+        assert!(
+            fs::read_to_string(&user_entry)
+                .unwrap()
+                .lines()
+                .any(|line| line == "NoDisplay=true")
+        );
+    }
     assert_eq!(
         fs::read(f.base.join("settings.log")).unwrap(),
         settings_before
@@ -325,6 +339,7 @@ fn complete_native_deploy_rerun_update_and_restore_are_isolated() {
     assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
     assert_eq!(deploy::fingerprint(&original).unwrap(), fingerprint);
     assert_eq!(fs::read(original.join("original")).unwrap(), b"keep this");
+    assert_eq!(fs::read_to_string(user_entry).unwrap(), "original launcher");
     assert!(!f.paths.state.join("manifest.json").exists());
 }
 

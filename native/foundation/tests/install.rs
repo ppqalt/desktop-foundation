@@ -159,6 +159,8 @@ struct Fake {
     queries: Vec<Vec<String>>,
     validations: RefCell<Vec<String>>,
     installed: bool,
+    retired: bool,
+    removal_blocked: bool,
     available: bool,
     variant: bool,
     conflict: bool,
@@ -193,7 +195,13 @@ impl Runtime for Fake {
     }
     fn query(&mut self, args: &[String]) -> Result<bool> {
         self.queries.push(args.to_vec());
-        Ok(if args.get(1).map(String::as_str) == Some("-T") {
+        Ok(if args[0] == "pacman" && args[1] == "-Qq" {
+            self.retired
+        } else if args[0] == "pacman" && args[1] == "-Rp" {
+            args.len() > 3 && !self.removal_blocked
+        } else if args[0] == "pacman" && args[1] == "-Qd" {
+            args[2] == "gamescope"
+        } else if args.get(1).map(String::as_str) == Some("-T") {
             self.installed
         } else if args.first().is_some_and(|s| s == "systemctl") && self.cachyos {
             let unit = args.last().unwrap().as_str();
@@ -281,6 +289,77 @@ impl Runtime for Fake {
             .map(|unit| (*unit).into())
             .collect())
     }
+}
+
+#[test]
+fn desktop_cleanup_is_dependency_checked_and_never_recursive() {
+    let f = Fixture::new();
+    let mut r = Fake {
+        retired: true,
+        removal_blocked: true,
+        ..Fake::default()
+    };
+    assert!(Options::parse(&f.root, &["--cleanup-apps".into(), "--no-packages".into()]).is_err());
+    for args in [
+        &["--core", "--no-greeter", "--no-packages"][..],
+        &["--core", "--no-greeter", "--dry-run"],
+        &["--core", "--no-greeter", "--dry-run", "--cleanup-apps"][..],
+        &["--core", "--no-greeter"][..],
+    ] {
+        r.installed = true;
+        install::execute(&f.root, &f.paths, &f.options(args), &mut r).unwrap();
+        assert!(!r.named("-R") && !r.named("--asexplicit"));
+        r.commands.clear();
+    }
+    let options = f.options(&["--core", "--no-greeter", "--cleanup-apps"]);
+    let error = install::execute(&f.root, &f.paths, &options, &mut r).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("blocked by package dependencies")
+    );
+    assert!(!r.named("-R") && !r.named("--asexplicit"));
+
+    r.removal_blocked = false;
+    install::execute(&f.root, &f.paths, &options, &mut r).unwrap();
+    let changes: Vec<_> = r
+        .commands
+        .iter()
+        .filter(|c| c.iter().any(|a| a == "-D" || a == "-R"))
+        .collect();
+    assert_eq!(changes.len(), 2);
+    assert_eq!(
+        changes[1].as_slice(),
+        ["sudo", "pacman", "-D", "--asexplicit", "--", "gamescope"]
+    );
+    assert_eq!(
+        changes[0].as_slice(),
+        [
+            "sudo",
+            "pacman",
+            "-R",
+            "--",
+            "alacritty",
+            "meld",
+            "lutris",
+            "cachyos-gaming-applications"
+        ]
+    );
+    let host = install::manifest(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."),
+        "cachyos-host",
+    )
+    .unwrap();
+    assert!(host.iter().any(|p| p == "gamescope"));
+    assert!(
+        !host
+            .iter()
+            .any(|p| matches!(p.as_str(), "lutris" | "cachyos-gaming-applications"))
+    );
+    r.retired = false;
+    r.commands.clear();
+    install::execute(&f.root, &f.paths, &options, &mut r).unwrap();
+    assert!(!r.named("-R") && !r.named("--asexplicit"));
 }
 
 #[test]

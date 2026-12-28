@@ -178,6 +178,16 @@ fn install(dir: &Path, tag: &str, asset: &Value) -> Result<()> {
     result
 }
 pub(super) fn manage(root: &Path, steam: &Path, state_dir: &Path, op: &str) -> Result<()> {
+    manage_with_guard(root, steam, state_dir, op, closed)
+}
+
+fn manage_with_guard(
+    root: &Path,
+    steam: &Path,
+    state_dir: &Path,
+    op: &str,
+    ensure_closed: impl Fn() -> Result<()>,
+) -> Result<()> {
     let arch = arch()?;
     let tools = steam.join("compatibilitytools.d");
     let link = tools.join(ID);
@@ -253,11 +263,11 @@ pub(super) fn manage(root: &Path, steam: &Path, state_dir: &Path, op: &str) -> R
     let dir = builds.join(&target);
     verify(&dir)?;
     if current != target {
-        closed()?;
+        ensure_closed()?;
         fs::create_dir_all(&tools)?;
         let tmp = tools.join(format!(".df-proton-{}", std::process::id()));
         symlink(&dir, &tmp)?;
-        if let Err(e) = closed() {
+        if let Err(e) = ensure_closed() {
             let _ = fs::remove_file(&tmp);
             return Err(e);
         }
@@ -333,7 +343,21 @@ mod tests {
         symlink(builds.join(&new), tools.join(ID)).unwrap();
         let log = root.join("history.json");
         fs::write(&log, json!([{"from":old,"to":new}]).to_string()).unwrap();
-        manage(&root, &root, &root, "rollback").unwrap();
+        // Use the fixture process directory, independent of the desktop's Steam session.
+        let proc = root.join("proc");
+        fs::create_dir_all(proc.join("42")).unwrap();
+        fs::write(proc.join("42/comm"), "steam\n").unwrap();
+        let rollback =
+            || manage_with_guard(&root, &root, &root, "rollback", || check_processes(&proc));
+        assert!(
+            rollback()
+                .unwrap_err()
+                .to_string()
+                .contains("Steam is running")
+        );
+        assert_eq!(fs::read_link(tools.join(ID)).unwrap(), builds.join(&new));
+        fs::remove_file(proc.join("42/comm")).unwrap();
+        rollback().unwrap();
         assert_eq!(fs::read_link(tools.join(ID)).unwrap(), builds.join(&old));
         let history: Value = serde_json::from_slice(&fs::read(log).unwrap()).unwrap();
         assert_eq!(history[1]["operation"], "rollback");

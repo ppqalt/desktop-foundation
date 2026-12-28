@@ -36,7 +36,7 @@ Run `./scripts/foundation maintenance proton` to process pending work immediatel
 
 ## Builds and recovery
 
-The [initial release](https://github.com/CachyOS/proton-cachyos/releases/tag/cachyos-11.0-20261205-nightly)
+The [initial release](https://github.com/CachyOS/proton-cachyos/releases/tag/cachyos-11.0-20261221-nightly)
 has [pinned asset digests](../config/proton-baseline.json). DF uses glibc's
 x86-64-v3 capability check, falls back to generic x86-64 and selects arm64
 on AArch64. Client availability depends on the distribution. Updates use
