@@ -1,0 +1,59 @@
+namespace wallpaper_trial.classifier
+
+/// Classifies a Linux wallpaper path using the same suffixes as Desktop Foundation.
+pub fn is_video(path: str) -> bool {
+    let end = path.len()
+    while end > 0 {
+        if path.byte(end - 1) == '/' {
+            end -= 1
+        } else if end >= 2 && path.byte(end - 1) == '.' && path.byte(end - 2) == '/' {
+            end -= 2
+        } else {
+            break
+        }
+    }
+    let dot = end
+    while dot > 0 && path.byte(dot - 1) != '.' {
+        if path.byte(dot - 1) == '/' { return false }
+        dot -= 1
+    }
+    if dot <= 1 || dot == end || path.byte(dot - 2) == '/' { return false }
+    let extension = path[dot..end]
+    let suffixes = ["mp4", "m4v", "mkv", "webm", "mov", "avi", "mpeg", "mpg",
+        "ogv", "ts", "mts", "m2ts", "vob", "wmv", "flv", "3gp", "3g2", "mxf"]
+    for suffix in suffixes {
+        if ascii_extension_matches(extension, suffix) { return true }
+    }
+    false
+}
+
+priv fn ascii_extension_matches(extension: str, suffix: str) -> bool {
+    if extension.len() != suffix.len() { return false }
+    for i in 0..suffix.len() {
+        let byte = extension.byte(i)
+        let lower = if byte >= 'A' && byte <= 'Z' { byte + 32 } else { byte }
+        if lower != suffix.byte(i) { return false }
+    }
+    true
+}
+
+test "video suffix and Linux path cases" {
+    assert is_video("wall.Mp4")
+    assert is_video("/壁紙/a.webm/./")
+    assert is_video(".wall.mxf")
+    assert !is_video("/tmp/.mp4")
+    assert !is_video("wall.mp4/..")
+    assert !is_video("video.mp4/cover.png")
+    assert !is_video("folder.mp4/cover")
+    assert !is_video("wall.mp４")
+    assert !is_video("")
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() != 1 { return 2 }
+        std.sys.Stdio.write_out(if is_video(args[0]) { "video\n" } else { "other\n" })?
+    }
+    0
+}

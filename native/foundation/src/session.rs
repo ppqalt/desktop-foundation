@@ -178,6 +178,24 @@ fn swaybg(state: &Path) -> Result<PathBuf> {
 
 /// Start the one session-owned swaybg process. Rust exits through exec; it does
 /// not stay resident, poll the wallpaper, or regenerate an existing bundle.
+// Limit the Blood experiment to unprivileged session wallpaper startup.
+fn session_wallpaper_is_video(image: &Path) -> bool {
+    if let Some(helper) = env::var_os("DF_BLOOD_WALLPAPER_CLASSIFIER")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        && let (Some(helper), Some(image)) = (helper.to_str(), image.to_str())
+        && let Ok(result) =
+            process::checked_capture(&[helper.into(), image.into()], Duration::from_secs(1), 16)
+    {
+        match result.stdout.as_slice() {
+            b"video\n" => return true,
+            b"other\n" => return false,
+            _ => {}
+        }
+    }
+    crate::media::is_video(image)
+}
+
 pub fn wallpaper(root: &Path) -> Result<()> {
     require_niri("Wallpaper")?;
     let state = state::xdg("XDG_STATE_HOME", ".local/state")?.join("desktop-foundation");
@@ -194,7 +212,7 @@ pub fn wallpaper(root: &Path) -> Result<()> {
         return Ok(());
     }
     let image = image_path(root, &config, runtime)?;
-    if crate::media::is_video(&image) {
+    if session_wallpaper_is_video(&image) {
         let player = env::split_paths(&env::var_os("PATH").unwrap_or_default())
             .map(|dir| dir.join("mpvpaper"))
             .chain(std::iter::once(state.join("bin/mpvpaper")))
