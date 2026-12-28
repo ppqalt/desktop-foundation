@@ -132,7 +132,29 @@ fn sync_tree(path: &Path) -> Result<()> {
     File::open(path)?.sync_all()?;
     Ok(())
 }
-pub fn stage(
+pub fn copy_wallpaper_for_stage(source: &Path, destination: &Path) -> Result<()> {
+    if let Some(helper) = crate::media::blood_wallpaper_helper()
+        && let (Some(helper), Some(source), Some(destination)) =
+            (helper.to_str(), source.to_str(), destination.to_str())
+        && process::checked_capture(
+            &[
+                helper.into(),
+                "stage-copy".into(),
+                source.into(),
+                destination.into(),
+            ],
+            Duration::from_secs(22),
+            4096,
+        )
+        .is_ok()
+    {
+        return Ok(());
+    }
+    fs::copy(source, destination)?;
+    Ok(())
+}
+
+fn stage(
     root: &Path,
     home: &Path,
     p: &Value,
@@ -159,7 +181,7 @@ pub fn stage(
             return Err(invalid("Invalid wallpaper extension"));
         }
         let copied = target.join(format!("wallpaper.{extension}"));
-        fs::copy(&image, &copied)?;
+        copy_wallpaper_for_stage(&image, &copied)?;
         let digest = backdrop::hash(&copied)?;
         if backdrop::hash(&image)? != digest {
             return Err(invalid("Wallpaper changed during staging"));
