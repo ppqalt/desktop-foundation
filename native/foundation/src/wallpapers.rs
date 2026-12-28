@@ -363,6 +363,39 @@ pub fn preview_for(path: &Path, directory: &Path, cache: &Path) -> Result<Value>
     Ok(json!({"path": resolved, "url": state::file_uri(&image)?}))
 }
 
+pub fn preview_batch(paths: &[String]) -> Result<Value> {
+    if !(1..=4).contains(&paths.len()) {
+        return Err(crate::invalid("Expected one to four wallpaper paths"));
+    }
+    let directory =
+        wallpaper_directory(&state::home()?, &state::xdg("XDG_CONFIG_HOME", ".config")?)?;
+    let cache =
+        state::xdg("XDG_CACHE_HOME", ".cache")?.join("desktop-foundation/wallpaper-previews");
+    state::private_directory(&cache)?;
+    let allowed: HashSet<_> = fs::read_dir(directory)?
+        .filter_map(|entry| entry.ok()?.path().canonicalize().ok())
+        .collect();
+    let previews: Vec<_> = paths
+        .iter()
+        .map(|path| {
+            let result = (|| -> Result<String> {
+                let resolved = Path::new(path).canonicalize()?;
+                if !allowed.contains(&resolved) || !resolved.is_file() {
+                    return Err(crate::invalid(
+                        "Wallpaper is outside the configured directory",
+                    ));
+                }
+                state::file_uri(&preview(&resolved, &cache)?)
+            })();
+            match result {
+                Ok(url) => json!({"path": path, "url": url}),
+                Err(_) => json!({"path": path}),
+            }
+        })
+        .collect();
+    Ok(json!({"previews": previews}))
+}
+
 pub fn preview_selected(path: &Path) -> Result<Value> {
     let directory =
         wallpaper_directory(&state::home()?, &state::xdg("XDG_CONFIG_HOME", ".config")?)?;

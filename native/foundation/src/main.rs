@@ -136,6 +136,13 @@ fn run() -> Result<()> {
         Some("wallpapers") if args.as_slice() == ["wallpapers", "list"] => {
             print_json(&wallpapers::list(&root)?)
         }
+        Some("wallpapers")
+            if args
+                .get(1)
+                .is_some_and(|command| command == "preview-batch") =>
+        {
+            print_json(&wallpapers::preview_batch(&args[2..])?)
+        }
         Some("wallpapers") if args.len() == 3 && args[1] == "preview" => print_json(
             &wallpapers::preview_selected(std::path::Path::new(&args[2]))?,
         ),

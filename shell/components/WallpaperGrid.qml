@@ -28,7 +28,7 @@ ColumnLayout {
     property var pendingUrls: ({})
     property var previewUrls: ({})
     property var previewFailures: ({})
-    property string previewPath: ""
+    property var previewPaths: []
     signal started
     signal failed(string message)
     signal settled
@@ -74,14 +74,19 @@ ColumnLayout {
         const last = !collapsible && viewport ? Math.min(entries.length, (Math.ceil((viewport.height - offset) / rowHeight) + 1) * root.columnCount) : entries.length;
         firstVisible = first;
         lastVisible = last;
-        for (let i = first; i < last; ++i) {
+        const paths = [];
+        const selected = entries.find(entry => entry.path === selectedPath);
+        if (selected && !previewUrls[selected.path] && !previewFailures[selected.path])
+            paths.push(selected.path);
+        for (let i = first; i < last && paths.length < 4; ++i) {
             const path = entries[i].path;
-            if (!previewUrls[path] && !previewFailures[path]) {
-                previewPath = path;
-                previewRequest.command = [backend, "--root", Quickshell.env("DF_FOUNDATION_ROOT"), "wallpapers", "preview", path];
-                previewRequest.running = true;
-                return;
-            }
+            if (!previewUrls[path] && !previewFailures[path] && !paths.includes(path))
+                paths.push(path);
+        }
+        if (paths.length) {
+            previewPaths = paths;
+            previewRequest.command = [backend, "--root", Quickshell.env("DF_FOUNDATION_ROOT"), "wallpapers", "preview-batch"].concat(paths);
+            previewRequest.running = true;
         }
     }
     Timer {
@@ -103,12 +108,18 @@ ColumnLayout {
         onFinished: code => {
             if (!root.ready)
                 return;
-            const values = Object.assign({}, code === 0 && response.url ? root.previewUrls : root.previewFailures);
-            values[root.previewPath] = code === 0 && response.url ? response.url : true;
-            if (code === 0 && response.url)
-                root.previewUrls = values;
-            else
-                root.previewFailures = values;
+            const results = code === 0 && Array.isArray(response.previews) ? response.previews : [];
+            const urls = Object.assign({}, root.previewUrls);
+            const failures = Object.assign({}, root.previewFailures);
+            for (const path of root.previewPaths) {
+                const result = results.find(item => item.path === path);
+                if (result?.url)
+                    urls[path] = result.url;
+                else
+                    failures[path] = true;
+            }
+            root.previewUrls = urls;
+            root.previewFailures = failures;
             root.schedulePreviews();
         }
     }
