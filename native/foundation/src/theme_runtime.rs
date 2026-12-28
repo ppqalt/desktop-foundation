@@ -132,7 +132,7 @@ fn sync_tree(path: &Path) -> Result<()> {
     File::open(path)?.sync_all()?;
     Ok(())
 }
-pub fn copy_wallpaper_for_stage(source: &Path, destination: &Path) -> Result<()> {
+fn copy_wallpaper_for_stage(source: &Path, destination: &Path) -> Result<()> {
     if let Some(helper) = crate::media::blood_wallpaper_helper()
         && let (Some(helper), Some(source), Some(destination)) =
             (helper.to_str(), source.to_str(), destination.to_str())
@@ -154,7 +154,7 @@ pub fn copy_wallpaper_for_stage(source: &Path, destination: &Path) -> Result<()>
     Ok(())
 }
 
-fn stage(
+pub fn stage(
     root: &Path,
     home: &Path,
     p: &Value,
@@ -511,27 +511,27 @@ fn switch_wallpaper(root: &Path, home: &Path) -> Result<()> {
     } else {
         (None, before, None)
     };
-    if new == ALT {
-        command(&[
-            "systemd-run",
-            "--user",
-            "--collect",
-            "--unit",
-            ALT,
-            "--property=PartOf=niri.service graphical-session.target",
-            "--property=After=niri.service",
-            "--property=Restart=on-failure",
-            "--property=UMask=0077",
-            "--setenv=DF_WALLPAPER_ALT=1",
-            root.join("scripts/niri-wallpaper-start")
-                .to_str()
-                .ok_or_else(|| invalid("Invalid wallpaper launcher path"))?,
-        ])?;
-    } else {
-        command(&["systemctl", "--user", "reset-failed", PRIMARY])?;
-        command(&["systemctl", "--user", "start", PRIMARY])?;
-    }
     let result = (|| -> Result<()> {
+        if new == ALT {
+            command(&[
+                "systemd-run",
+                "--user",
+                "--collect",
+                "--unit",
+                ALT,
+                "--property=PartOf=niri.service graphical-session.target",
+                "--property=After=niri.service",
+                "--property=Restart=on-failure",
+                "--property=UMask=0077",
+                "--setenv=DF_WALLPAPER_ALT=1",
+                root.join("scripts/niri-wallpaper-start")
+                    .to_str()
+                    .ok_or_else(|| invalid("Invalid wallpaper launcher path"))?,
+            ])?;
+        } else {
+            command(&["systemctl", "--user", "reset-failed", PRIMARY])?;
+            command(&["systemctl", "--user", "start", PRIMARY])?;
+        }
         wait_for_cover(&before, socket.as_deref())?;
         if !running(new)? {
             return Err(invalid("Wallpaper renderer exited during fade"));
@@ -541,8 +541,10 @@ fn switch_wallpaper(root: &Path, home: &Path) -> Result<()> {
         }
         Ok(())
     })();
-    if result.is_err() {
-        let _ = command(&["systemctl", "--user", "stop", new]);
+    if result.is_err()
+        && let Err(error) = command(&["systemctl", "--user", "stop", new])
+    {
+        eprintln!("Could not stop the failed wallpaper replacement {new}: {error}");
     }
     result
 }
