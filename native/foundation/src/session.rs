@@ -176,24 +176,31 @@ fn swaybg(state: &Path) -> Result<PathBuf> {
     ))
 }
 
-/// Start the one session-owned swaybg process. Rust exits through exec; it does
-/// not stay resident, poll the wallpaper, or regenerate an existing bundle.
-// Limit the Blood experiment to unprivileged session wallpaper startup.
-fn session_wallpaper_is_video(image: &Path) -> bool {
-    if let Some(helper) = env::var_os("DF_BLOOD_WALLPAPER_CLASSIFIER")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        && let (Some(helper), Some(image)) = (helper.to_str(), image.to_str())
-        && let Ok(result) =
-            process::checked_capture(&[helper.into(), image.into()], Duration::from_secs(1), 16)
-    {
-        match result.stdout.as_slice() {
-            b"video\n" => return true,
-            b"other\n" => return false,
-            _ => {}
-        }
+// A single optional helper call supplies classification and player policy.
+fn blood_playback(image: &Path, mode: &str, socket: &Path) -> Option<String> {
+    let helper = PathBuf::from(env::var_os("DF_BLOOD_WALLPAPER_CLASSIFIER")?);
+    if !helper.is_absolute() {
+        return None;
     }
-    crate::media::is_video(image)
+    let result = process::checked_capture(
+        &[
+            helper.to_str()?.into(),
+            "playback".into(),
+            image.to_str()?.into(),
+            mode.into(),
+            socket.to_str()?.into(),
+        ],
+        Duration::from_secs(1),
+        8192,
+    )
+    .ok()?;
+    let output = String::from_utf8(result.stdout).ok()?;
+    if output == "other" || output.starts_with("no-config ") && !output.contains(['\0', '\n', '\r'])
+    {
+        Some(output)
+    } else {
+        None
+    }
 }
 
 pub fn wallpaper(root: &Path) -> Result<()> {
@@ -212,7 +219,18 @@ pub fn wallpaper(root: &Path) -> Result<()> {
         return Ok(());
     }
     let image = image_path(root, &config, runtime)?;
-    if session_wallpaper_is_video(&image) {
+    let runtime =
+        crate::state::xdg("XDG_RUNTIME_DIR", ".runtime")?.join("desktop-foundation-wallpaper");
+    let socket = runtime.join(if env::var_os("DF_WALLPAPER_ALT").is_some() {
+        "mpv-alt.sock"
+    } else {
+        "mpv.sock"
+    });
+    let policy = blood_playback(&image, &config.mode, &socket);
+    if policy
+        .as_ref()
+        .map_or_else(|| crate::media::is_video(&image), |value| value != "other")
+    {
         let player = env::split_paths(&env::var_os("PATH").unwrap_or_default())
             .map(|dir| dir.join("mpvpaper"))
             .chain(std::iter::once(state.join("bin/mpvpaper")))
@@ -222,20 +240,12 @@ pub fn wallpaper(root: &Path) -> Result<()> {
             let frame = crate::media::video_frame(&image)?;
             return still_wallpaper(&state, &frame, config.mode, !current.exists());
         };
-        let runtime =
-            crate::state::xdg("XDG_RUNTIME_DIR", ".runtime")?.join("desktop-foundation-wallpaper");
         crate::state::private_directory(&runtime)?;
-        let alternate = env::var_os("DF_WALLPAPER_ALT").is_some();
-        let socket = runtime.join(if alternate {
-            "mpv-alt.sock"
-        } else {
-            "mpv.sock"
-        });
-        let options = format!(
+        let options = policy.unwrap_or_else(|| format!(
             "no-config panscan={} hwdec=auto-safe loop-file=inf no-audio mute=yes input-default-bindings=no input-vo-keyboard=no stop-screensaver=no terminal=no input-ipc-server={}",
             if config.mode == "fill" { 1 } else { 0 },
             socket.display()
-        );
+        ));
         let args = [
             text_path(&executable)?,
             "--auto-pause".into(),

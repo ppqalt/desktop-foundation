@@ -75,6 +75,19 @@ priv fn video_preview(path: str) -> u8 needs { std.sys.Process, std.sys.Stdio } 
     0
 }
 
+pub fn playback_options(mode: str, socket: str) -> str {
+    let panscan: u8 = if mode == "fill" { 1 } else { 0 }
+    "no-config panscan=$panscan hwdec=auto-safe loop-file=inf no-audio mute=yes input-default-bindings=no input-vo-keyboard=no stop-screensaver=no terminal=no input-ipc-server=$socket"
+}
+
+test "playback policy preserves hardware decoding and audio silence" {
+    let options = playback_options("fit", "/tmp/mpv.sock")
+    assert options.contains("panscan=0")
+    assert options.contains("hwdec=auto-safe")
+    assert options.contains("no-audio")
+    assert options.ends_with("input-ipc-server=/tmp/mpv.sock")
+}
+
 pub fn main() -> u8 fails { std.sys.IoError } {
     provide { std.sys.Host } {
         let args = std.os.args()
@@ -84,6 +97,11 @@ pub fn main() -> u8 fails { std.sys.IoError } {
         }
         if args.len() == 2 && args[0] == "video-preview" && args[1].starts_with("/") {
             return video_preview(args[1])?
+        }
+        if args.len() == 4 && args[0] == "playback" {
+            let policy = if is_video(args[1]) { playback_options(args[2], args[3]) } else { "other" }
+            std.sys.Stdio.write_out(policy)?
+            return 0
         }
         if args.len() != 1 { return 2 }
         std.sys.Stdio.write_out(if is_video(args[0]) { "video\n" } else { "other\n" })?
