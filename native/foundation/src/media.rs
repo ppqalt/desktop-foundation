@@ -3,6 +3,34 @@ use crate::{Result, invalid, process};
 use serde_json::Value;
 use std::{path::Path, time::Duration};
 
+/// Shared per-user opt-in for the picker and either wallpaper service.
+pub(crate) fn blood_wallpaper_helper() -> Option<std::path::PathBuf> {
+    use std::io::Read;
+    let helper = if let Some(value) = std::env::var_os("DF_BLOOD_WALLPAPER_CLASSIFIER") {
+        value.into()
+    } else {
+        let config = crate::state::xdg("XDG_CONFIG_HOME", ".config")
+            .ok()?
+            .join("desktop-foundation/blood-wallpaper-helper");
+        use std::os::unix::fs::OpenOptionsExt;
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+            .open(config)
+            .ok()?;
+        if !file.metadata().ok()?.is_file() {
+            return None;
+        }
+        let mut path = String::new();
+        file.take(4097).read_to_string(&mut path).ok()?;
+        if path.len() > 4096 {
+            return None;
+        }
+        std::path::PathBuf::from(path.trim_end_matches('\n'))
+    };
+    (helper.is_absolute() && helper.is_file()).then_some(helper)
+}
+
 fn local_file(path: &Path) -> Result<String> {
     let path = path.canonicalize()?;
     if !path.is_file() {

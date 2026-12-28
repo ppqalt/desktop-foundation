@@ -424,10 +424,7 @@ struct WallpaperSwitchPlan {
 }
 
 fn blood_switch_plan(primary: bool, path: &Path, player: bool) -> Option<WallpaperSwitchPlan> {
-    let helper = PathBuf::from(std::env::var_os("DF_BLOOD_WALLPAPER_CLASSIFIER")?);
-    if !helper.is_absolute() {
-        return None;
-    }
+    let helper = crate::media::blood_wallpaper_helper()?;
     let output = process::checked_capture(
         &[
             helper.to_str()?.into(),

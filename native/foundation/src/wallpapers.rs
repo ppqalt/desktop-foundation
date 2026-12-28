@@ -112,8 +112,8 @@ fn preview_path(path: &Path, cache: &Path) -> Result<PathBuf> {
 }
 
 fn blood_video_preview(path: &Path) -> Option<DynamicImage> {
-    let helper = PathBuf::from(std::env::var_os("DF_BLOOD_WALLPAPER_CLASSIFIER")?);
-    if !helper.is_absolute() || !path.is_absolute() || !crate::media::is_video(path) {
+    let helper = crate::media::blood_wallpaper_helper()?;
+    if !path.is_absolute() || !crate::media::is_video(path) {
         return None;
     }
     let frame = crate::process::checked_capture(
@@ -170,10 +170,7 @@ fn preview(path: &Path, cache: &Path) -> Result<PathBuf> {
     Ok(output)
 }
 fn blood_catalog(directory: &Path) -> Option<Vec<PathBuf>> {
-    let helper = PathBuf::from(std::env::var_os("DF_BLOOD_WALLPAPER_CLASSIFIER")?);
-    if !helper.is_absolute() {
-        return None;
-    }
+    let helper = crate::media::blood_wallpaper_helper()?;
     let output = crate::process::checked_capture(
         &[
             helper.to_str()?.into(),

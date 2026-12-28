@@ -178,10 +178,7 @@ fn swaybg(state: &Path) -> Result<PathBuf> {
 
 // A single optional helper call supplies classification and player policy.
 fn blood_playback(image: &Path, mode: &str, socket: &Path) -> Option<String> {
-    let helper = PathBuf::from(env::var_os("DF_BLOOD_WALLPAPER_CLASSIFIER")?);
-    if !helper.is_absolute() {
-        return None;
-    }
+    let helper = crate::media::blood_wallpaper_helper()?;
     let result = process::checked_capture(
         &[
             helper.to_str()?.into(),
