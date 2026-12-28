@@ -96,7 +96,7 @@ pub(crate) fn install_default(source: &Path) -> Result<PathBuf> {
     }
 }
 
-fn preview(path: &Path, cache: &Path) -> Result<PathBuf> {
+fn preview_path(path: &Path, cache: &Path) -> Result<PathBuf> {
     let meta = fs::metadata(path)?;
     let mut digest = Sha256::new();
     digest.update(path.as_os_str().as_bytes());
@@ -108,7 +108,11 @@ fn preview(path: &Path, cache: &Path) -> Result<PathBuf> {
         meta.mtime(),
         meta.mtime_nsec()
     ));
-    let output = cache.join(format!("{:x}.png", digest.finalize()));
+    Ok(cache.join(format!("{:x}.png", digest.finalize())))
+}
+
+fn preview(path: &Path, cache: &Path) -> Result<PathBuf> {
+    let output = preview_path(path, cache)?;
     if output.is_symlink() {
         return Err(crate::invalid("Preview cache must not be a symlink"));
     }
@@ -321,7 +325,21 @@ pub fn list(root: &Path) -> Result<Value> {
     }
     let directory =
         wallpaper_directory(&state::home()?, &state::xdg("XDG_CONFIG_HOME", ".config")?)?;
-    catalog(&directory, selected.as_deref())
+    let mut list = catalog(&directory, selected.as_deref())?;
+    let cache =
+        state::xdg("XDG_CACHE_HOME", ".cache")?.join("desktop-foundation/wallpaper-previews");
+    if let Some(images) = list["images"].as_array_mut() {
+        for image in images {
+            if let Some(path) = image["path"].as_str()
+                && let Ok(preview) = preview_path(Path::new(path), &cache)
+                && preview.is_file()
+                && !preview.is_symlink()
+            {
+                image["previewUrl"] = json!(state::file_uri(&preview)?);
+            }
+        }
+    }
+    Ok(list)
 }
 
 /// Generate a single preview only for an image in the configured catalogue.

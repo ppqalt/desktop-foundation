@@ -133,13 +133,16 @@ ColumnLayout {
                 root.currentPath = response.current || "";
                 // Keep warm previews visible while the backend checks its file cache.
                 const warm = {};
+                const cached = {};
                 for (const entry of root.entries) {
                     const url = root.previewUrls[entry.path] || root.pendingUrls[entry.path];
-                    if (url)
+                    if (entry.previewUrl)
+                        cached[entry.path] = entry.previewUrl;
+                    else if (url)
                         warm[entry.path] = url;
                 }
                 root.pendingUrls = warm;
-                root.previewUrls = ({});
+                root.previewUrls = cached;
                 root.previewFailures = ({});
                 root.schedulePreviews();
             } else
